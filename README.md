@@ -143,7 +143,7 @@ Before getting started, install:
 
 Keep local-only configuration in `.env.local`. Never commit credentials, access tokens, or private keys.
 
-The check-in area map in **Settings → Equipment check-in** needs `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`: a Google Maps browser key with the Maps JavaScript API and Places API (New) enabled, restricted by HTTP referrer to the site's domains. Without it, admins enter the area's coordinates instead.
+The check-in area map in **Settings → Equipment check-in** needs `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`: a Google Maps browser key with the Maps JavaScript API and Places API (New) enabled, restricted by HTTP referrer to the site's domains. Without it, admins place the area at their current location instead.
 
 ## Available commands
 
