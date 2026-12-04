@@ -206,7 +206,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     const organizations=await allPages(after=>api.organizations({limit:100,after}))
     if(request===membershipRefresh.current)setOrganizations(organizations)
   },[mode])
-  const displayedOrganizations=useMemo<ApiOrganization[]>(()=>{void previewRevision;if(mode!=='preview')return organizations;const workspace=readWorkspace(),member=previewIdentity(previewPersonId,workspace);return member.status==='active'?[{id:'preview',name:workspace.settings.name,slug:'preview',role:member.role,logoUrl:previewLogoUrl}]:[]},[mode,organizations,previewPersonId,previewRevision,previewLogoUrl])
+  const displayedOrganizations=useMemo<ApiOrganization[]>(()=>{void previewRevision;if(mode!=='preview')return organizations;const workspace=readWorkspace(),member=previewIdentity(previewPersonId,workspace);return member.status==='active'?[{id:'preview',name:workspace.settings.name,slug:'preview',role:member.role,logoUrl:previewLogoUrl,checkInArea:workspace.settings.checkInArea??null}]:[]},[mode,organizations,previewPersonId,previewRevision,previewLogoUrl])
   const selectedOrganization=displayedOrganizations.find(org=>org.id===selectedOrganizationId)??displayedOrganizations[0]
   const currentAdmin=mode==='authenticated'||mode==='preview'?['owner','admin'].includes(selectedOrganization?.role):isAdmin
 

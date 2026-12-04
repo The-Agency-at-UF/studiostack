@@ -5,6 +5,7 @@ import {useToast} from '../../components/workspace/Toast'
 import {allPages,equipmentError,type DatabaseApi} from './live'
 import type {EquipmentRecord,EquipmentReservation} from '../../types/equipment'
 import {ConditionForm} from './Fulfillment'
+import type {CheckInArea} from '../../types/campus'
 import {reservationLabel} from './Reservations'
 import {dateTimeLabel} from '../../format'
 import EquipmentQrScanner from '../../components/EquipmentQrScanner'
@@ -20,7 +21,8 @@ export function handoffFor(item:EquipmentRecord,reservations:EquipmentReservatio
   return {kind:'none',reason:upcoming[0]?`Pickup for ${upcoming[0].name} opens 15 minutes before ${dateTimeLabel(upcoming[0].startsAt)}.`:missed?`${missed.name} ended ${dateTimeLabel(missed.endsAt)} without a pickup. Book ${item.name} again to check it out.`:`No reservation includes ${item.name}. Book it before checking it out.`}
 }
 type Scan={item:EquipmentRecord;handoff:ScannedHandoff}|{unknown:string}
-export default function ScanHandoff({api,organizationId,items,admin,onAdd,onSaved,onClose}:{api:DatabaseApi;organizationId:string;items:EquipmentRecord[];admin:boolean;onAdd:(code:string)=>void;onSaved:()=>Promise<void>;onClose:()=>void}){
+/** `checkInArea`: the organization's area for handoffs, or null when they can happen anywhere. */
+export default function ScanHandoff({api,organizationId,checkInArea,items,admin,onAdd,onSaved,onClose}:{api:DatabaseApi;organizationId:string;checkInArea:CheckInArea|null;items:EquipmentRecord[];admin:boolean;onAdd:(code:string)=>void;onSaved:()=>Promise<void>;onClose:()=>void}){
   const [submitting,setSubmitting]=useState(false),[camera,setCamera]=useState(true),[code,setCode]=useState(''),[scan,setScan]=useState<Scan|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),toast=useToast()
   function lookUp(value:string){
     const trimmed=value.trim();if(!trimmed)return false
@@ -47,7 +49,7 @@ export default function ScanHandoff({api,organizationId,items,admin,onAdd,onSave
     {scan&&'unknown' in scan&&<div><h3 ref={result} tabIndex={-1}>Code not found</h3><p role="alert">No equipment uses the code {scan.unknown}.</p>{admin&&<button type="button" className="ws-button-primary" onClick={()=>onAdd(scan.unknown)}>Add {scan.unknown} as new equipment</button>}<button type="button" onClick={again}>Scan another item</button></div>}
     {scan&&'item' in scan&&<div><h3 ref={result} tabIndex={-1}>{scan.handoff.kind==='return'?'Return':scan.handoff.kind==='checkout'?'Check out':''} {scan.item.name}</h3><small>{scan.item.equipmentCode}</small>
       {scan.handoff.kind==='none'?<p role="alert">{scan.handoff.reason}</p>:<><p>{scan.handoff.reservation.name}, {reservationLabel(scan.handoff.reservation)}</p>{scan.handoff.reservation.equipmentIds.length>1&&<p className="administration-hint">This reservation has {scan.handoff.reservation.equipmentIds.length} items. Record the condition of each one.</p>}
-        <ConditionForm key={scan.handoff.reservation.id+':'+scan.handoff.reservation.version} api={api} organizationId={organizationId} reservation={scan.handoff.reservation} items={items.filter(i=>scan.handoff.kind!=='none'&&scan.handoff.reservation.equipmentIds.includes(i.id))} initialScanned={[scan.item.id]} onSaved={saved} onBusyChange={setSubmitting}/></>}
+        <ConditionForm key={scan.handoff.reservation.id+':'+scan.handoff.reservation.version} api={api} organizationId={organizationId} checkInArea={checkInArea} reservation={scan.handoff.reservation} items={items.filter(i=>scan.handoff.kind!=='none'&&scan.handoff.reservation.equipmentIds.includes(i.id))} initialScanned={[scan.item.id]} onSaved={saved} onBusyChange={setSubmitting}/></>}
       <button type="button" disabled={submitting} onClick={again}>Scan another item</button></div>}
   </section>
 }

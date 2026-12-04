@@ -22,7 +22,7 @@ Preview uses the current application screens and a typed local database adapter.
 
 The **Preview account** control applies across the whole workspace. Taylor starts as owner; Alex represents Client Services, Jordan is a Production Lead and Sam is an executive. Roles and access changes persist locally. Switching accounts clears cached workspace data so one role's screen does not retain another role's privileged view.
 
-The location checkbox on pickup/return simulates on-campus versus off-campus checks. It does not request the device's real GPS location. Hardware/manual QR matching uses the same interface as production; a physical camera still uses browser camera permissions.
+The location checkbox on pickup/return simulates being inside or outside the workspace's check-in area (Weimer Hall by default; Settings can change or remove it). It does not request the device's real GPS location, and it is hidden when the workspace has no area. Hardware/manual QR matching uses the same interface as production; a physical camera still uses browser camera permissions.
 
 ## Examples
 
