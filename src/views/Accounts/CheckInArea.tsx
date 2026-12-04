@@ -1,82 +1,86 @@
 /// <reference types="google.maps" />
 /* global google */
 'use client'
-import {useEffect,useRef,useState,type FormEvent,type RefObject} from 'react'
+import {useEffect,useRef,useState,type CSSProperties,type FormEvent,type RefObject} from 'react'
 import {importLibrary,setOptions} from '@googlemaps/js-api-loader'
 import type {OrganizationSettings} from '../../types/accounts'
+import {sliderMeters,sliderPosition,SLIDER_STEPS as STEPS} from './checkInRadius'
 import {checkInRadiusLimits,formatDistance,normalizeCheckInArea,type CheckInArea} from '../../types/campus'
 import {currentLocation,LocationError} from '../../api/location'
 import {FieldError} from '../../components/workspace/WorkspaceUI'
-import {firstProblem,invalidProps,isBlank,notWholeNumber,type FieldProblem} from '../../components/workspace/fieldCheck'
+import {firstProblem,invalidProps,isBlank,type FieldProblem} from '../../components/workspace/fieldCheck'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import {useUnsavedGuard} from '../../components/workspace/useUnsavedGuard'
 import type {Run} from './JoinMethods'
 
 type Point={latitude:number;longitude:number}
-type Field='label'|'radius'|'latitude'|'longitude'|'center'
+type Field='label'|'center'
 const DEFAULT_RADIUS=500
 const {min:MIN_RADIUS,max:MAX_RADIUS}=checkInRadiusLimits
 const round=(n:number)=>Math.round(n*1e7)/1e7
-const coordinate=(text:string,limit:number)=>{const n=Number(text.trim());return text.trim()&&Number.isFinite(n)&&Math.abs(n)<=limit?n:null}
-const notCoordinate=(limit:number)=>(input:HTMLInputElement)=>coordinate(input.value,limit)===null
 
-/** The browser key for Google Maps, fixed at build time. Without one, admins type the area's coordinates. */
+/** The browser key for Google Maps, fixed at build time. Without one, admins place the area with their current location. */
 function mapsApiKey(){return process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim()||null}
 
 /**
- * Where members may check equipment out and return it. Admins place one circle on a Google map (or type its
- * coordinates when maps are unavailable); turning the limit off lets handoffs happen anywhere.
+ * Where members may check equipment out and return it. Admins name the place and place one circle on a Google map
+ * (or at their current location when maps are unavailable); turning the limit off lets handoffs happen anywhere.
  */
 export default function CheckInAreaForm({settings,busy,run}:{settings:OrganizationSettings;busy:boolean;run:Run}){
   const saved=settings.checkInArea
-  const [enabled,setEnabled]=useState(!!saved),[label,setLabel]=useState(saved?.label??''),[radius,setRadius]=useState(String(saved?.radiusMeters??DEFAULT_RADIUS))
-  const [lat,setLat]=useState(saved?String(saved.latitude):''),[lng,setLng]=useState(saved?String(saved.longitude):'')
+  const savedCenter=saved?{latitude:saved.latitude,longitude:saved.longitude}:null
+  const [enabled,setEnabled]=useState(!!saved),[label,setLabel]=useState(saved?.label??''),[radius,setRadius]=useState(saved?.radiusMeters??DEFAULT_RADIUS)
+  const [center,setCenter]=useState<Point|null>(savedCenter)
   const [problem,setProblem]=useState<FieldProblem<Field>|null>(null),[locating,setLocating]=useState(false),[locateError,setLocateError]=useState('')
   const [mapFailed,setMapFailed]=useState(false),key=mapsApiKey(),showMap=!!key&&!mapFailed
-  const latitude=coordinate(lat,90),longitude=coordinate(lng,180),center=latitude!==null&&longitude!==null?{latitude,longitude}:null
-  const radiusValue=/^\d+$/.test(radius.trim())?Number(radius):Number.NaN
-  const dirty=enabled!==!!saved||enabled&&(label!==saved?.label||radiusValue!==saved?.radiusMeters||latitude!==saved?.latitude||longitude!==saved?.longitude)
-  const form=useRef<HTMLFormElement>(null),mapNode=useRef<HTMLDivElement>(null)
+  const dirty=enabled!==!!saved||enabled&&(label!==saved?.label||radius!==saved?.radiusMeters||center?.latitude!==saved?.latitude||center?.longitude!==saved?.longitude)
+  const mapNode=useRef<HTMLDivElement>(null),locate=useRef<HTMLButtonElement>(null)
   const [leave,setLeave]=useState<(()=>void)|null>(null)
   useUnsavedGuard(dirty,proceed=>setLeave(()=>proceed))
-  function reset(){setEnabled(!!saved);setLabel(saved?.label??'');setRadius(String(saved?.radiusMeters??DEFAULT_RADIUS));setLat(saved?String(saved.latitude):'');setLng(saved?String(saved.longitude):'');setProblem(null);setLocateError('')}
-  function moveTo(point:Point){setLat(String(round(point.latitude)));setLng(String(round(point.longitude)));setProblem(p=>p&&['center','latitude','longitude'].includes(p.field)?null:p)}
+  function reset(){setEnabled(!!saved);setLabel(saved?.label??'');setRadius(saved?.radiusMeters??DEFAULT_RADIUS);setCenter(savedCenter);setProblem(null);setLocateError('')}
+  function moveTo(point:Point){setCenter({latitude:round(point.latitude),longitude:round(point.longitude)});setProblem(p=>p?.field==='center'?null:p)}
   async function useMyLocation(){setLocating(true);setLocateError('');try{moveTo(await currentLocation())}catch(e){setLocateError(e instanceof LocationError?e.message:'Your location couldn’t be determined.')}finally{setLocating(false)}}
   function save(area:CheckInArea|null){void run(JSON.stringify({checkInArea:area}),(c,requestId)=>c.saveSettings({name:settings.name,reservationDays:settings.reservationDays,version:settings.version,checkInArea:area,requestId}))}
   function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy)return
     if(!enabled){save(null);return}
-    // Problems are reported in the order the fields appear: the map (or coordinates) first.
-    const found=showMap&&!center?{field:'center' as const,message:'Search for an address, click the map or use your current location to place the area.'}:firstProblem<Field>(e.currentTarget,[
-      ...(showMap?[]:[{field:'latitude' as const,fails:notCoordinate(90),message:'Enter a latitude from -90 to 90.'},{field:'longitude' as const,fails:notCoordinate(180),message:'Enter a longitude from -180 to 180.'}]),
-      {field:'label',fails:isBlank,message:'Name the place members should be near, like Weimer Hall.'},
-      {field:'radius',fails:notWholeNumber(MIN_RADIUS,MAX_RADIUS),message:`The radius must be a whole number from ${MIN_RADIUS} to ${MAX_RADIUS.toLocaleString('en-US')} meters.`},
-    ])
-    setProblem(found);if(found||!center){if(found?.field==='center')mapNode.current?.focus();return}
-    save(normalizeCheckInArea({label,latitude:center.latitude,longitude:center.longitude,radiusMeters:radiusValue}))}
+    // Problems are reported in the order the fields appear: the place name, then the map.
+    const found=firstProblem<Field>(e.currentTarget,[{field:'label',fails:isBlank,message:'Name the place members should be near, like Weimer Hall.'}])
+      ??(center?null:{field:'center' as const,message:showMap?'Search for a place, click the map or use your current location to place the area.':'Use your current location to place the area.'})
+    setProblem(found);if(found||!center){if(found?.field==='center')(showMap?mapNode:locate).current?.focus();return}
+    save(normalizeCheckInArea({label,latitude:center.latitude,longitude:center.longitude,radiusMeters:radius}))}
   const fieldError=(field:Field)=>problem?.field===field&&<FieldError id={`check-in-${field}-error`}>{problem.message}</FieldError>
+  const off=!enabled||busy
   return <>{leave&&<ConfirmDialog title="Discard check-in area changes?" description="Your changes to where equipment can be checked out and returned haven’t been saved." confirmLabel="Discard changes" cancelLabel="Keep editing" onCancel={()=>setLeave(null)} onConfirm={()=>{const go=leave;setLeave(null);reset();go()}}/>}
-  <form ref={form} className="administration-settings check-in-form" noValidate onSubmit={submit} onReset={e=>{e.preventDefault();reset()}}>
-    <label className="check-in-toggle"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>{setEnabled(e.target.checked);setProblem(null)}}/><span><strong>Only allow check-out and return inside an area</strong><small className="administration-field-hint">Members share their location when they check equipment out or return it. With this off, handoffs work anywhere and no one is asked for their location.</small></span></label>
-    {enabled&&<>
+  <form className="administration-settings check-in-form" noValidate onSubmit={submit} onReset={e=>{e.preventDefault();reset()}}>
+    <div className="check-in-details">
+      <div className="administration-field"><label>Place name<input name="label" maxLength={80} value={label} placeholder="Weimer Hall" disabled={off} onChange={e=>{setLabel(e.target.value);setProblem(null)}} {...invalidProps(problem,'label','check-in')}/><small className="administration-field-hint">Members see it in messages, like “within 500 m of Weimer Hall.”</small></label>{fieldError('label')}</div>
+      <label className="check-in-toggle"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>{setEnabled(e.target.checked);setProblem(null)}}/><span><strong>Only allow check-out and return inside this area</strong><small className="administration-field-hint">Members share their location when they check equipment out or return it. With this off, handoffs work anywhere and no one is asked for their location.</small></span></label>
+      <div className="check-in-tools"><button ref={locate} type="button" className="administration-secondary" disabled={off||locating} onClick={useMyLocation} aria-describedby={!showMap&&problem?.field==='center'?'check-in-center-error':undefined}>{locating?'Finding your location…':'Use my current location'}</button></div>
+      {locateError&&<p role="alert">{locateError}</p>}
+    </div>
+    <div className={`check-in-place${enabled?'':' is-off'}`}>
       {showMap
-        ?<AreaMap apiKey={key!} center={center} radius={radiusValue} mapNode={mapNode} invalid={problem?.field==='center'} onCenter={moveTo} onRadius={r=>setRadius(String(r))} onPlace={name=>{if(name&&!label.trim())setLabel(name.slice(0,80))}} onFail={()=>setMapFailed(true)}/>
-        :<>
-          {key&&<p className="administration-hint check-in-wide" role="status">The map couldn’t load. Enter the area’s coordinates instead.</p>}
-          <div className="administration-field"><label>Latitude<input name="latitude" inputMode="decimal" value={lat} placeholder="29.6478" onChange={e=>{setLat(e.target.value);setProblem(null)}} {...invalidProps(problem,'latitude','check-in')}/></label>{fieldError('latitude')}</div>
-          <div className="administration-field"><label>Longitude<input name="longitude" inputMode="decimal" value={lng} placeholder="-82.3473" onChange={e=>{setLng(e.target.value);setProblem(null)}} {...invalidProps(problem,'longitude','check-in')}/></label>{fieldError('longitude')}</div>
-        </>}
+        ?<AreaMap apiKey={key!} center={center} radius={radius} mapNode={mapNode} disabled={off} invalid={problem?.field==='center'} onCenter={moveTo} onRadius={setRadius} onPlace={name=>{if(name&&!label.trim())setLabel(name.slice(0,80))}} onFail={()=>setMapFailed(true)}/>
+        :<p className="administration-hint" role="status">{key?'The map couldn’t load. ':''}{center?'The area is centered where you were when you last used your current location.':'Use your current location to set the area’s center.'}</p>}
       {fieldError('center')}
-      <div className="check-in-tools check-in-wide"><button type="button" className="administration-secondary" disabled={busy||locating} onClick={useMyLocation}>{locating?'Finding your location…':'Use my current location'}</button>{showMap&&center&&<small className="administration-field-hint">Center {center.latitude.toFixed(5)}, {center.longitude.toFixed(5)}</small>}</div>
-      {locateError&&<p role="alert" className="check-in-wide">{locateError}</p>}
-      <div className="administration-field"><label>Place name<input name="label" maxLength={80} value={label} placeholder="Weimer Hall" onChange={e=>{setLabel(e.target.value);setProblem(null)}} {...invalidProps(problem,'label','check-in')}/><small className="administration-field-hint">Members see it in messages, like “within 500 m of Weimer Hall.”</small></label>{fieldError('label')}</div>
-      <div className="administration-field"><label>Radius<span className="administration-days"><input name="radius" type="number" inputMode="numeric" min={MIN_RADIUS} max={MAX_RADIUS} step={10} value={radius} onChange={e=>{setRadius(e.target.value);setProblem(null)}} {...invalidProps(problem,'radius','check-in')}/><span aria-hidden="true">meters</span></span><small className="administration-field-hint">{Number.isFinite(radiusValue)&&radiusValue>=1000?`About ${formatDistance(radiusValue)}. `:''}Leave room for phone GPS, which can be off by 100 m or more indoors.</small></label>{fieldError('radius')}</div>
-    </>}
+      <RadiusSlider value={radius} disabled={off} onChange={setRadius}/>
+    </div>
     <div className="administration-form-footer">
       {dirty&&<span className="administration-dirty">Unsaved changes</span>}
       <button type="reset" className="administration-secondary" disabled={busy||!dirty}>Discard</button>
       <button type="submit" className="ws-button-primary" disabled={busy||!dirty}>Save check-in area</button>
     </div>
   </form></>
+}
+
+const radiusText=(meters:number)=>meters>=1000?`${meters.toLocaleString('en-US')} m · about ${formatDistance(meters)}`:`${meters} m`
+function RadiusSlider({value,disabled,onChange}:{value:number;disabled:boolean;onChange:(meters:number)=>void}){
+  const position=sliderPosition(value),text=radiusText(value)
+  return <div className="administration-field check-in-radius">
+    <div className="check-in-radius-label"><label htmlFor="check-in-radius">Radius</label><output htmlFor="check-in-radius">{text}</output></div>
+    <input id="check-in-radius" type="range" min={0} max={STEPS} step={1} value={position} disabled={disabled} aria-valuetext={text} style={{'--fill':`${position/STEPS*100}%`} as CSSProperties} onChange={e=>onChange(sliderMeters(Number(e.target.value)))}/>
+    <small className="administration-field-hint">Leave room for phone GPS, which can be off by 100 m or more indoors.</small>
+  </div>
 }
 
 let mapsConfigured=false
@@ -88,9 +92,9 @@ async function loadMaps(key:string){
   return {Map,Circle,PlaceAutocompleteElement:places?.PlaceAutocompleteElement??null}
 }
 const brand='#5302d8',unitedStates={lat:39.5,lng:-98.35}
-type AreaMapProps={apiKey:string;center:Point|null;radius:number;mapNode:RefObject<HTMLDivElement>;invalid:boolean;onCenter:(point:Point)=>void;onRadius:(meters:number)=>void;onPlace:(name:string|null)=>void;onFail:()=>void}
-/** A map with one editable circle: click the map or pick an address to move it, drag its center or edge to adjust it. */
-function AreaMap({apiKey,center,radius,mapNode,invalid,onCenter,onRadius,onPlace,onFail}:AreaMapProps){
+type AreaMapProps={apiKey:string;center:Point|null;radius:number;mapNode:RefObject<HTMLDivElement>;disabled:boolean;invalid:boolean;onCenter:(point:Point)=>void;onRadius:(meters:number)=>void;onPlace:(name:string|null)=>void;onFail:()=>void}
+/** A map with one editable circle (inert while the limit is off):  click the map or pick an address to move it, drag its center or edge to adjust it. */
+function AreaMap({apiKey,center,radius,mapNode,disabled,invalid,onCenter,onRadius,onPlace,onFail}:AreaMapProps){
   const searchNode=useRef<HTMLDivElement>(null),circle=useRef<google.maps.Circle|null>(null),map=useRef<google.maps.Map|null>(null)
   const latest=useRef({onCenter,onRadius,onPlace,onFail,center,radius});latest.current={onCenter,onRadius,onPlace,onFail,center,radius}
   const [loaded,setLoaded]=useState(false),[searchable,setSearchable]=useState(true),[searchFailed,setSearchFailed]=useState(false)
@@ -131,7 +135,7 @@ function AreaMap({apiKey,center,radius,mapNode,invalid,onCenter,onRadius,onPlace
   // Typed or located changes move the circle; changes that came from the circle already match it.
   useEffect(()=>{const c=circle.current;if(!c||!center)return;const p=c.getCenter();if(!c.getVisible()||!p||Math.abs(p.lat()-center.latitude)>1e-6||Math.abs(p.lng()-center.longitude)>1e-6){c.setVisible(true);c.setCenter({lat:center.latitude,lng:center.longitude});map.current?.panTo({lat:center.latitude,lng:center.longitude})}},[center])
   useEffect(()=>{const c=circle.current;if(c&&Number.isInteger(radius)&&radius>=MIN_RADIUS&&radius<=MAX_RADIUS&&Math.round(c.getRadius())!==radius)c.setRadius(radius)},[radius])
-  return <div className="check-in-map-area check-in-wide">
+  return <div className="check-in-map-area" {...(disabled?{inert:true} as object:{})}>
     {searchable&&<div ref={searchNode} className="check-in-search"/>}
     {/* Google Maps owns everything inside the map node, so React renders nothing there; the loading note sits beside it. */}
     <div className="check-in-map-frame">
