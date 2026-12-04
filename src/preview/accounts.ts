@@ -4,6 +4,7 @@ import {canChangeMemberAccess} from '../accounts/member-permissions'
 import type {JoinCode,OrganizationInvitation} from '../types/accounts'
 import {readPreviewProductionState} from '../production/preview'
 import {readPreview} from './storage'
+import {checkInAreaProblem,normalizeCheckInArea} from '../types/campus'
 import {readWorkspace,mutateWorkspace,memberFor,requirePreviewAdmin,previewActivity,previewReceipt,previewVersion} from './workspace'
 const page=<T>(items:T[])=>({items:structuredClone(items),nextCursor:null})
 const label=(text:string,max:number)=>{if(!text.trim()||text.trim().length>max)throw new PreviewError('Check the required fields and text length.');return text.trim()}
@@ -13,7 +14,7 @@ export function createPreviewAccounts(person:string):AccountClient {
  const invitation=(s:ReturnType<typeof readWorkspace>,id:string,version:number)=>{const row=s.invitations.find(r=>r.id===id);if(!row||row.status!=='pending')throw new PreviewError('This invitation is no longer pending.');previewVersion(row,version);return row}
  return {
  settings:async()=>{const s=readWorkspace();return {...s.settings,role:memberFor(person,s).role}},
- saveSettings:async input=>mutate(input.requestId,input,s=>{previewVersion(s.settings,input.version);if(!Number.isInteger(input.reservationDays)||input.reservationDays<1||input.reservationDays>90)throw new PreviewError('Choose a maximum reservation length from 1 to 90 days.');if(input.logoPhotoId&&!s.photos[input.logoPhotoId]?.ready)throw new PreviewError('Complete the logo upload first.');Object.assign(s.settings,{...(input.location!==undefined?{location:input.location?.trim()||null}:{}),...(input.logoPhotoId!==undefined?{logoPhotoId:input.logoPhotoId}:{}),name:label(input.name,120),reservationDays:input.reservationDays,version:s.settings.version+1});previewActivity(s,person,'organization_updated',s.settings.id);return {...s.settings,role:memberFor(person,s).role}}),
+ saveSettings:async input=>mutate(input.requestId,input,s=>{previewVersion(s.settings,input.version);if(!Number.isInteger(input.reservationDays)||input.reservationDays<1||input.reservationDays>90)throw new PreviewError('Choose a maximum reservation length from 1 to 90 days.');if(input.logoPhotoId&&!s.photos[input.logoPhotoId]?.ready)throw new PreviewError('Complete the logo upload first.');const areaProblem=input.checkInArea?checkInAreaProblem(input.checkInArea):null;if(areaProblem)throw new PreviewError(areaProblem+'.');Object.assign(s.settings,{...(input.checkInArea!==undefined?{checkInArea:input.checkInArea&&normalizeCheckInArea(input.checkInArea)}:{}),...(input.location!==undefined?{location:input.location?.trim()||null}:{}),...(input.logoPhotoId!==undefined?{logoPhotoId:input.logoPhotoId}:{}),name:label(input.name,120),reservationDays:input.reservationDays,version:s.settings.version+1});previewActivity(s,person,'organization_updated',s.settings.id);return {...s.settings,role:memberFor(person,s).role}}),
  directory:async()=>{const s=readWorkspace();memberFor(person,s);return page(s.members.filter(m=>m.status==='active').map(m=>({id:m.id,displayName:m.displayName??'Preview teammate',role:m.role})))},
  members:async()=>page(admin().members.filter(m=>m.status!=='suspended').map(m=>({...m,self:m.id===person}))),
  updateMember:async(id,input)=>mutate(input.requestId,{id,input},s=>{

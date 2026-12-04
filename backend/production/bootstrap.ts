@@ -10,7 +10,7 @@ export async function bootstrapProductionAdmin(database: ReturnType<typeof creat
   return database.transaction(async client=>{
     const user = (await client.query(`INSERT INTO app.users (cognito_issuer,cognito_subject,email,display_name) VALUES ($1,$2,$3,$4) ON CONFLICT (cognito_issuer,cognito_subject) DO UPDATE SET email=EXCLUDED.email WHERE app.users.deletion_requested_at IS NULL RETURNING id`,[issuer,v.subject,v.email,'Roger McKenzie'])).rows[0]
     if(!user)throw new Error('Approved owner account has been retired')
-    const created = await client.query(`INSERT INTO app.organizations (slug,name) VALUES ('agency-uf','The Agency at UF') ON CONFLICT (slug) DO NOTHING RETURNING id,name,slug`)
+    const created = await client.query(`INSERT INTO app.organizations (slug,name,check_in_label,check_in_latitude,check_in_longitude,check_in_radius_meters) VALUES ('agency-uf','The Agency at UF','Weimer Hall',29.6478,-82.3473,1600) ON CONFLICT (slug) DO NOTHING RETURNING id,name,slug`)
     const org = created.rows[0] ?? (await client.query("SELECT id,name,slug FROM app.organizations WHERE slug='agency-uf'")).rows[0]
     await lockOrganizationAdministration(client,org.id)
     await client.query("SELECT set_config('app.organization_id',$1,true)",[org.id])

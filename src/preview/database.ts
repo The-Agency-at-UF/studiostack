@@ -2,7 +2,7 @@ import {PreviewError} from './errors'
 import type {createDatabaseApiClient} from '../api/database'
 import type {EquipmentRecord,EquipmentReservation,EquipmentEvent,EquipmentReport,CreateEquipmentReport,FulfillReservation} from '../types/equipment'
 import type {CreateReservation,ApiOrganization} from '../types/database-api'
-import {campusProximity,campusProximityMessage} from '../types/campus'
+import {checkInProximity,checkInProximityMessage} from '../types/campus'
 import {isOverdue,isServiceable} from '../equipment/reservationPolicy'
 import {createPreviewProductionClient,readPreviewProductionState} from '../production/preview'
 import {productionReadiness} from '../production/readiness'
@@ -39,7 +39,7 @@ export function createPreviewDatabaseApi(person=defaultPreviewPerson):PreviewDat
  const mutate=<T>(input:unknown,requestId:string,run:(s:PreviewWorkspace)=>T)=>mutateWorkspace(s=>{memberFor(person,s);return previewReceipt(s,person,requestId,input,()=>run(s))})
  const handoff=(id:string,input:FulfillReservation,returning:boolean)=>mutate({id,input:{...input,location:undefined},returning},input.requestId,s=>{
   const r=reservation(s,id,true);previewVersion(r,input.version)
-  const proximity=campusProximity(input.location);if(!proximity.allowed)throw new PreviewError(campusProximityMessage(proximity))
+  const area=s.settings.checkInArea;if(area){if(!input.location)throw new PreviewError('Share your location to check equipment out or in.');const proximity=checkInProximity(area,input.location);if(!proximity.allowed)throw new PreviewError(checkInProximityMessage(area,proximity))}
   if(r.status!=='confirmed'||(returning?r.fulfillmentStatus!=='checked_out':r.fulfillmentStatus!=='reserved'||Date.parse(r.startsAt)>Date.now()+15*60000||Date.parse(r.endsAt)<=Date.now()))throw new PreviewError('This reservation is not ready for pickup or return.')
   const now=Date.now()
   if(!returning&&Date.parse(r.startsAt)>now&&s.reservations.some(other=>other.id!==r.id&&other.status==='confirmed'&&other.fulfillmentStatus==='reserved'&&Date.parse(other.startsAt)<=now&&Date.parse(other.endsAt)>now&&other.equipmentIds.some(i=>r.equipmentIds.includes(i))))throw new PreviewError('Another reservation still has this equipment booked.')
@@ -47,7 +47,7 @@ export function createPreviewDatabaseApi(person=defaultPreviewPerson):PreviewDat
   for(const c of input.conditions){const item=s.inventory.find(i=>i.id===c.equipmentId)??missing();if(!returning&&(!isServiceable(item)||c.condition==='damaged'||s.reservations.some(other=>other.id!==id&&other.fulfillmentStatus==='checked_out'&&other.equipmentIds.includes(item.id))))throw new PreviewError('Equipment is damaged, unavailable or still checked out.');item.condition=c.condition;item.version++;if(returning&&c.condition==='damaged')reportCreated(s,person,{equipmentId:item.id,reservationId:id,title:`${item.name} returned damaged`.slice(0,120),description:c.notes||'Damage recorded during return.',severity:'high',requestId:crypto.randomUUID()})}
   r.fulfillmentStatus=returning?'returned':'checked_out';if(returning)r.returnedAt=new Date().toISOString();else r.checkedOutAt=new Date().toISOString();r.version++;event(s,person,returning?'returned':'checked_out',{conditions:input.conditions,simulatedLocation:true},{reservationId:id});return r
  })
- const organizations=async()=>{const s=readWorkspace(),m=previewIdentity(person,s);const logoUrl=s.settings.logoPhotoId?(await previewFileUrl(previewPhotoKey(s.settings.logoPhotoId))).url:undefined;return page<ApiOrganization>(m.status==='active'?[{id:'preview',name:s.settings.name,slug:'preview',role:m.role,logoUrl}]:[])}
+ const organizations=async()=>{const s=readWorkspace(),m=previewIdentity(person,s);const logoUrl=s.settings.logoPhotoId?(await previewFileUrl(previewPhotoKey(s.settings.logoPhotoId))).url:undefined;return page<ApiOrganization>(m.status==='active'?[{id:'preview',name:s.settings.name,slug:'preview',role:m.role,logoUrl,checkInArea:s.settings.checkInArea}]:[])}
  return {
   me:async()=>{const s=readWorkspace(),m=previewIdentity(person,s);return {id:m.id,email:m.email,displayName:m.displayName,onboardedAt:s.onboarded?.[person]??(m.status==='active'?'2026-01-01T00:00:00.000Z':null)}},
   register:async displayName=>mutateWorkspace(s=>{const m=previewIdentity(person,s);if(displayName)m.displayName=text(displayName,120);return {id:m.id,email:m.email,displayName:m.displayName,onboardedAt:s.onboarded?.[person]??null}}),
