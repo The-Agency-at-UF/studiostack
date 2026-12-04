@@ -50,4 +50,8 @@ jobs:
           role-to-assume: arn:aws:iam::423563856930:role/studiostack-ci-prod-web
           aws-region: us-east-2
       - name: Build, publish and verify every route
+        # A referrer-restricted Google Maps browser key for the check-in area map. It ships in the
+        # bundle; when the variable is unset, Settings asks for the area's coordinates instead.
+        env:
+          NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${{ vars.GOOGLE_MAPS_API_KEY }}
         run: node --import=tsx scripts/publish-web.ts --apply-prod
