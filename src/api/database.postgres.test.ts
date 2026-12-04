@@ -79,6 +79,8 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     profiles = {}
     for (const identity of [owner, member, secondMember, outsider, suspended]) profiles[identity.subject] = await repository.execute(identity, { operation: 'register', displayName: identity.subject }) as ApiUser
     await operator.query('INSERT INTO app.organizations (id, slug, name) VALUES ($1, $2, $3), ($4, $5, $6)', [organizationId, 'test-org', 'Test Org', otherOrganizationId, 'other-org', 'Other Org'])
+    // Handoff tests run inside a check-in area around Weimer Hall, like the Agency's.
+    await operator.query("UPDATE app.organizations SET check_in_label='Weimer Hall',check_in_latitude=29.6478,check_in_longitude=-82.3473,check_in_radius_meters=1600 WHERE id=$1",[organizationId])
     for (const identity of [owner, member, secondMember, suspended]) await operator.query('INSERT INTO app.organization_memberships (organization_id, user_id, role, status) VALUES ($1, $2, $3, $4)', [organizationId, profiles[identity.subject].id, identity === owner ? 'owner' : 'member', identity === suspended ? 'suspended' : 'active'])
     await operator.query('INSERT INTO app.organization_memberships (organization_id, user_id, role, status) VALUES ($1, $2, $3, $4)', [otherOrganizationId, profiles.outsider.id, 'owner', 'active'])
   }, 30_000)
@@ -433,6 +435,24 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect(kept).toMatchObject({location:'Gainesville'})
     expect(await account<OrganizationSettings>(owner,{resource:'settings',method:'PATCH',body:{name:current.name,reservationDays:current.reservationDays,location:'',version:kept.version,requestId:randomUUID()}})).toMatchObject({location:null})
   })
+  it('accounts: owners set, keep and lift the equipment check-in area, and members see it',async()=>{
+    const save=(body:Record<string,unknown>,version:number)=>account<OrganizationSettings>(owner,{resource:'settings',method:'PATCH',body:{name:'Test Org',reservationDays:7,...body,version,requestId:randomUUID()}})
+    const current=await account<OrganizationSettings>(owner,{resource:'settings',method:'GET'}),original=current.checkInArea
+    expect(original).toEqual({label:'Weimer Hall',latitude:29.6478,longitude:-82.3473,radiusMeters:1600})
+    await expect(save({checkInArea:{label:'Studio',latitude:29.6,longitude:-82.3,radiusMeters:10}},current.version)).rejects.toMatchObject({status:400})
+    const studio={label:'Studio B',latitude:29.65,longitude:-82.34,radiusMeters:250},set=await save({checkInArea:{...studio,label:' Studio B '}},current.version)
+    expect(set).toMatchObject({checkInArea:studio,version:current.version+1})
+    const kept=await save({},set.version);expect(kept.checkInArea).toEqual(studio)
+    const organizations=await repository.execute(member,{operation:'organizations',page:listPage}) as ApiPage<ApiOrganization>
+    expect(organizations.items.find(o=>o.id===organizationId)?.checkInArea).toEqual(studio)
+    const lifted=await save({checkInArea:null},kept.version);expect(lifted.checkInArea).toBeNull()
+    expect((await operator.query("SELECT details->'checkInArea' AS area FROM app.organization_audit_events WHERE organization_id=$1 AND kind='organization_updated' ORDER BY created_at DESC LIMIT 1",[organizationId])).rows[0].area).toBeNull()
+    await save({checkInArea:original},lifted.version)
+  })
+  it('accounts schema: a check-in area is all set or all empty',async()=>{
+    await expect(operator.query('UPDATE app.organizations SET check_in_radius_meters=NULL WHERE id=$1',[organizationId])).rejects.toMatchObject({code:'23514'})
+    await expect(operator.query('UPDATE app.organizations SET check_in_label=NULL,check_in_latitude=NULL,check_in_longitude=NULL,check_in_radius_meters=50 WHERE id=$1',[otherOrganizationId])).rejects.toMatchObject({code:'23514'})
+  })
   it('accounts: active members see a names-only directory of active members in their organization',async()=>{
     const directory=await account<ApiPage<Record<string,unknown>>>(member,{resource:'directory',method:'GET'})
     expect(directory.items.map(m=>m.id)).toEqual(expect.arrayContaining([owner,member,secondMember].map(i=>profiles[i.subject].id)))
@@ -661,10 +681,22 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await expect(workflow(member,r.id,'checkout',{...body,location:{latitude:28.5384,longitude:-81.3789,accuracy:25}})).rejects.toMatchObject({status:403})
     const out=await workflow(member,r.id,'checkout',body);expect(out).toMatchObject({fulfillmentStatus:'checked_out',version:r.version+1});expect(out.checkedOutAt).toBeTruthy()
     expect(await workflow(member,r.id,'checkout',{...body,location:{...onCampus,latitude:29.6482}})).toMatchObject({version:out.version})
-    expect((await operator.query("SELECT details->>'campusDistanceMeters' AS distance FROM app.equipment_events WHERE reservation_id=$1 AND kind='checked_out'",[r.id])).rows[0].distance).toBe('0')
+    expect((await operator.query("SELECT details->>'checkInDistanceMeters' AS distance FROM app.equipment_events WHERE reservation_id=$1 AND kind='checked_out'",[r.id])).rows[0].distance).toBe('0')
     expect((await operator.query('SELECT id FROM app.equipment_checkouts WHERE reservation_id=$1',[r.id])).rows).toHaveLength(1)
     await expect(repository.execute(member,{operation:'cancelReservation',organizationId,reservationId:r.id,version:out.version})).rejects.toMatchObject({status:409})
     await expect(workflow(outsider,r.id,'checkout',body)).rejects.toMatchObject({status:403})
+  })
+  it('equipment: handoffs need a location only when the organization has a check-in area',async()=>{
+    const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),conditions:[{equipmentId:item.id,condition:'good'}]}
+    await expect(workflow(member,r.id,'checkout',body)).rejects.toMatchObject({status:400,message:'Share your location to check equipment out or in'})
+    await expect(workflow(member,r.id,'checkout',{...body,location:{latitude:28.5384,longitude:-81.3789,accuracy:25}})).rejects.toMatchObject({status:403,message:expect.stringMatching(/within 1\.0 miles of Weimer Hall\. You appear to be \d+\.\d miles away/)})
+    const area=(await operator.query('SELECT check_in_label,check_in_latitude,check_in_longitude,check_in_radius_meters FROM app.organizations WHERE id=$1',[organizationId])).rows[0]
+    await operator.query('UPDATE app.organizations SET check_in_label=NULL,check_in_latitude=NULL,check_in_longitude=NULL,check_in_radius_meters=NULL WHERE id=$1',[organizationId])
+    try{
+      const out=await workflow(member,r.id,'checkout',body);expect(out).toMatchObject({fulfillmentStatus:'checked_out'})
+      expect((await operator.query("SELECT details->'checkInDistanceMeters' AS distance FROM app.equipment_events WHERE reservation_id=$1 AND kind='checked_out'",[r.id])).rows[0].distance).toBeNull()
+      expect(await workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:{latitude:28.5384,longitude:-81.3789,accuracy:25},conditions:[{equipmentId:item.id,condition:'good'}]})).toMatchObject({fulfillmentStatus:'returned'})
+    }finally{await operator.query('UPDATE app.organizations SET check_in_label=$2,check_in_latitude=$3,check_in_longitude=$4,check_in_radius_meters=$5 WHERE id=$1',[organizationId,area.check_in_label,area.check_in_latitude,area.check_in_longitude,area.check_in_radius_meters])}
   })
   it('equipment: a damaged return creates one report and takes the item out of service atomically',async()=>{
     const item=await equipment(),r=await nearBooking(item),out=await workflow(member,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})

@@ -5,7 +5,7 @@ import {ApiError} from '../database/api-validation'
 import {changeMember,changeOrganization} from './validation'
 import type {AccountRequest} from './routes'
 import type {ApiOrganization} from '../../src/types/database-api'
-import {isAdmin,pageOf,requestHash} from '../database/repository-utils'
+import {checkInAreaColumn,isAdmin,pageOf,requestHash} from '../database/repository-utils'
 import {canChangeMemberAccess} from '../../src/accounts/member-permissions'
 import {lockOrganizationAdministration,pruneProductionRoles,requireAnotherActiveOwner} from './ownership'
 type Context={organizationId:string;user:{id:string};membership:{role:ApiOrganization['role']}}
@@ -15,7 +15,7 @@ const conflict=():never=>{throw new ApiError(409,'The record changed. Reload bef
 export async function dispatchAccounts(client:DatabaseClient,request:AccountRequest,context:Context) {
   const {organizationId,user}=context,{resource,method,page}=request
   let role=context.membership.role
-  async function settings(){return (await client.query('SELECT id,name,slug,reservation_days AS "reservationDays",location,logo_photo_id AS "logoPhotoId",version FROM app.organizations WHERE id=$1',[organizationId])).rows[0]}
+  async function settings(){return (await client.query(`SELECT o.id,o.name,o.slug,o.reservation_days AS "reservationDays",o.location,o.logo_photo_id AS "logoPhotoId",${checkInAreaColumn()} AS "checkInArea",o.version FROM app.organizations o WHERE o.id=$1`,[organizationId])).rows[0]}
   async function member(id:string){const row=(await client.query(`SELECT ${memberColumns} FROM app.organization_memberships m JOIN app.users u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.user_id=$2`,[organizationId,id])).rows[0];if(!row)throw new ApiError(404,'Member not found');return row}
   if(method!=='GET') {
     await lockOrganizationAdministration(client,organizationId)
@@ -53,8 +53,8 @@ export async function dispatchAccounts(client:DatabaseClient,request:AccountRequ
     const logoKey=v.logoPhotoId?(await client.query("SELECT object_key FROM app.photo_uploads WHERE organization_id=$1 AND id=$2 AND status='ready'",[organizationId,v.logoPhotoId])).rows[0]?.object_key:null
     if(v.logoPhotoId&&!logoKey)throw new ApiError(409,'Upload the logo again before saving')
     const logoChanged=v.logoPhotoId!==undefined&&v.logoPhotoId!==current.logoPhotoId
-    await client.query('UPDATE app.organizations SET name=$2,reservation_days=$3,logo_photo_id=CASE WHEN $4::boolean THEN $5::uuid ELSE logo_photo_id END,logo_key=CASE WHEN $4::boolean THEN $6::text ELSE logo_key END,location=CASE WHEN $7::boolean THEN $8 ELSE location END,version=version+1 WHERE id=$1',[organizationId,v.name,v.reservationDays,logoChanged,v.logoPhotoId??null,logoKey,v.location!==undefined,v.location??null])
-    kind='organization_updated';details={name:v.name,reservationDays:v.reservationDays,...(logoChanged?{logo:v.logoPhotoId?'updated':'removed'}:{}),...(v.location!==undefined?{location:v.location}:{})}
+    await client.query('UPDATE app.organizations SET name=$2,reservation_days=$3,logo_photo_id=CASE WHEN $4::boolean THEN $5::uuid ELSE logo_photo_id END,logo_key=CASE WHEN $4::boolean THEN $6::text ELSE logo_key END,location=CASE WHEN $7::boolean THEN $8 ELSE location END,check_in_label=CASE WHEN $9::boolean THEN $10 ELSE check_in_label END,check_in_latitude=CASE WHEN $9::boolean THEN $11::double precision ELSE check_in_latitude END,check_in_longitude=CASE WHEN $9::boolean THEN $12::double precision ELSE check_in_longitude END,check_in_radius_meters=CASE WHEN $9::boolean THEN $13::integer ELSE check_in_radius_meters END,version=version+1 WHERE id=$1',[organizationId,v.name,v.reservationDays,logoChanged,v.logoPhotoId??null,logoKey,v.location!==undefined,v.location??null,v.checkInArea!==undefined,v.checkInArea?.label??null,v.checkInArea?.latitude??null,v.checkInArea?.longitude??null,v.checkInArea?.radiusMeters??null])
+    kind='organization_updated';details={name:v.name,reservationDays:v.reservationDays,...(logoChanged?{logo:v.logoPhotoId?'updated':'removed'}:{}),...(v.location!==undefined?{location:v.location}:{}),...(v.checkInArea!==undefined?{checkInArea:v.checkInArea}:{})}
   } else if(resource==='members') {
     // Nobody changes their own role or access; another owner or administrator does it for them.
     if(request.memberId===user.id)throw new ApiError(403,'You cannot change your own role or access')

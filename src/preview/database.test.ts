@@ -4,9 +4,9 @@ import {readWorkspace,workspaceKey,availablePreviewPerson,previewIdentity} from 
 import {writePreview} from './storage'
 import {storePreviewFile,previewPhotoKey,previewAttachmentKey,readPreviewFile} from './media'
 import {emptyBrief,type ProductionBrief} from '../types/production'
-import {agencyCampus} from '../types/campus'
+import {agencyCheckInArea} from '../types/campus'
 import {productionReadiness} from '../production/readiness'
-const org='preview',campus={latitude:agencyCampus.latitude,longitude:agencyCampus.longitude,accuracy:25}
+const org='preview',campus={latitude:agencyCheckInArea.latitude,longitude:agencyCheckInArea.longitude,accuracy:25}
 const owner=()=>createPreviewDatabaseApi('preview-admin'),author=()=>createPreviewDatabaseApi('preview-author'),guest=()=>createPreviewDatabaseApi('preview-new-member')
 const id=()=>crypto.randomUUID()
 const booking=(equipmentId:string)=>({name:'Example booking',startsAt:new Date(Date.now()+5*60000).toISOString(),endsAt:new Date(Date.now()+7200000).toISOString(),equipmentIds:[equipmentId],requestId:id()})
@@ -27,7 +27,7 @@ describe('complete isolated preview workflows',()=>{
  })
  it('enforces campus checks, records returns and damage, and restores repaired items',async()=>{
   const i=await item(),r=await owner().createReservation(org,booking(i.id)),input={version:r.version,requestId:id(),location:campus,conditions:[{equipmentId:i.id,condition:'good' as const,notes:''}]}
-  await expect(owner().equipment(org).checkout(r.id,{...input,location:{...campus,latitude:0}})).rejects.toThrow(/campus/)
+  await expect(owner().equipment(org).checkout(r.id,{...input,location:{...campus,latitude:0}})).rejects.toThrow(/within 1\.0 miles of Weimer Hall/)
   const out=await owner().equipment(org).checkout(r.id,input)
   const returned=await owner().equipment(org).return(r.id,{...input,version:out.version,requestId:id(),conditions:[{equipmentId:i.id,condition:'damaged',notes:'Example: damaged mount'}]})
   expect(returned.fulfillmentStatus).toBe('returned')
