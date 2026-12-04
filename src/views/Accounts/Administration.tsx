@@ -19,15 +19,16 @@ import JoinMethods,{AccessRequests,ConfirmChange,settled,type AdminLists,type Pe
 import {uploadOrganizationPhoto} from '../../api/privatePhotos'
 import {OrganizationLogo} from '../Account/Account'
 import OrganizationHeader from '../Organization/OrganizationHeader'
+import CheckInAreaForm from './CheckInArea'
 import { dateLabel } from '../../format'
 /** What each administration change says once it is saved, keyed by the prefix of its request key. */
-const savedMessages:[string,string][]=[['retry:','Invitation email queued to send again.'],['revoke:','Invitation revoked.'],['approve:','Access request approved.'],['deny:','Access request denied.'],['{"code"','Join code created.'],['{"domain"','Domain added.'],['domain:','Domain setting updated.'],['remove-domain:','Domain removed.'],['revoke-code:','Join code revoked.']]
+const savedMessages:[string,string][]=[['{"checkInArea":null','Check-in area removed. Equipment can be checked out and returned anywhere.'],['{"checkInArea"','Check-in area saved.'],['retry:','Invitation email queued to send again.'],['revoke:','Invitation revoked.'],['approve:','Access request approved.'],['deny:','Access request denied.'],['{"code"','Join code created.'],['{"domain"','Domain added.'],['domain:','Domain setting updated.'],['remove-domain:','Domain removed.'],['revoke-code:','Join code revoked.']]
 const savedMessage=(key:string)=>savedMessages.find(([prefix])=>key.startsWith(prefix))?.[1]??'Organization settings saved.'
 async function all<T>(read:(after?:string)=>Promise<ApiPage<T>>){const items:T[]=[];let after:string|undefined;do{const page=await read(after);items.push(...page.items);after=page.nextCursor??undefined}while(after);return items}
 /** Administration failures: the server's own reason when it gave one, otherwise what happened and what to do. */
 const message=(error:unknown,kind:'load'|'save'='save')=>kind==='load'&&!(error instanceof DatabaseApiClientError&&[401,403].includes(error.status))?'This couldn’t load. Check your connection, then try again.':serverMessage(error)??(error instanceof DatabaseApiClientError?({403:'Your account can’t manage this organization. Ask an owner for admin access.',409:'Someone else changed this just now. Refresh, then try again.',400:'Some details weren’t accepted. Check the form and the active team members, then try again.',401:'Your session expired. Sign in again to continue.'} as Record<number,string>)[error.status]??'StudioStack couldn’t confirm the change. Check your connection, then try again.':'StudioStack couldn’t confirm the change. Check your connection, then try again.')
 
-const SECTIONS=[{id:'general',label:'General'},{id:'joining',label:'How people join'},{id:'invitations',label:'Invitations & requests'},{id:'activity',label:'Activity'}] as const
+const SECTIONS=[{id:'general',label:'General'},{id:'joining',label:'How people join'},{id:'invitations',label:'Invitations & requests'},{id:'activity',label:'Activity'},{id:'check-in',label:'Equipment check-in'}] as const
 type SettingsSection=(typeof SECTIONS)[number]['id']
 const ACTIVITY:Record<string,string>={
   organization_updated:'Updated organization settings',member_updated:'Updated a member',member_removed:'Removed a member',
@@ -119,6 +120,10 @@ export default function Administration() {
             ?<ul className="administration-list administration-activity">{activityPage.pageRows.map(event=><li key={event.id}><div><strong>{activityLabel(event.kind)}</strong><span><span className="ws-sr-only">By </span>{event.actorName} on <time dateTime={event.createdAt}>{when(event.createdAt)}</time></span></div></li>)}</ul>
             :<p className="administration-empty"><span>No administration activity yet.</span></p>}
           <Pagination label="Activity" pagination={activityPage.pagination}/>
+        </section>
+        <section id="check-in" className="administration-panel" aria-labelledby="check-in-title" hidden={current!=='check-in'}>
+          <header className="administration-panel-header"><h2 id="check-in-title">Equipment check-in</h2><p>Where members can check equipment out and return it.</p></header>
+          <CheckInAreaForm key={settings.version} settings={settings} busy={busy} run={run}/>
         </section>
       </div>
     </div>}

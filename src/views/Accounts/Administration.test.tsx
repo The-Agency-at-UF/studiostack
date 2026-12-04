@@ -67,7 +67,7 @@ describe('Organization access and settings',()=>{
     const user=userEvent.setup()
     view();await ready()
     const index=screen.getByRole('navigation',{name:'Settings sections'})
-    const sections=[['General','#general'],['How people join','#joining'],['Invitations & requests','#invitations'],['Activity','#activity']]
+    const sections=[['General','#general'],['How people join','#joining'],['Invitations & requests','#invitations'],['Activity','#activity'],['Equipment check-in','#check-in']]
     expect(within(index).getAllByRole('link').map(link=>link.textContent)).toEqual(sections.map(([name])=>name))
     expect(screen.getAllByRole('heading',{level:2}).map(h=>h.textContent)).toEqual(['General'])
     expect(within(index).getByRole('link',{name:'General'})).toHaveAttribute('aria-current','location')
@@ -82,8 +82,8 @@ describe('Organization access and settings',()=>{
       expect(screen.getAllByRole('heading',{level:2}).map(h=>h.textContent)).toEqual([name])
     }
     window.history.back()
-    await screen.findByRole('heading',{name:'Invitations & requests'})
-    expect(screen.getByText('Nothing waiting. Access requests and open invitations show up here.')).toBeVisible()
+    await screen.findByRole('heading',{name:'Activity'})
+    expect(screen.queryByRole('heading',{name:'Equipment check-in'})).not.toBeInTheDocument()
     await user.click(screen.getByRole('link',{name:'Access & settings'}))
     await ready()
     expect(window.location.hash).toBe('#general')

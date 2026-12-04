@@ -46,6 +46,7 @@ Start with the [documentation index](docs/README.md) for maintained product requ
 - Dashboard summaries for upcoming reservations, reserved equipment, and notifications
 - Calendar views for past and upcoming reservations
 - Reservation creation, editing, extension, cancellation, checkout, and return flows
+- An optional check-in area per organization, set on a map in Settings, that limits where equipment can be checked out and returned
 - Equipment issue reporting and resolution workflows
 - Inventory browsing, filtering, search, status indicators, and QR-code support
 - Team and client-team administration
@@ -141,6 +142,8 @@ Before getting started, install:
 4. Open [http://localhost:5174](http://localhost:5174) in your browser.
 
 Keep local-only configuration in `.env.local`. Never commit credentials, access tokens, or private keys.
+
+The check-in area map in **Settings → Equipment check-in** needs `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`: a Google Maps browser key with the Maps JavaScript API and Places API (New) enabled, restricted by HTTP referrer to the site's domains. Without it, admins enter the area's coordinates instead.
 
 ## Available commands
 
