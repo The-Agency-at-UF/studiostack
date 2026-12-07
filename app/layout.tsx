@@ -16,7 +16,8 @@ import '../src/views/Production/Production.css'
 import '../src/views/Account/Account.css'
 import '../src/views/Organization/OrganizationDirectory.css'
 import '../src/views/Organization/OrganizationHeader.css'
-import AppShell from '../src/components/AppShell'
+import '../src/views/About/About.css'
+import RootShell from '../src/components/RootShell'
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
 
@@ -36,7 +37,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" data-scroll-behavior="smooth">
-      <body><AppShell>{children}</AppShell></body>
+      <body><RootShell>{children}</RootShell></body>
     </html>
   )
 }
