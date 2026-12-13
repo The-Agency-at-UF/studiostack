@@ -215,7 +215,7 @@ describe('tenant authorization and atomic repository operations', () => {
     const sql = query.mock.calls.map(call => call[0])
     expect(sql[0]).toBe('BEGIN ISOLATION LEVEL READ COMMITTED')
     expect(sql.findIndex(statement => statement.includes('ORDER BY id FOR UPDATE'))).toBeLessThan(sql.findIndex(statement => statement.startsWith('SELECT 1 FROM app.reservation_items')))
-    expect(sql.filter(statement => statement.startsWith('INSERT'))).toHaveLength(2)
+    expect(sql.filter(statement => statement.startsWith('INSERT'))).toHaveLength(3)
     expect(sql.at(-1)).toBe('COMMIT')
   })
   it.each(['overlap', 'unavailable'])('rolls back %s without creating a reservation', async reason => {

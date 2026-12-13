@@ -1,3 +1,4 @@
+import { receipts } from '../database/receipts'
 import {isServiceable} from '../../src/equipment/reservationPolicy'
 import {dispatchAlerts} from '../alerts/repository'
 import type {AlertRequest} from '../alerts/routes'
@@ -192,6 +193,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         return cancelled
       }
       case 'createReservation': {
+        const receipt = receipts(client,organizationId,user.id,'reservation:create')
         const input = request.input
         const fingerprint = requestHash({clientAccountId:input.clientAccountId, name: input.name, startsAt: input.startsAt, endsAt: input.endsAt, equipmentIds: input.equipmentIds })
         // Serialize retries by caller+org+request ID, then lock equipment in ID order.
@@ -200,7 +202,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         if (previous.rows.length) {
           const { requestHash, ...reservation } = previous.rows[0]
           if (requestHash !== fingerprint) throw new ApiError(409, 'Request ID was already used with different reservation details')
-          return reservation
+          return receipt.replay(input.requestId,()=>reservation)
         }
         const items = await client.query<{ id: string; status: string; condition: string }>('SELECT id, status, condition FROM app.inventory WHERE organization_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE', [organizationId, input.equipmentIds])
         if (items.rows.length !== input.equipmentIds.length || items.rows.some(item => !isServiceable(item))) throw new ApiError(409, 'Equipment is missing or out of service')
@@ -217,7 +219,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         const inserted = await client.query<{ id: string }>('INSERT INTO app.reservations (organization_id, user_id, name, starts_at, ends_at, request_id, request_hash,client_account_id) VALUES ($1, $2, $3, $4, $5, $6, $7,$8) RETURNING id', [organizationId, user.id, input.name, input.startsAt, input.endsAt, input.requestId, fingerprint,input.clientAccountId??null])
         const id = inserted.rows[0].id
         await client.query('INSERT INTO app.reservation_items (organization_id, reservation_id, equipment_id) SELECT $1, $2, unnest($3::uuid[])', [organizationId, id, input.equipmentIds])
-        return (await client.query(`SELECT ${reservationColumns} FROM app.reservations r WHERE r.organization_id = $1 AND r.id = $2`, [organizationId, id])).rows[0]
+        return receipt.save(input.requestId,(await client.query(`SELECT ${reservationColumns} FROM app.reservations r WHERE r.organization_id = $1 AND r.id = $2`, [organizationId, id])).rows[0])
       }
       case 'photoUpload': {
         admin(membership)

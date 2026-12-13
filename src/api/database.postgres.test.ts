@@ -150,6 +150,16 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect(responses[0].id).toBe(responses[1].id)
     await expect(repository.execute(member, { ...request, input: { ...input, name: 'Changed' } })).rejects.toMatchObject({ status: 409 })
   })
+  it('replays the original booking after cancellation and deduplicates beyond receipt expiry',async()=>{
+    const item=await equipment(),input=booking(item)
+    const create=()=>repository.execute(member,{operation:'createReservation',organizationId,input}) as Promise<ApiReservation>
+    const first=await create()
+    await repository.execute(owner,{operation:'cancelReservation',organizationId,reservationId:first.id,version:1})
+    expect(await create()).toEqual(JSON.parse(JSON.stringify(first)))
+    await operator.query("UPDATE app.mutation_receipts SET expires_at=now()-interval '1 minute' WHERE request_id=$1",[input.requestId])
+    await operator.query('SELECT app.purge_expired_receipts()')
+    expect(await create()).toMatchObject({id:first.id,status:'cancelled'})
+  })
   it('allows adjacent half-open time intervals but refuses overlapping intervals', async () => {
     const item = await equipment()
     await repository.execute(member, { operation: 'createReservation', organizationId, input: booking(item) })

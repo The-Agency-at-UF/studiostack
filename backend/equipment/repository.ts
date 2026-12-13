@@ -1,3 +1,4 @@
+import { receipts } from '../database/receipts'
 import {isServiceable} from '../../src/equipment/reservationPolicy'
 import {reportAlerts} from '../alerts/records'
 import type {DatabaseClient} from '../database/client'
@@ -37,7 +38,8 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
   const editing=request.method==='PATCH',input=editing?editReservation(request.body):fulfillReservation(request.body),hash=requestHash({resource:request.resource,reservationId:request.reservationId,input:{...input,location:undefined}})
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`equipment:${org}:${user.id}:${input.requestId}`])
   const r=await get(true),previous=(await client.query('SELECT request_hash FROM app.equipment_events WHERE organization_id=$1 AND actor_id=$2 AND request_id=$3',[org,user.id,input.requestId])).rows[0]
-  if(previous){if(previous.request_hash!==hash)throw new ApiError(409,'Request ID was used for another equipment action');return get()}
+  const receipt=receipts(client,org,user.id,'equipment:'+request.resource)
+  if(previous){if(previous.request_hash!==hash)throw new ApiError(409,'Request ID was used for another equipment action');return receipt.replay(input.requestId,()=>r)}
   if(r.version!==input.version||r.status!=='confirmed'||r.fulfillmentStatus==='returned')throw new ApiError(409,'Refresh the current reservation before changing it')
   const itemIds=editing?[...new Set([...r.equipmentIds,...editReservation(request.body).equipmentIds])].sort():r.equipmentIds
   const inventory=(await client.query<{id:string;name:string;status:string;condition:string}>('SELECT id,name,status,condition FROM app.inventory WHERE organization_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',[org,itemIds])).rows
@@ -82,5 +84,6 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
     }
     await client.query(`UPDATE app.reservations SET fulfillment_status=$3,${returning?'returned_at':'checked_out_at'}=$4,version=version+1 WHERE organization_id=$1 AND id=$2`,[org,r.id,returning?'returned':'checked_out',new Date(currentTime)]);kind=returning?'returned':'checked_out';details={conditions:v.conditions.map(({equipmentId,condition})=>({equipmentId,condition})),reportIds:reports,checkInDistanceMeters:proximity?.distanceMeters??null}
   }
-  await client.query('INSERT INTO app.equipment_events(organization_id,actor_id,reservation_id,kind,details,request_id,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7)',[org,user.id,r.id,kind,details,input.requestId,hash]);return get()
+  await client.query('INSERT INTO app.equipment_events(organization_id,actor_id,reservation_id,kind,details,request_id,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7)',[org,user.id,r.id,kind,details,input.requestId,hash])
+  return receipt.save(input.requestId,await get())
 }
