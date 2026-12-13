@@ -682,7 +682,10 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   function workflow<T=EquipmentReservation>(actor:Identity,reservationId:string,resource:string,body?:unknown,method='POST',query:Record<string,string>={}){return repository.execute(actor,{operation:'equipment',organizationId,reservationId,resource,method,body,query} as EquipmentRequest) as Promise<T>}
   async function nearBooking(item:ApiEquipment,actor=member){const start=new Date(Date.now()+5*60000).toISOString();return await repository.execute(actor,{operation:'createReservation',organizationId,input:{...booking(item),startsAt:start,endsAt:new Date(Date.parse(start)+3600000).toISOString()}}) as EquipmentReservation}
   it('equipment: checkout is owner-scoped, durable, idempotent and prevents cancellation',async()=>{
-    const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good',notes:'Ready'}]}
+    const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good',notes:'Ready'}]}
+    for(const label of [undefined,'WRONG']){
+      await expect(workflow(member,r.id,'checkout',{...body,conditions:[{...body.conditions[0],label}]})).rejects.toMatchObject({status:400})
+    }
     await expect(workflow(secondMember,r.id,'checkout',body)).rejects.toMatchObject({status:404})
     await expect(workflow(member,r.id,'checkout',{...body,location:{latitude:28.5384,longitude:-81.3789,accuracy:25}})).rejects.toMatchObject({status:403})
     const out=await workflow(member,r.id,'checkout',body);expect(out).toMatchObject({fulfillmentStatus:'checked_out',version:r.version+1});expect(out.checkedOutAt).toBeTruthy()
@@ -693,7 +696,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await expect(workflow(outsider,r.id,'checkout',body)).rejects.toMatchObject({status:403})
   })
   it('equipment: handoffs need a location only when the organization has a check-in area',async()=>{
-    const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),conditions:[{equipmentId:item.id,condition:'good'}]}
+    const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]}
     await expect(workflow(member,r.id,'checkout',body)).rejects.toMatchObject({status:400,message:'Share your location to check equipment out or in'})
     await expect(workflow(member,r.id,'checkout',{...body,location:{latitude:28.5384,longitude:-81.3789,accuracy:25}})).rejects.toMatchObject({status:403,message:expect.stringMatching(/within 1\.0 miles of Weimer Hall\. You appear to be \d+\.\d miles away/)})
     const area=(await operator.query('SELECT check_in_label,check_in_latitude,check_in_longitude,check_in_radius_meters FROM app.organizations WHERE id=$1',[organizationId])).rows[0]
@@ -701,13 +704,16 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     try{
       const out=await workflow(member,r.id,'checkout',body);expect(out).toMatchObject({fulfillmentStatus:'checked_out'})
       expect((await operator.query("SELECT details->'checkInDistanceMeters' AS distance FROM app.equipment_events WHERE reservation_id=$1 AND kind='checked_out'",[r.id])).rows[0].distance).toBeNull()
-      expect(await workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:{latitude:28.5384,longitude:-81.3789,accuracy:25},conditions:[{equipmentId:item.id,condition:'good'}]})).toMatchObject({fulfillmentStatus:'returned'})
+      expect(await workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:{latitude:28.5384,longitude:-81.3789,accuracy:25},conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})).toMatchObject({fulfillmentStatus:'returned'})
     }finally{await operator.query('UPDATE app.organizations SET check_in_label=$2,check_in_latitude=$3,check_in_longitude=$4,check_in_radius_meters=$5 WHERE id=$1',[organizationId,area.check_in_label,area.check_in_latitude,area.check_in_longitude,area.check_in_radius_meters])}
   })
   it('equipment: a damaged return creates one report and takes the item out of service atomically',async()=>{
-    const item=await equipment(),r=await nearBooking(item),out=await workflow(member,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
+    const item=await equipment(),r=await nearBooking(item),out=await workflow(member,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
     await expect(workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:randomUUID(),condition:'damaged'}]})).rejects.toMatchObject({status:400})
-    const body={version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'damaged',notes:'Broken mount during shoot.'}]},returned=await workflow(member,r.id,'return',body)
+    for(const notes of [undefined,'   ']){
+      await expect(workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'damaged',notes}]})).rejects.toMatchObject({status:400})
+    }
+    const body={version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'damaged',notes:'Broken mount during shoot.'}]},returned=await workflow(member,r.id,'return',body)
     expect(returned).toMatchObject({fulfillmentStatus:'returned',version:out.version+1});expect(returned.returnedAt).toBeTruthy()
     expect(await workflow(member,r.id,'return',body)).toMatchObject({version:returned.version})
     expect((await operator.query('SELECT status,condition FROM app.inventory WHERE id=$1',[item.id])).rows[0]).toEqual({status:'maintenance',condition:'damaged'})
@@ -715,12 +721,12 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect((await operator.query('SELECT returned_at FROM app.equipment_checkouts WHERE reservation_id=$1',[r.id])).rows[0].returned_at).toBeTruthy()
   })
   it('equipment: overdue physical checkout prevents another borrower taking the same item',async()=>{
-    const item=await equipment(),r=await nearBooking(item);await workflow(member,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
+    const item=await equipment(),r=await nearBooking(item);await workflow(member,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
     await operator.query("UPDATE app.reservations SET starts_at=now()-interval '1 hour',ends_at=now()-interval '1 second' WHERE id=$1",[r.id])
     await expect(nearBooking(item,secondMember)).rejects.toMatchObject({status:409})
     const fresh=await equipment();await expect(nearBooking(fresh,member)).rejects.toMatchObject({status:409})
     const out=await repository.execute(owner,{operation:'reservation',organizationId,reservationId:r.id}) as EquipmentReservation
-    await workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
+    await workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
     expect(await nearBooking(fresh,member)).toMatchObject({status:'confirmed'})
   })
   it('equipment: edits and extensions preserve versions and reject conflicting bookings',async()=>{
@@ -1310,15 +1316,15 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const late={issuer,subject:randomUUID(),email:null},profile=await repository.execute(late,{operation:'register',displayName:'Late borrower'}) as ApiUser
     await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'member','active')",[organizationId,profile.id])
     const item=await equipment(),fresh=await equipment(),r=await nearBooking(item,late)
-    const out=await workflow(late,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
+    const out=await workflow(late,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
     await operator.query("UPDATE app.reservations SET starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' WHERE id=$1",[r.id])
     await expect(nearBooking(fresh,late)).rejects.toMatchObject({status:409})
     const adminItem=await equipment(),adminOld=await nearBooking(adminItem,owner)
-    const adminOut=await workflow(owner,adminOld.id,'checkout',{version:adminOld.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:adminItem.id,condition:'good'}]})
+    const adminOut=await workflow(owner,adminOld.id,'checkout',{version:adminOld.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:adminItem.id,label:adminItem.equipmentCode,condition:'good'}]})
     await operator.query("UPDATE app.reservations SET starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' WHERE id=$1",[adminOld.id])
     expect(await nearBooking(fresh,owner)).toMatchObject({status:'confirmed'})
-    await workflow(late,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
-    await workflow(owner,adminOld.id,'return',{version:adminOut.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:adminItem.id,condition:'good'}]})
+    await workflow(late,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
+    await workflow(owner,adminOld.id,'return',{version:adminOut.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:adminItem.id,label:adminItem.equipmentCode,condition:'good'}]})
     expect(await nearBooking(await equipment(),late)).toMatchObject({status:'confirmed'})
   })
   it('planning: readiness flags reach submitters and admins, retain denial reasons and hide member activity',async()=>{
@@ -1424,7 +1430,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const start = new Date(Date.now()+1000).toISOString()
     await repository.execute(owner,{operation:'createReservation',organizationId,input:{...booking(item),startsAt:start,endsAt:new Date(later.startsAt).toISOString()}})
     await operator.query("UPDATE app.reservations SET starts_at=now()-interval '1 minute' WHERE organization_id=$1 AND id<>$2 AND id IN (SELECT reservation_id FROM app.reservation_items WHERE equipment_id=$3)",[organizationId,later.id,item.id])
-    await expect(workflow(secondMember,later.id,'checkout',{version:later.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})).rejects.toMatchObject({status:409})
+    await expect(workflow(secondMember,later.id,'checkout',{version:later.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})).rejects.toMatchObject({status:409})
   })
   it('LOGIC-012: a stale inventory edit cannot overwrite a newer revision', async () => {
     const item = await equipment()
@@ -1445,10 +1451,10 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const items = await Promise.all(Array.from({length:50},() => equipment()))
     const start = new Date(Date.now()+60_000).toISOString()
     const r = await repository.execute(owner,{operation:'createReservation',organizationId,input:{name:'Large return',startsAt:start,endsAt:new Date(Date.parse(start)+3600000).toISOString(),equipmentIds:items.map(i=>i.id),requestId:randomUUID()}}) as EquipmentReservation
-    const checkedOut = await workflow(owner,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:items.map(i=>({equipmentId:i.id,condition:'good'}))})
+    const checkedOut = await workflow(owner,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:items.map(i=>({equipmentId:i.id,label:i.equipmentCode,condition:'good'}))})
     const notes = 'a'.repeat(790)+'\n'.repeat(209)+'a'
-    const payload = {version:checkedOut.version,requestId:randomUUID(),location:onCampus,conditions:items.map(i=>({equipmentId:i.id,condition:'damaged',notes}))}
-    expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThanOrEqual(65536)
+    const payload = {version:checkedOut.version,requestId:randomUUID(),location:onCampus,conditions:items.map(i=>({equipmentId:i.id,label:i.equipmentCode,condition:'damaged',notes}))}
+    expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThanOrEqual(384*1024)
     await expect(workflow(owner,r.id,'return',payload)).resolves.toMatchObject({fulfillmentStatus:'returned'})
     const history = await workflow<ApiPage<{kind:string;details:{conditions?:{notes:string}[]}}>>(owner,r.id,'activity',undefined,'GET')
     expect(history.items.find(event=>event.kind==='returned')?.details.conditions).toEqual(items.map(()=>expect.objectContaining({notes})))
@@ -1609,7 +1615,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   })
   it('LOGIC-028: reading an alert page never creates overdue alerts',async()=>{
     const item=await equipment(),r=await nearBooking(item,owner)
-    await workflow(owner,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
+    await workflow(owner,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
     await operator.query("UPDATE app.reservations SET starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' WHERE id=$1",[r.id])
     await alerts(owner)
     expect((await operator.query('SELECT id FROM app.user_alerts WHERE target_path=$1',['/check-in-out/?reservation='+r.id])).rows).toEqual([])

@@ -40,7 +40,7 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
   if(previous){if(previous.request_hash!==hash)throw new ApiError(409,'Request ID was used for another equipment action');return get()}
   if(r.version!==input.version||r.status!=='confirmed'||r.fulfillmentStatus==='returned')throw new ApiError(409,'Refresh the current reservation before changing it')
   const itemIds=editing?[...new Set([...r.equipmentIds,...editReservation(request.body).equipmentIds])].sort():r.equipmentIds
-  const inventory=(await client.query<{id:string;name:string;status:string;condition:string}>('SELECT id,name,status,condition FROM app.inventory WHERE organization_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',[org,itemIds])).rows
+  const inventory=(await client.query<{id:string;name:string;status:string;condition:string;equipment_code:string}>('SELECT id,name,status,condition,equipment_code FROM app.inventory WHERE organization_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',[org,itemIds])).rows
   let kind='',details:Record<string,unknown>={}
   if(editing){const v=editReservation(request.body),sameStart=new Date(r.startsAt).getTime()===Date.parse(v.startsAt),sameItems=JSON.stringify([...r.equipmentIds].sort())===JSON.stringify(v.equipmentIds)
     if(Date.parse(v.endsAt)<=now()||!sameStart&&Date.parse(v.startsAt)<now()||r.fulfillmentStatus==='checked_out'&&(!sameStart||!sameItems))throw new ApiError(409,'Checked-out reservations can change their end time, but cannot change their start or equipment')
@@ -57,6 +57,8 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
     const proximity=area&&v.location?checkInProximity(area,v.location):null
     if(proximity&&!proximity.allowed)throw new ApiError(403,checkInProximityMessage(area!,proximity))
     if(JSON.stringify(v.conditions.map(c=>c.equipmentId))!==JSON.stringify([...r.equipmentIds].sort()))throw new ApiError(400,'Record the condition of every reserved item')
+    if(v.conditions.some(c=>inventory.find(item=>item.id===c.equipmentId)?.equipment_code.toUpperCase()!==c.label))
+      throw new ApiError(400,'Match the label on each item before submitting')
     if(returning?r.fulfillmentStatus!=='checked_out':r.fulfillmentStatus!=='reserved'||new Date(r.startsAt).getTime()>currentTime+15*60000||new Date(r.endsAt).getTime()<=currentTime)throw new ApiError(409,'The reservation is not ready for this checkout or return')
     if(!returning){
       if(inventory.length!==r.equipmentIds.length||inventory.some(item=>!isServiceable(item))||v.conditions.some(c=>c.condition==='damaged'))throw new ApiError(409,'Damaged or out-of-service equipment cannot be checked out')

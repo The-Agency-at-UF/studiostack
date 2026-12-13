@@ -5,7 +5,7 @@ export const equipmentConditions=['excellent','good','fair','damaged']as const
 export type EquipmentCondition=typeof equipmentConditions[number]
 export interface EquipmentRecord extends ApiEquipment {condition:EquipmentCondition;version:number;checkedOut:boolean}
 export interface EquipmentReservation extends ApiReservation {version:number;fulfillmentStatus:'reserved'|'checked_out'|'returned';checkedOutAt:string|null;returnedAt:string|null}
-export interface ItemCondition {equipmentId:string;condition:EquipmentCondition;notes:string}
+export interface ItemCondition {label?:string;equipmentId:string;condition:EquipmentCondition;notes:string}
 export interface EditReservation extends CreateReservation {version:number}
 /** `location` is required only when the organization has a check-in area. */
 export interface FulfillReservation extends VersionedRequest {conditions:ItemCondition[];location?:DeviceLocation}
