@@ -36,3 +36,33 @@ The feature is developed and verified in development first. No production migrat
 Prefer rolling application code forward. If rolling back, keep the additive tables/history and disable the decision signal/recovery schedule before reverting API/frontend code. Restore prior Lambda/API configuration only from recorded evidence. Do not drop new tables or reverse a production schema change casually. Any database restore uses a new private cluster and requires a separately reviewed cutover; S3 object recovery is separate.
 
 Review the account's low Lambda concurrency quota, dev throttles and database connection limits before production traffic. The database currently opens/closes one connection per operation. Monitor connection pressure, API latency, pending/uncertain delivery age, Lambda errors, object growth and actual service costs. CloudWatch alarms are created without an invented notification recipient; attach the approved operational destination before launch.
+
+## Reservation and calendar integrity rollout (042–045)
+
+Run these read-only checks on a restored copy with maintenance visibility across organizations before migrating. A tenant-scoped connection may hide conflicts. Check that the migration role can install the available `btree_gist` extension in the target database.
+
+```sql
+SELECT name, installed_version, default_version
+FROM pg_available_extensions WHERE name = 'btree_gist';
+
+WITH occupied AS (
+  SELECT i.organization_id, i.equipment_id, r.id,
+         least(r.starts_at,r.checked_out_at) AS lo, r.ends_at AS hi
+  FROM app.reservation_items i
+  JOIN app.reservations r ON r.organization_id=i.organization_id AND r.id=i.reservation_id
+  WHERE r.status='confirmed' AND r.fulfillment_status<>'returned'
+)
+SELECT a.organization_id,a.equipment_id,a.id AS first_id,b.id AS second_id
+FROM occupied a JOIN occupied b
+  ON a.organization_id=b.organization_id AND a.equipment_id=b.equipment_id
+ AND a.id<b.id AND a.lo<b.hi AND b.lo<a.hi;
+
+SELECT organization_id,id FROM app.production_briefs
+WHERE (shoot_starts_at IS NULL) <> (shoot_ends_at IS NULL);
+```
+
+Review any rows from the last two queries with the booking owners. The migrations reject conflicting data and never cancel a booking or invent a missing end time. Allow for a write lock while PostgreSQL backfills allocation ranges and builds the exclusion index. Measure that time on the restored copy.
+
+Apply migrations and refresh runtime grants before switching the API, then update the web client. Check adjacent reservations, early pickup, a timed hold and an all-day shoot. Verify the existing retention task runs successfully. Original responses are available for 24 hours to authorized retries. After expiry, the original request key and hash still prevent duplicate writes, and retries return current state. A change in access to production history can also cause the API to return a newly authorized view.
+
+Legacy confirmed shoots without an explicit calendar kind use all-day display when both boundaries are UTC midnight. Review ambiguous legacy midnight-to-midnight schedules individually. Newly confirmed timed holds preserve their explicit timed interpretation.
