@@ -25,6 +25,16 @@ describe('complete isolated preview workflows',()=>{
   await expect(owner().createReservation(org,{...booking(row.id),requestId:id()})).rejects.toThrow(/reserved/)
   expect(fetch).not.toHaveBeenCalled()
  })
+ it('protects short bookings before early pickup in both orders',async()=>{
+  const i=await item(),later=await owner().createReservation(org,booking(i.id))
+  const slot=()=>owner().createReservation(org,{...booking(i.id),startsAt:new Date(Date.now()+60000).toISOString(),endsAt:later.startsAt})
+  const pickup=()=>owner().equipment(org).checkout(later.id,{version:later.version,requestId:id(),location:campus,conditions:[{equipmentId:i.id,condition:'good',notes:''}]})
+  const earlier=await slot()
+  await expect(pickup()).rejects.toThrow(/booked/)
+  await owner().cancelReservation(org,earlier.id,earlier.version)
+  await pickup()
+  await expect(slot()).rejects.toThrow(/reserved/)
+ })
  it('enforces campus checks, records returns and damage, and restores repaired items',async()=>{
   const i=await item(),r=await owner().createReservation(org,booking(i.id)),input={version:r.version,requestId:id(),location:campus,conditions:[{equipmentId:i.id,condition:'good' as const,notes:''}]}
   await expect(owner().equipment(org).checkout(r.id,{...input,location:{...campus,latitude:0}})).rejects.toThrow(/within 1\.0 miles of Weimer Hall/)
