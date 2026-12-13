@@ -1412,6 +1412,29 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await operator.query("UPDATE app.inventory SET status='maintenance',condition='damaged' WHERE id=$1",[damaged.id])
     await expect(repository.execute(owner,{operation:'updateEquipment',organizationId,itemId:damaged.id,input:{status:'available',version:1}})).rejects.toMatchObject({status:409})
   })
+  it.each(['booking first','pickup first','concurrent'])('protects the entire early pickup interval (%s)',async order=>{
+    const item=await equipment(),later=await nearBooking(item,secondMember)
+    const earlier=()=>repository.execute(owner,{operation:'createReservation',organizationId,input:{
+      ...booking(item),startsAt:new Date(Date.now()+60000).toISOString(),endsAt:new Date(later.startsAt).toISOString()
+    }})
+    const pickup=()=>workflow(secondMember,later.id,'checkout',{version:later.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
+    if(order==='booking first'){await earlier();await expect(pickup()).rejects.toMatchObject({status:409})}
+    if(order==='pickup first'){await pickup();await expect(earlier()).rejects.toMatchObject({status:409})}
+    if(order==='concurrent'){
+      const results=await Promise.allSettled([earlier(),pickup()])
+      expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1)
+      expect(results.find(r=>r.status==='rejected')?.reason).toMatchObject({status:409})
+    }
+  })
+  it('enforces occupancy on direct writes and releases cancelled windows',async()=>{
+    const item=await equipment(),other=await equipment()
+    const first=await nearBooking(item,owner),second=await nearBooking(other,owner)
+    const insert=()=>operator.query('INSERT INTO app.reservation_items(organization_id,reservation_id,equipment_id) VALUES($1,$2,$3)',[organizationId,second.id,item.id])
+    await expect(insert()).rejects.toMatchObject({code:'23P01'})
+    await repository.execute(owner,{operation:'cancelReservation',organizationId,reservationId:first.id,version:first.version})
+    await insert()
+    await expect(operator.query("UPDATE app.reservations SET status='confirmed' WHERE id=$1",[first.id])).rejects.toMatchObject({code:'23P01'})
+  })
   it('LOGIC-011: adjacent booking cannot check out during the current borrower’s slot', async () => {
     const item = await equipment()
     const later = await nearBooking(item,secondMember)
