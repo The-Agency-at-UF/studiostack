@@ -7,6 +7,8 @@ export class ApiError extends Error {
 /** Generic client error for an expected constraint failure; other driver errors stay a redacted 503. */
 export function constraintError(error: unknown): ApiError | undefined {
   const code = (error as { code?: unknown })?.code
+  if (code === '23P01') return new ApiError(409, 'Equipment is already reserved for this time. Choose another time or item.')
+  if (code === '40001' || code === '40P01') return new ApiError(409, 'Another update conflicted with this request. Refresh and retry.')
   if (code === '23505') return new ApiError(409, 'A record with these unique details already exists')
   if (code === '23503') return new ApiError(409, 'A related record changed or no longer exists')
   if (code === '23514' || code === '22P02') return new ApiError(400, 'Invalid request values')

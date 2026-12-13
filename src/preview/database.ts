@@ -23,12 +23,15 @@ function reportCreated(s:PreviewWorkspace,person:string,input:CreateEquipmentRep
  if(r.severity==='high'&&item.status!=='retired'){item.status='maintenance';item.version++}
  notifyReport(s,r,event(s,person,'report_created',{title:r.title,severity:r.severity},{reportId:r.id,equipmentId:item.id,reservationId:r.reservationId}));return r
 }
+function occupancyStart(r:EquipmentReservation) {
+ return r.checkedOutAt && Date.parse(r.checkedOutAt)<Date.parse(r.startsAt)?r.checkedOutAt:r.startsAt
+}
 function validateBooking(s:PreviewWorkspace,input:CreateReservation,old?:EquipmentReservation){
  if(!input.equipmentIds.length||input.equipmentIds.length>50||new Set(input.equipmentIds).size!==input.equipmentIds.length)throw new PreviewError('Select 1 to 50 different equipment items.')
  const start=Date.parse(input.startsAt),end=Date.parse(input.endsAt)
  if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end<=Date.now()||!old&&start<Date.now()||end-start>s.settings.reservationDays*86400000)throw new PreviewError(`Choose valid dates within ${s.settings.reservationDays} days.`)
  if(input.clientAccountId){const clients=readPreviewProductionState(s).clients??[];if(!clients.some(c=>c.id===input.clientAccountId&&(!c.deletedAt||old?.clientAccountId===c.id)))throw new PreviewError('Choose an active client account.')}
- for(const id of input.equipmentIds){const item=s.inventory.find(i=>i.id===id);if(!item||!isServiceable(item))throw new PreviewError('Selected equipment is unavailable.');if(s.reservations.some(r=>r.id!==old?.id&&r.status==='confirmed'&&r.fulfillmentStatus!=='returned'&&r.equipmentIds.includes(id)&&(isOverdue(r)||Date.parse(r.startsAt)<end&&Date.parse(r.endsAt)>start)))throw new PreviewError('Equipment is already reserved or overdue on another checkout.')}
+ for(const id of input.equipmentIds){const item=s.inventory.find(i=>i.id===id);if(!item||!isServiceable(item))throw new PreviewError('Selected equipment is unavailable.');if(s.reservations.some(r=>r.id!==old?.id&&r.status==='confirmed'&&r.fulfillmentStatus!=='returned'&&r.equipmentIds.includes(id)&&(isOverdue(r)||Date.parse(occupancyStart(r))<end&&Date.parse(r.endsAt)>start)))throw new PreviewError('Equipment is already reserved or overdue on another checkout.')}
 }
 export function createPreviewDatabaseApi(person=defaultPreviewPerson):PreviewDatabase {
  const current=()=>{const s=readWorkspace();memberFor(person,s);return s}
@@ -42,7 +45,7 @@ export function createPreviewDatabaseApi(person=defaultPreviewPerson):PreviewDat
   const area=s.settings.checkInArea;if(area){if(!input.location)throw new PreviewError('Share your location to check equipment out or in.');const proximity=checkInProximity(area,input.location);if(!proximity.allowed)throw new PreviewError(checkInProximityMessage(area,proximity))}
   if(r.status!=='confirmed'||(returning?r.fulfillmentStatus!=='checked_out':r.fulfillmentStatus!=='reserved'||Date.parse(r.startsAt)>Date.now()+15*60000||Date.parse(r.endsAt)<=Date.now()))throw new PreviewError('This reservation is not ready for pickup or return.')
   const now=Date.now()
-  if(!returning&&Date.parse(r.startsAt)>now&&s.reservations.some(other=>other.id!==r.id&&other.status==='confirmed'&&other.fulfillmentStatus==='reserved'&&Date.parse(other.startsAt)<=now&&Date.parse(other.endsAt)>now&&other.equipmentIds.some(i=>r.equipmentIds.includes(i))))throw new PreviewError('Another reservation still has this equipment booked.')
+  if(!returning&&Date.parse(r.startsAt)>now&&s.reservations.some(other=>other.id!==r.id&&other.status==='confirmed'&&other.fulfillmentStatus==='reserved'&&Date.parse(other.startsAt)<Date.parse(r.startsAt)&&Date.parse(other.endsAt)>now&&other.equipmentIds.some(i=>r.equipmentIds.includes(i))))throw new PreviewError('Another reservation still has this equipment booked.')
   const selected=new Set(input.conditions.map(c=>c.equipmentId))
   const partial=returning&&input.partial===true
   if(!selected.size||selected.size!==input.conditions.length||input.conditions.some(c=>!r.equipmentIds.includes(c.equipmentId))||(partial?selected.size>=r.equipmentIds.length:selected.size!==r.equipmentIds.length))throw new PreviewError('Record the condition of every reserved item.')
@@ -82,7 +85,7 @@ export function createPreviewDatabaseApi(person=defaultPreviewPerson):PreviewDat
   createReservation:async(_org,input)=>mutate(input,input.requestId,s=>{if(!previewAdmin(person,s)&&s.reservations.some(r=>r.userId===person&&isOverdue(r)))throw new PreviewError('Return your overdue equipment before making a new reservation.');validateBooking(s,input);const r:EquipmentReservation={...input,id:crypto.randomUUID(),userId:person,name:text(input.name,120),status:'confirmed',fulfillmentStatus:'reserved',version:1,createdAt:new Date().toISOString(),checkedOutAt:null,returnedAt:null};s.reservations.push(r);event(s,person,'reservation_created',{name:r.name},{reservationId:r.id});return r}),
   cancelReservation:async(_org,id,version)=>mutateWorkspace(s=>{memberFor(person,s);const r=s.reservations.find(r=>r.id===id)??missing();if(!previewAdmin(person,s)&&r.userId!==person)return missing();if(r.status==='cancelled'&&r.version===version+1)return r;previewVersion(r,version);if(r.fulfillmentStatus!=='reserved')throw new PreviewError('Return equipment before closing this reservation.');if(r.status!=='cancelled'){r.status='cancelled';r.version++;event(s,person,'reservation_cancelled',{}, {reservationId:id})}return r}),
   equipment:()=>({
-   availability:async(startsAt,endsAt)=>page(current().reservations.filter(r=>r.status==='confirmed'&&r.fulfillmentStatus!=='returned'&&(isOverdue(r)||r.startsAt<endsAt&&r.endsAt>startsAt)).map(r=>({id:r.id,equipmentIds:r.equipmentIds,startsAt:r.startsAt,endsAt:r.endsAt,fulfillmentStatus:r.fulfillmentStatus as 'reserved'|'checked_out'}))),
+   availability:async(startsAt,endsAt)=>page(current().reservations.filter(r=>r.status==='confirmed'&&r.fulfillmentStatus!=='returned'&&(isOverdue(r)||Date.parse(occupancyStart(r))<Date.parse(endsAt)&&Date.parse(r.endsAt)>Date.parse(startsAt))).map(r=>({id:r.id,equipmentIds:r.equipmentIds,startsAt:occupancyStart(r),endsAt:r.endsAt,fulfillmentStatus:r.fulfillmentStatus as 'reserved'|'checked_out'}))),
    activity:async id=>{
      const s=current()
      reservation(s,id)

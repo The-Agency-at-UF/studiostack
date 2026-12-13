@@ -13,6 +13,7 @@ export function databaseApiGrants(environment: DatabaseEnvironment) {
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA app FROM ${role};
     REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app FROM ${role};
     REVOKE ALL ON SCHEMA app FROM ${role};
+    GRANT SELECT,INSERT ON app.mutation_receipts TO ${role};
     GRANT SELECT,INSERT ON app.production_ideas TO ${role};
     GRANT UPDATE(title,pitch,client_account_id,status,version,updated_at) ON app.production_ideas TO ${role};
     GRANT SELECT,INSERT ON app.client_accounts,app.production_assignments TO ${role};
@@ -55,12 +56,12 @@ export function databaseApiGrants(environment: DatabaseEnvironment) {
     GRANT UPDATE(returned_by,returned_at,return_condition,return_notes,missing_components,return_photo_id) ON app.equipment_checkouts TO ${role};
     GRANT SELECT, INSERT ON app.production_settings, app.production_briefs, app.production_brief_events, app.production_attachments, app.production_outbox TO ${role};
     GRANT UPDATE (version, reviewer_ids, executive_ids, approval_confirms_dates) ON app.production_settings TO ${role};
-    GRANT UPDATE (client_account_id,data, status, version, submission, soft_holds, shoot_starts_at, shoot_ends_at, updated_at, deleted_at) ON app.production_briefs TO ${role};
+    GRANT UPDATE (client_account_id,data, status, version, submission, soft_holds, shoot_all_day, shoot_starts_at, shoot_ends_at, updated_at, deleted_at) ON app.production_briefs TO ${role};
     GRANT UPDATE (status) ON app.production_attachments TO ${role};
     GRANT UPDATE (status, attempts, next_attempt_at, lease_token, lease_until, sent_at, send_started_at,send_attempt_id) ON app.production_outbox TO ${role};
     GRANT SELECT, INSERT ON app.photo_uploads TO ${role};
     GRANT UPDATE (status, object_key, width, height, stored_size, sha256, finalization_started_at) ON app.photo_uploads TO ${role};
-    GRANT EXECUTE ON FUNCTION app.purge_expired_rows(), app.purge_expired_search_attempts() TO ${role};
+    GRANT EXECUTE ON FUNCTION app.purge_expired_rows(), app.purge_expired_search_attempts(), app.purge_expired_receipts() TO ${role};
     GRANT EXECUTE ON FUNCTION app.claim_account_email(text, text, text, text, text) TO ${role};
   `
 }

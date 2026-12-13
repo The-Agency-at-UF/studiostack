@@ -1,3 +1,4 @@
+import { receipts } from '../database/receipts'
 import {isServiceable} from '../../src/equipment/reservationPolicy'
 import {dispatchAlerts} from '../alerts/repository'
 import type {AlertRequest} from '../alerts/routes'
@@ -138,7 +139,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
       }
       case 'updateEquipment': {
         admin(membership)
-        const locked = await client.query<{version:number;condition:string}>('SELECT id,version,condition FROM app.inventory WHERE organization_id = $1 AND id = $2 FOR UPDATE', [organizationId, request.itemId])
+        const locked = await client.query<{version:number;condition:string;status:string}>('SELECT id,version,condition,status FROM app.inventory WHERE organization_id = $1 AND id = $2 FOR UPDATE', [organizationId, request.itemId])
         if (!locked.rows.length) throw new ApiError(404, 'Equipment not found')
         if(locked.rows[0].version!==request.input.version)throw new ApiError(409,'Equipment changed. Refresh before saving')
         if(request.input.kitComponents!==undefined){
@@ -156,8 +157,16 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
           if(reports.rows.length)throw new ApiError(409,'Resolve high-severity reports before restoring service')
         }
         await checkAttachment(client, organizationId, request.input.photoId)
-        return (await client.query(`UPDATE app.inventory SET kit_components=COALESCE($10::text[],kit_components), name = COALESCE($3, name), category = COALESCE($4, category), status = COALESCE($5, status), version=version+1, photo_id = CASE WHEN $6::boolean THEN $7::uuid ELSE photo_id END, color_tag=CASE WHEN $8::boolean THEN $9::text ELSE color_tag END
+        const updated = (await client.query(`UPDATE app.inventory SET kit_components=COALESCE($10::text[],kit_components), name = COALESCE($3, name), category = COALESCE($4, category), status = COALESCE($5, status), version=version+1, photo_id = CASE WHEN $6::boolean THEN $7::uuid ELSE photo_id END, color_tag=CASE WHEN $8::boolean THEN $9::text ELSE color_tag END
           WHERE organization_id = $1 AND id = $2 RETURNING ${equipmentColumns}`, [organizationId, request.itemId, request.input.name ?? null, request.input.category ?? null, request.input.status ?? null, request.input.photoId !== undefined, request.input.photoId ?? null, request.input.colorTag !== undefined, request.input.colorTag ?? null,request.input.kitComponents??null])).rows[0]
+        if (request.input.status && request.input.status !== locked.rows[0].status) {
+          const details = { from: locked.rows[0].status, to: request.input.status, version: updated.version }
+          await client.query(`INSERT INTO app.equipment_events
+            (organization_id,actor_id,equipment_id,kind,details,request_id,request_hash)
+            VALUES ($1,$2,$3,'equipment_status_changed',$4,$5,$6)`,
+            [organizationId,user.id,request.itemId,details,randomUUID(),requestHash(details)])
+        }
+        return updated
       }
       case 'reservations': {
         const readOrganization = await canReadOrganizationBookings()
@@ -181,9 +190,16 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         if(reservation.status==='cancelled'&&reservation.version===request.version+1)return reservation
         if(reservation.version!==request.version||reservation.status==='cancelled')throw new ApiError(409,'Reservation changed. Refresh before cancelling')
         // Idempotent cancellation preserves the record/history; no hard deletion.
-        return { ...reservation, ...(await client.query('UPDATE app.reservations SET status = $3,version=version+1 WHERE organization_id = $1 AND id = $2 RETURNING status,version', [organizationId, request.reservationId, 'cancelled'])).rows[0] }
+        const cancelled = { ...reservation, ...(await client.query('UPDATE app.reservations SET status = $3,version=version+1 WHERE organization_id = $1 AND id = $2 RETURNING status,version', [organizationId, request.reservationId, 'cancelled'])).rows[0] }
+        const details = { from: reservation.status, to: cancelled.status, version: cancelled.version }
+        await client.query(`INSERT INTO app.equipment_events
+          (organization_id,actor_id,reservation_id,kind,details,request_id,request_hash)
+          VALUES ($1,$2,$3,'reservation_cancelled',$4,$5,$6)`,
+          [organizationId,user.id,request.reservationId,details,randomUUID(),requestHash(details)])
+        return cancelled
       }
       case 'createReservation': {
+        const receipt = receipts(client,organizationId,user.id,'reservation:create')
         const input = request.input
         const fingerprint = requestHash({clientAccountId:input.clientAccountId, name: input.name, startsAt: input.startsAt, endsAt: input.endsAt, equipmentIds: input.equipmentIds })
         // Serialize retries by caller+org+request ID, then lock equipment in ID order.
@@ -192,23 +208,24 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         if (previous.rows.length) {
           const { requestHash, ...reservation } = previous.rows[0]
           if (requestHash !== fingerprint) throw new ApiError(409, 'Request ID was already used with different reservation details')
-          return reservation
+          return receipt.replay(input.requestId,()=>reservation)
         }
-        const overdue = await client.query("SELECT id FROM app.reservations WHERE organization_id=$1 AND user_id=$2 AND status='confirmed' AND fulfillment_status='checked_out' AND ends_at<$3 LIMIT 1", [organizationId,user.id,new Date(now()).toISOString()])
+        const items = await client.query<{ id: string; status: string; condition: string }>('SELECT id, status, condition FROM app.inventory WHERE organization_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE', [organizationId, input.equipmentIds])
+        if (items.rows.length !== input.equipmentIds.length || items.rows.some(item => !isServiceable(item))) throw new ApiError(409, 'Equipment is missing or out of service')
+        const checkedAt = now()
+        const overdue = await client.query("SELECT id FROM app.reservations WHERE organization_id=$1 AND user_id=$2 AND status='confirmed' AND fulfillment_status='checked_out' AND ends_at<$3 LIMIT 1", [organizationId,user.id,new Date(checkedAt).toISOString()])
         if (overdue.rows.length && !['owner','admin'].includes(membership.role)) throw new ApiError(409, 'Return your overdue equipment before making a new reservation')
         const policy=(await client.query('SELECT reservation_days AS days FROM app.organizations WHERE id=$1',[organizationId])).rows[0]
         if(!policy||Date.parse(input.endsAt)-Date.parse(input.startsAt)>policy.days*86400000)throw new ApiError(400,'Reservation exceeds the organization maximum length')
-        if (Date.parse(input.startsAt) < now()) throw new ApiError(400, 'Reservations must start in the future')
-        const items = await client.query<{ id: string; status: string; condition: string }>('SELECT id, status, condition FROM app.inventory WHERE organization_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE', [organizationId, input.equipmentIds])
-        if (items.rows.length !== input.equipmentIds.length || items.rows.some(item => !isServiceable(item))) throw new ApiError(409, 'Equipment is missing or out of service')
+        if (Date.parse(input.startsAt) < checkedAt) throw new ApiError(400, 'Reservations must start in the future')
         const conflicts = await client.query(`SELECT 1 FROM app.reservation_items i JOIN app.reservations r ON r.organization_id = i.organization_id AND r.id = i.reservation_id
-          WHERE i.organization_id = $1 AND i.equipment_id = ANY($2::uuid[]) AND ${outstandingItem} AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND ((r.starts_at < $4::timestamptz AND r.ends_at > $3::timestamptz) OR (r.fulfillment_status='checked_out' AND r.ends_at<now())) LIMIT 1`, [organizationId, input.equipmentIds, input.startsAt, input.endsAt])
+          WHERE i.organization_id = $1 AND i.equipment_id = ANY($2::uuid[]) AND ${outstandingItem} AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND ((least(r.starts_at,r.checked_out_at) < $4::timestamptz AND r.ends_at > $3::timestamptz) OR (r.fulfillment_status='checked_out' AND r.ends_at<$5)) LIMIT 1`, [organizationId, input.equipmentIds, input.startsAt, input.endsAt, new Date(checkedAt)])
         if (conflicts.rows.length) throw new ApiError(409, 'Equipment is already reserved for this time')
         if(input.clientAccountId){const c=await client.query('SELECT id FROM app.client_accounts WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL FOR SHARE',[organizationId,input.clientAccountId]);if(!c.rows.length)throw new ApiError(400,'Choose an active client account in this organization')}
         const inserted = await client.query<{ id: string }>('INSERT INTO app.reservations (organization_id, user_id, name, starts_at, ends_at, request_id, request_hash,client_account_id) VALUES ($1, $2, $3, $4, $5, $6, $7,$8) RETURNING id', [organizationId, user.id, input.name, input.startsAt, input.endsAt, input.requestId, fingerprint,input.clientAccountId??null])
         const id = inserted.rows[0].id
         await client.query('INSERT INTO app.reservation_items (organization_id, reservation_id, equipment_id) SELECT $1, $2, unnest($3::uuid[])', [organizationId, id, input.equipmentIds])
-        return (await client.query(`SELECT ${reservationColumns} FROM app.reservations r WHERE r.organization_id = $1 AND r.id = $2`, [organizationId, id])).rows[0]
+        return receipt.save(input.requestId,(await client.query(`SELECT ${reservationColumns} FROM app.reservations r WHERE r.organization_id = $1 AND r.id = $2`, [organizationId, id])).rows[0])
       }
       case 'photoUpload': {
         admin(membership)
