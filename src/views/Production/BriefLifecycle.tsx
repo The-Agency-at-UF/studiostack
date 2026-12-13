@@ -59,16 +59,19 @@ export default function BriefLifecycle({ brief, own, canReview, canAssign, busy,
 
   return <section className="brief-track" aria-label="Brief progress">
     <div className="brief-track-head">
-      <h3>{readiness.flagged && <HiOutlineFlag aria-label="Shoot needs attention" />}Where this brief is</h3>
-      <span className="brief-track-step">Step {(position < 0 ? stages.length - 1 : position) + 1} of {stages.length}</span>
+      <h3>{readiness.flagged && <HiOutlineFlag aria-label="Shoot needs attention" />}{review.state === 'stopped' ? review.title : 'Brief progress'}</h3>
+      {review.state !== 'stopped' && <span className="brief-track-step">Step {(position < 0 ? stages.length - 1 : position) + 1} of {stages.length}</span>}
       {emailsOff && <span className="brief-track-flag">Decision emails off{onEmailSetup && <> · <button type="button" className="production-link-button" onClick={onEmailSetup}>Set up</button></>}</span>}
       <button type="button" className="brief-track-panel" disabled={busy} onClick={onOpenPanel}><HiOutlineChatBubbleLeftRight aria-hidden="true" />{canReview ? 'Activity' : 'Review & activity'}{activityCount > 0 && <span className="brief-track-count">{activityCount}</span>}</button>
     </div>
     {readiness.flagged && <p role="alert" className="production-error">Shoot is within 3 days. Resolve: {readiness.missing.join(', ')}.</p>}
-    <ol className="brief-track-stages">{stages.map(s => <li key={s.key} className={`is-${s.state}`} aria-current={s.state === 'current' || s.state === 'stopped' ? 'step' : undefined}>
+    {review.state === 'stopped' ? <div className="brief-stopped">
+      <small>{review.detail}</small>
+      {review.body}
+    </div> : <ol className="brief-track-stages">{stages.map(s => <li key={s.key} className={`is-${s.state}`} aria-current={s.state === 'current' || s.state === 'stopped' ? 'step' : undefined}>
       <span className="brief-track-node" aria-hidden="true" />
       <strong>{s.title}</strong><small>{s.detail}</small>
       {s.body}
-    </li>)}</ol>
+    </li>)}</ol>}
   </section>
 }

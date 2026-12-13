@@ -117,6 +117,12 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
   const [clientCreating,setClientCreating]=useState(false)
   const newBriefButton = useRef<HTMLButtonElement>(null), focusNewBrief = useRef(false)
   const [dirty, setDirty] = useState(false), [snapshot, setSnapshot] = useState<BriefEvent | null>(null)
+  const revisionHeading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!snapshot || panelOpen) return
+    revisionHeading.current?.focus({ preventScroll: true })
+    revisionHeading.current?.scrollIntoView?.({ block: 'start' })
+  }, [snapshot, panelOpen])
   // Counts successful saves; a new count replays the one-time "saved" pulse on the save bar.
   const [savedPulse, setSavedPulse] = useState(0)
   const generation = useRef(0), mutation = useRef<{ key: string; id: string } | null>(null)
@@ -385,10 +391,10 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
         </div>
         {!showingPrintPreview && restorable && <Notice kind="warning" action={<><Button onClick={() => { setForm(structuredClone(restorable.data)); setDirty(true); setRestorable(null) }}>Restore edits</Button><Button variant="quiet" onClick={() => { clearDraft(selected.id); setRestorable(null) }}>Discard</Button></>}>This brief has unsaved edits from {dateTimeLabel(restorable.savedAt)} that were never saved.</Notice>}
         <div className="production-detail-grid is-single" hidden={showingPrintPreview}><div className="production-detail-main">
-          {inspector && <BriefLifecycle brief={selected} own={selected.ownerId===access.userId} canReview={access.canReview} canAssign={access.canReview} busy={busy} emailsOff={access.canAdminister&&!access.notificationsConfigured} activityCount={history?selected.events.length:0} onOpenPanel={()=>{setPanelOpen(true);if(access.canReview)window.setTimeout(()=>document.querySelector('.brief-panel .production-history')?.scrollIntoView({block:'start'}),0)}} onReview={()=>{setReviewMode('approve');setPanelOpen(true)}} onReopen={()=>void action({action:'reopen'})} onSelectStep={id => { setStep(id); stepUrl(id) }} onEmailSetup={access.canAdminister?()=>selectView('settings'):undefined} />}
           <div className="production-form">
             <h2 tabIndex={-1}>{selected.data.projectName || 'New production brief'}</h2><p className="production-muted">Created by {selected.ownerName} on {calendarDate(selected.createdAt)}</p>
-            <section id="brief-resources" className="production-brief-downloads" aria-labelledby="brief-downloads-title"><h3 id="brief-downloads-title">Templates & guide</h3><p>{editable ? 'Download the official forms first. Upload completed copies beside the matching questions below.' : 'Official production forms and brief guide. Uploaded copies appear beside their matching questions below.'}</p><ResourceLinks compact/>{editable && <p className="production-file-limit">Up to 20 files per brief, 20 MiB each. Files upload as soon as you add them; adding files is paused while the draft has unsaved changes.</p>}</section>
+            {inspector && <BriefLifecycle brief={selected} own={selected.ownerId===access.userId} canReview={access.canReview} canAssign={access.canReview} busy={busy} emailsOff={access.canAdminister&&!access.notificationsConfigured} activityCount={history?selected.events.length:0} onOpenPanel={()=>{setPanelOpen(true);if(access.canReview)window.setTimeout(()=>document.querySelector('.brief-panel .production-history')?.scrollIntoView({block:'start'}),0)}} onReview={()=>{setReviewMode('approve');setPanelOpen(true)}} onReopen={()=>void action({action:'reopen'})} onSelectStep={id => { setStep(id); stepUrl(id) }} onEmailSetup={access.canAdminister?()=>selectView('settings'):undefined} />}
+            <details open={editable} id="brief-resources" className="production-brief-downloads"><summary>Templates & guide</summary><p>{editable ? 'Download the official forms first. Upload completed copies beside the matching questions below.' : 'Official production forms and brief guide. Uploaded copies appear beside their matching questions below.'}</p><ResourceLinks compact/>{editable && <p className="production-file-limit">Up to 20 files per brief, 20 MiB each. Files upload as soon as you add them; adding files is paused while the draft has unsaved changes.</p>}</details>
             {uploads&&<BriefSteps key={selected.id} brief={selected} editable={editable} step={step} onStep={id => { setStep(id); stepUrl(id) }} saveBlocked={saveBlocked} saving={busy && !clientCreating} form={form} clients={clients} onChange={update} onField={updateField} onClientAccount={id=>{const c=clients.find(c=>c.id===id);setForm(f=>({...f,clientAccountId:c?.id??null,client:c?.name??f.client}));setDirty(true)}} disabled={busy||clientCreating} dirty={dirty} clientField={<BriefClientField key={selected.id} clients={clients} value={form.clientAccountId??''} canAdd={editable&&access.canReview} disabled={!editable||busy} api={api} onCreatingChange={setClientCreating} onSelect={client=>{setForm(f=>({...f,clientAccountId:client?.id??null,client:client?.name??f.client}));setDirty(true)}} onCreated={client=>{setClients(list=>[...list.filter(c=>c.id!==client.id),client]);setForm(f=>({...f,clientAccountId:client.id,client:client.name}));setDirty(true);invalidateCache(cacheKey)}}/>} renderSection={(section,showErrors)=><BriefSection section={section} data={form} editable={editable} busy={busy} uploads={uploads} onChange={updateField} showErrors={showErrors} hideLegend/>} crewRequests={<CrewRequests requests={form.crewRequests??[]} disabled={!editable||busy} onChange={crewRequests=>{setForm(f=>({...f,crewRequests}));setDirty(true)}}/>} assignedCrew={crewVisible?<ProductionCrew embedded key={`${selected.id}:${selected.version}`} brief={selected} canAssign={access.canReview} disabled={busy||dirty} loadMembers={loadMembers} onAssign={async assignments=>{await run(client=>client.assign(selected.id,{assignments,version:selected.version,requestId:requestId(JSON.stringify({crew:selected.id,version:selected.version,assignments}))}),'Crew assignments saved.')}}/>:null} scheduling={<SoftHolds key={`holds:${selected.id}:${selected.version}`} brief={selected} canPropose={(selected.ownerId===access.userId||access.canReview)&&!['denied','withdrawn'].includes(selected.status)} disabled={busy||dirty} embedded onAction={action}/>} canSubmit={selected.ownerId===access.userId} submitBlocked={selected.attachments.some(a=>a.status==='pending')} onSubmit={()=>void action({action:'submit'})} onSave={()=>{if(!clientCreating)void save()}} reviewNotes={access.canAdminister&&!access.notificationsConfigured&&<p className="production-warning">Admin note: decision emails stay off until Executive Leadership Team members are chosen in Production roles and the sender email is verified. Submitting still works.</p>} saveStatus={<SaveStatus role="status" pulse={dirty?0:savedPulse} onSettled={()=>setSavedPulse(0)}>{dirty?'Unsaved changes':'All changes saved'}</SaveStatus>}/>}
 
           </div>
@@ -397,13 +403,20 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
         {inspector&&<BriefPanel open={panelOpen&&!showingPrintPreview} title="Review & activity" onClose={()=>setPanelOpen(false)}>
           <ReviewPanel brief={selected} access={access} busy={busy} dirty={dirty} mode={reviewMode} onMode={setReviewMode} onAction={action} onDraftChange={setReviewDraft} />
           {!history&&selected.events.filter(e=>e.comment&&['denied','changes_requested','approved'].includes(e.kind)).slice(-1).map(e=><section key={e.id} className="production-history"><h3>Decision reason</h3><blockquote>{e.comment}</blockquote></section>)}
-          {history&&<section className="production-history"><h3>Activity & revisions</h3>{!selected.events.length&&<p>No activity yet.</p>}{[...selected.events].reverse().map(e => { const sending = e.id.startsWith('pending:'); return <article key={e.id} className={sending ? 'is-sending' : undefined} aria-busy={sending || undefined}><div><strong>{statusLabel(e.kind)}</strong><small>{sending ? 'Sending…' : dateTimeLabel(e.createdAt)}</small></div><p>{e.actorName}{e.section ? ` in ${e.section}` : ''}</p>{eventNote(e) && <blockquote>{eventNote(e)}</blockquote>}{e.snapshot && <button onClick={() => {setPanelOpen(false);setSnapshot(e)}}>View revision {e.version}</button>}</article> })}</section>}
+          {history && <BriefHistory key={selected.id} events={selected.events} onRevision={event => {
+            setPanelOpen(false)
+            setSnapshot(event)
+          }} />}
         </BriefPanel>}
         <div className="production-print" id="production-print-preview">
           {showingPrintPreview && <p className="production-print-help">Use your browser’s Print command (⌘P or Ctrl+P) to print or save as PDF.</p>}
           <BriefPrint brief={selected} data={showingPrintPreview ? form : selected.data} />
         </div>
-        {snapshot && <section hidden={showingPrintPreview} aria-label="Submission snapshot"><div><h3>Recorded revision {snapshot.version}</h3><button onClick={() => setSnapshot(null)}>Close snapshot</button></div><p>This preserves the brief at this point in its review history.</p><dl>{snapshotFields.map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{k === 'deliveryDate' ? (snapshot.snapshot![k] ? calendarDate(snapshot.snapshot![k]) : 'Not set') : snapshot.snapshot![k] || 'Not added'}</dd></div>)}<div><dt>Production types</dt><dd>{snapshot.snapshot!.productionTypes.join(', ')}</dd></div>{briefSections.flatMap(s => s.fields).filter(f => snapshot.snapshot!.fields[f.key]).map(f => <div key={f.key}><dt>{f.label}</dt><dd>{snapshot.snapshot!.fields[f.key]}</dd></div>)}</dl>{snapshot.attachments?.map(a => <button key={a.id} disabled={busy} onClick={() => void run(async client => { const file = await client.download(selected.id,a.id); const link = document.createElement('a'); link.href = file.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.click() }, null)}>Download {a.name}</button>)}</section>}
+        {snapshot && <section hidden={showingPrintPreview} className="production-snapshot" aria-label="Submission snapshot"><div><h3 ref={revisionHeading} tabIndex={-1}>Recorded revision {snapshot.version}</h3><button onClick={() => {
+          setSnapshot(null)
+          document.querySelector<HTMLButtonElement>('.brief-track-panel')?.focus()
+          setPanelOpen(true)
+        }}>Close snapshot</button></div><p>This preserves the brief at this point in its review history.</p><dl>{snapshotFields.map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{k === 'deliveryDate' ? (snapshot.snapshot![k] ? calendarDate(snapshot.snapshot![k]) : 'Not set') : snapshot.snapshot![k] || 'Not added'}</dd></div>)}<div><dt>Production types</dt><dd>{snapshot.snapshot!.productionTypes.join(', ')}</dd></div>{briefSections.flatMap(s => s.fields).filter(f => snapshot.snapshot!.fields[f.key]).map(f => <div key={f.key}><dt>{f.label}</dt><dd>{snapshot.snapshot!.fields[f.key]}</dd></div>)}</dl>{snapshot.attachments?.map(a => <button key={a.id} disabled={busy} onClick={() => void run(async client => { const file = await client.download(selected.id,a.id); const link = document.createElement('a'); link.href = file.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.click() }, null)}>Download {a.name}</button>)}</section>}
       </div>}
     </>}
     </div>
@@ -430,6 +443,43 @@ function eventNote(e: BriefEvent) {
   if (e.kind !== 'crew_assigned' || !e.comment) return e.comment
   try { const list = JSON.parse(e.comment); return Array.isArray(list) ? `${list.length ? `Assigned ${list.length} crew ${list.length === 1 ? 'member' : 'members'}` : 'Removed all crew'}` : e.comment } catch { return e.comment }
 }
+
+function BriefHistory({ events, onRevision }: { events: BriefEvent[]; onRevision: (event: BriefEvent) => void }) {
+  const filters = ['All activity', 'Comments', 'Revisions'] as const
+  const [filter, setFilter] = useState<typeof filters[number]>('All activity')
+  const visible = events.filter(event => {
+    if (filter === 'Revisions') return event.snapshot
+    if (filter === 'Comments') return event.comment && event.kind !== 'crew_assigned'
+    return true
+  }).reverse()
+
+  return <section className="production-history" aria-label="Activity & revisions">
+    <div role="group" aria-label="Filter activity" className="activity-filters">
+      {filters.map(name => <button key={name} type="button" aria-pressed={filter === name}
+        onClick={() => setFilter(name)}>{name}</button>)}
+    </div>
+    {!visible.length && <p role="status">No {filter === 'All activity' ? 'activity' : filter.toLowerCase()} yet.</p>}
+    {visible.map((event, index) => {
+      const day = dateLabel(event.createdAt)
+      const sending = event.id.startsWith('pending:')
+      const note = eventNote(event)
+      return <div key={event.id}>
+        {(!index || day !== dateLabel(visible[index - 1].createdAt)) && <h3>{day}</h3>}
+        <article className={sending ? 'is-sending' : undefined} aria-busy={sending || undefined}>
+          <div>
+            <strong>{statusLabel(event.kind)}</strong>
+            <time dateTime={event.createdAt}>{sending ? 'Sending…' : new Date(event.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+          </div>
+          <p>{event.actorName}{event.section && ` in ${event.section}`}</p>
+          {note && <blockquote>{note}</blockquote>}
+          {event.snapshot && <button type="button" className="production-link-button"
+            onClick={() => onRevision(event)}>View revision {event.version} <span aria-hidden="true">→</span></button>}
+        </article>
+      </div>
+    })}
+  </section>
+}
+
 function ReviewPanel({ brief, access, busy, dirty, mode, onMode, onAction, onDraftChange }: { brief: ProductionBrief; access: ProductionAccess; busy: boolean; dirty: boolean; mode: ReviewMode; onMode: (mode: ReviewMode) => void; onAction: (command: Omit<BriefCommand,'version'|'requestId'>) => Promise<boolean>; onDraftChange: (hasDraft: boolean) => void }) {
   const [comment,setComment] = useState(''), [section,setSection] = useState(''), [start,setStart] = useState(''), [end,setEnd] = useState(''), [hold,setHold]=useState(''), [otherDates,setOtherDates]=useState(false)
   useEffect(() => { setComment(''); setSection(''); setStart(''); setEnd('');setHold('');setOtherDates(false) }, [brief.id,brief.version])
@@ -450,6 +500,7 @@ function ReviewPanel({ brief, access, busy, dirty, mode, onMode, onAction, onDra
   const approveLabel = hold||start||brief.shootStartsAt||holds.length===1?'Approve & confirm dates':'Approve brief'
   const modeLabels: Record<ReviewMode,string> = { approve:'Approve', changes:'Request changes', deny:'Deny', schedule: brief.shootStartsAt ? 'Change dates' : 'Confirm dates' }
   const canComment = (own || access.canReview) && !['denied','withdrawn'].includes(brief.status)
+  if (!canComment && !current && !brief.shootStartsAt) return null
   const reasonMissing = reasonMode && !comment.trim()
   return <section className="production-review">{pendingAction && <ConfirmDialog {...(pendingAction === 'deny' ? { title: 'Deny this production request?', description: 'Your reason will be recorded and emailed to the submitter and active ELT members.', confirmLabel: 'Deny brief', cancelLabel: 'Keep reviewing' } : pendingAction === 'approve' ? { tone: 'default' as const, title: 'Approve this brief?', description: `${hold ? 'The chosen soft hold is confirmed' : start && end ? `Confirmed shoot: ${calendarDate(start)} – ${calendarDate(end)}` : briefShootLabel(brief)}. The author and Executive Leadership Team are emailed.`, confirmLabel: approveLabel, cancelLabel: 'Keep reviewing' } : { title: 'Withdraw this request?', description: 'Any confirmed shoot will be removed from the calendar. You can reopen it as a draft later.', confirmLabel: 'Withdraw request', cancelLabel: 'Keep request' })} subject={brief.data.projectName || 'Untitled brief'} onCancel={() => setPendingAction(null)} onConfirm={() => { const next = pendingAction; setPendingAction(null); void send(next) }} />}
     <p>{brief.shootStartsAt ? `Confirmed shoot: ${windowLabel(shootWindow(brief))}` : 'Shoot dates become confirmed when Production approves the brief.'}</p>
