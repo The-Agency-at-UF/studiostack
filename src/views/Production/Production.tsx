@@ -4,7 +4,7 @@ import { tabPanelProps } from '../../components/workspace/tabs'
 import { dateLabel, dateTimeLabel, statusLabel } from '../../format'
 import { Pagination } from '../../components/workspace/Pagination'
 import { usePagination } from '../../components/workspace/usePagination'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useAppSession } from '../../context/AppSessionContext'
 import { createDatabaseApiClient } from '../../api/database'
@@ -39,6 +39,7 @@ import EmailVerification from './EmailVerification'
 import {getCached,setCached,invalidateCache} from '../../api/cache'
 import { errorText } from '../../api/errorText'
 import { useToast } from '../../components/workspace/Toast'
+const ShootDatePicker = lazy(() => import('./ShootDatePicker'))
 const ProductionCalendar = dynamic(() => import('./ProductionCalendar'), { ssr: false, loading: () => <Skeleton label="Loading calendar…" variant="tile" count={6} /> })
 /** What each review action tells the person once the server accepts it. */
 const actionDone: Record<BriefCommand['action'], string> = {
@@ -510,8 +511,13 @@ function ReviewPanel({ brief, access, busy, dirty, mode, onMode, onAction, onDra
       {brief.shootStartsAt ? <p>Changing confirmed dates moves on-site crew shifts and requires crew to be confirmed again.</p> : !holds.length && <p>{briefShootLabel(brief)}.</p>}
       <div className="production-hold-options">{holds.map(h => <label key={h.id} className="production-hold-option"><input type="radio" name={`hold-${brief.id}`} checked={!otherDates && hold === h.id} onChange={() => { setHold(h.id); setOtherDates(false); setStart(''); setEnd('') }} /><span><strong>{windowLabel(h)}</strong><small>Proposed soft hold</small></span></label>)}
         <label className="production-hold-option"><input type="radio" name={`hold-${brief.id}`} checked={otherDates} onChange={() => { setOtherDates(true); setHold('') }} /><span><strong>{holds.length ? 'Other dates' : 'Enter dates'}</strong><small>Pick a start and end date</small></span></label></div>
-      {otherDates && <div className="production-review-range"><label>Confirmed shoot starts<input type="date" value={start} onChange={e => setStart(e.target.value)} /></label><label>Confirmed shoot ends<input type="date" min={start || undefined} aria-invalid={Boolean(dateIssue) || undefined} aria-describedby={dateIssue ? 'review-date-issue' : undefined} value={end} onChange={e => setEnd(e.target.value)} /></label></div>}
-      {dateIssue && <p id="review-date-issue" className="production-error">{dateIssue}</p>}
+      {otherDates && <Suspense fallback={<p>Loading calendar…</p>}>
+        <ShootDatePicker start={start} end={end} lastEnd={start && addDays(start, 30)}
+          onChange={(first, last) => { setStart(first); setEnd(last) }} />
+      </Suspense>}
+      {dateIssue && (start && !end
+        ? <p role="status">Pick an end date through {calendarDate(addDays(start, 30))} (31 days maximum).</p>
+        : <p role="alert" className="production-error">{dateIssue}</p>)}
     </fieldset>}
     {canComment && <label>Comment / decision reason<textarea rows={4} maxLength={6000} value={comment} disabled={busy} aria-describedby={reasonMissing ? 'review-reason-hint' : undefined} onChange={e => setComment(e.target.value)} /></label>}
     {reasonMissing && <p id="review-reason-hint" className="production-muted">{current === 'deny' ? 'Write a reason to deny the brief.' : 'Write what needs to change.'}</p>}

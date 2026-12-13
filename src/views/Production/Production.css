@@ -562,3 +562,22 @@
 }
 @media (prefers-reduced-motion: reduce) { .brief-panel[open], .brief-panel[data-closing] { animation: none; } }
 @media print { .brief-track, .brief-panel { display: none !important; } }
+
+/* Keep the workspace month grid inside the review drawer. */
+.shoot-picker .ws-calendar { margin-block: var(--space-2); }
+.shoot-picker .ws-calendar-grid { min-width: 0; }
+.shoot-picker .ws-calendar-toolbar { padding: var(--space-2); gap: var(--space-1); }
+.app-content#workspace-content .shoot-picker .ws-calendar-title { order: -1; width: auto; font-size: var(--text-sm); }
+.app-content#workspace-content .shoot-picker .ws-calendar-nav button { display: grid; place-items: center; padding: 0 8px; min-width: 32px; min-height: 32px; font-size: var(--text-xs); }
+.shoot-picker .ws-calendar-nav svg { width: 15px; height: 15px; }
+.app-content#workspace-content .shoot-picker .fc th.fc-col-header-cell { text-align: center; }
+.shoot-picker .fc .fc-col-header-cell-cushion { padding: 4px 0; }
+.shoot-picker .ws-calendar .fc .fc-daygrid-day-frame { min-height: 0; }
+.shoot-picker .fc .fc-daygrid-day-top { padding: 0; }
+.shoot-picker .fc .fc-daygrid-day-events, .shoot-picker .fc .fc-daygrid-day-bottom { display: none; }
+.shoot-picker .ws-calendar .fc .fc-dayGridMonth-view .fc-daygrid-day-number { width: 100%; height: auto; background: transparent; }
+.app-content#workspace-content .shoot-picker .fc button { width: 100%; padding: 0; min-height: 36px; border: 0; border-radius: 0; background: transparent; }
+.app-content#workspace-content .shoot-picker .fc button[aria-current] { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.app-content#workspace-content .shoot-picker .fc button[data-between],
+.app-content#workspace-content .shoot-picker .production-review-range button[aria-pressed=true] { background: rgba(var(--accent-rgb),.08); color: var(--accent); border-color: var(--accent); }
+.app-content#workspace-content .shoot-picker .fc button[aria-pressed=true] { background: var(--accent); color: var(--on-frame); }
