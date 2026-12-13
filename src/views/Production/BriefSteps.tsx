@@ -5,6 +5,7 @@ import { HiOutlineArrowRight, HiOutlineExclamationCircle as HiExclamationCircle 
 import { dateErrors, sectionId, visibleSections, type BriefData } from '../../types/production'
 
 import {RequestFields,type FieldHandlers,type Section} from './BriefFields'
+import { SwapText } from '../../components/workspace/WorkspaceUI'
 
 type Step = { id: string; title: string; intro: string; missing: string[]; section?: Section; filled?: number; total?: number }
 function briefSteps(form: BriefData): Step[] {
@@ -79,7 +80,7 @@ export default function BriefSteps({ form, clients, onChange, onClientAccount, d
       {saveStatus}
       <div>
         <button type="button" disabled={disabled||!previous} onClick={() => previous && go(previous.id)}>Back</button>
-        <button type="submit" disabled={disabled || !dirty}>{saving ? 'Saving…' : 'Save draft'}</button>
+        <button type="submit" disabled={disabled || !dirty}><SwapText>{saving ? 'Saving…' : 'Save draft'}</SwapText></button>
         {next ? <button type="button" className="production-primary" disabled={disabled} onClick={() => go(next.id)}>Next: {next.title}</button> : canSubmit ? <button type="button" className="production-primary" disabled={disabled} aria-describedby={attempted && blocker ? 'brief-submit-blocker' : undefined} onClick={submit}>Submit for review</button> : <button type="button" className="production-primary" disabled aria-describedby="brief-submit-owner">Submit for review</button>}
       </div>
     </div>

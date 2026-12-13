@@ -33,7 +33,7 @@ body { font-family:var(--font-ui); line-height:var(--line-body); }
 :is(.ws-page-header) p:last-child { margin-top:var(--space-2); }
 .ws-page-header { display:flex; align-items:flex-start; justify-content:space-between; gap:var(--space-6); margin-bottom:var(--space-6); }
 .ws-actions { display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center; }
-.ws-button { display:inline-flex; justify-content:center; align-items:center; min-height:var(--control-height); padding:var(--space-2) var(--space-5); border:1px solid var(--line-strong); border-radius:var(--radius-pill); background:var(--surface); color:var(--ink); font-size:var(--text-sm); font-weight:var(--weight-medium); gap:var(--space-2); text-decoration:none; cursor:pointer; transition:background var(--motion-fast),scale var(--motion-press) var(--ease-out); }
+.ws-button { display:inline-flex; justify-content:center; align-items:center; white-space:nowrap; min-height:var(--control-height); padding:var(--space-2) var(--space-5); border:1px solid var(--line-strong); border-radius:var(--radius-pill); background:var(--surface); color:var(--ink); font-size:var(--text-sm); font-weight:var(--weight-medium); gap:var(--space-2); text-decoration:none; cursor:pointer; transition:background var(--motion-fast),scale var(--motion-press) var(--ease-out); }
 .ws-button > svg { width:var(--icon-md); height:var(--icon-md); flex:none; stroke-width:1.75; }
 .ws-button:hover { background:var(--surface-hover); }
 .ws-button.ws-button-primary { color:var(--on-frame); background:var(--accent); border-color:var(--accent); }
@@ -66,7 +66,8 @@ body { font-family:var(--font-ui); line-height:var(--line-body); }
 .ws-preview-note { font-size:var(--text-xs); color:var(--muted); padding:var(--space-3) var(--space-4); background:var(--surface-subtle); border-radius:var(--radius-control); margin-bottom:var(--space-5); }
 .ws-queue-columns { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-8); }
 .ws-queue { min-width:0; }
-.ws-section-heading { display:flex; justify-content:space-between; align-items:center; gap:var(--space-4); margin-bottom:var(--space-3); }
+/* On narrow cards the action drops under the title instead of squeezing it (buttons never wrap their label). */
+.ws-section-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:var(--space-2) var(--space-4); margin-bottom:var(--space-3); }
 .ws-section-heading h2 { margin:0; }
 .ws-section-heading > a { font-size:var(--text-sm); color:var(--accent); min-height:var(--control-height); display:inline-flex; align-items:center; flex:none; }
 .ws-empty { padding:var(--space-5) 0; color:var(--muted); font-size:var(--text-sm); }
@@ -281,7 +282,9 @@ body { min-width:0; }
 /* The page is the only thing that moves. Content arriving inside it, often after a skeleton on an
    uncached load, fades in place so a late response never pops up or stacks a second rise. */
 @keyframes ws-fade { from { opacity:0; } to { opacity:1; } }
-.ws-enter,.ws-stagger > * { animation:ws-fade var(--motion-page) var(--ease-out) both; }
+/* Content replacing a skeleton cross-fades in from a slight blur, never a hard swap. */
+@keyframes ws-reveal { from { opacity:0; filter:blur(4px); } to { opacity:1; filter:none; } }
+.ws-enter,.ws-stagger > * { animation:ws-reveal var(--motion-page) var(--ease-out) both; }
 .ws-stagger > :nth-child(2) { animation-delay:var(--stagger); }
 .ws-stagger > :nth-child(3) { animation-delay:calc(var(--stagger) * 2); }
 .ws-stagger > :nth-child(4) { animation-delay:calc(var(--stagger) * 3); }
@@ -299,7 +302,7 @@ body { min-width:0; }
 @keyframes ws-shimmer { from { transform:translateX(-100%); } to { transform:translateX(100%); } }
 .ws-skeleton { display:grid; gap:var(--space-3); padding:var(--space-4) 0; }
 .ws-skeleton-block { position:relative; display:block; overflow:hidden; border-radius:var(--radius-control); background:var(--surface-subtle); }
-.ws-skeleton-block::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent,var(--line),transparent); transform:translateX(-100%); animation:ws-shimmer 1.6s ease-in-out infinite; }
+.ws-skeleton-block::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--line) 15%,transparent) 20%,color-mix(in srgb,var(--line) 55%,transparent) 35%,var(--line) 50%,color-mix(in srgb,var(--line) 55%,transparent) 65%,color-mix(in srgb,var(--line) 15%,transparent) 80%,transparent); transform:translateX(-100%); animation:ws-shimmer 1.6s ease-in-out infinite; }
 .ws-skeleton-text .ws-skeleton-block { height:14px; }
 .ws-skeleton-text .ws-skeleton-block:nth-of-type(3n) { width:72%; }
 .ws-skeleton-text .ws-skeleton-block:nth-of-type(3n+1) { width:48%; }
@@ -364,11 +367,13 @@ textarea { --field-radius:var(--radius-card); }
 input[type=checkbox] { appearance:none; display:inline-grid; place-items:center; flex:none; width:18px; height:18px; border:1.5px solid var(--line-control); border-radius:var(--radius-control); background:var(--surface); vertical-align:middle; cursor:pointer; transition:background var(--motion-fast),border-color var(--motion-fast); }
 input[type=checkbox]:hover:not(:disabled) { border-color:var(--accent); }
 input[type=checkbox]:checked { background:var(--accent); border-color:var(--accent); }
-input[type=checkbox]:checked::after { content:''; width:45%; height:22%; border:2px solid var(--on-frame); border-top:0; border-right:0; transform:translateY(-15%) rotate(-45deg); }
+input[type=checkbox]:checked::after { content:''; width:45%; height:22%; border:2px solid var(--on-frame); border-top:0; border-right:0; transform:translateY(-15%) rotate(-45deg); animation:ws-check-draw var(--motion-page) var(--ease-out) both; }
+/* The check draws as a stroke: the short arm first (the L's left edge, top to bottom), then the long arm out to its tip. */
+@keyframes ws-check-draw { 0% { clip-path:inset(0 calc(100% - 2px) 100% 0); } 35% { clip-path:inset(0 calc(100% - 2px) 0 0); } 100% { clip-path:inset(0 0 0 0); } }
 input[type=checkbox]:disabled { background:var(--surface-subtle); border-color:var(--line); cursor:not-allowed; }
 input[type=checkbox]:disabled:checked { background:var(--line-strong); border-color:var(--line-strong); }
 input[type=checkbox][aria-invalid=true] { border-color:var(--danger); }
-@media(prefers-reduced-motion:reduce) { input[type=checkbox] { transition:none; } }
+@media(prefers-reduced-motion:reduce) { input[type=checkbox] { transition:none; } input[type=checkbox]:checked::after { animation:none; } }
 /* Toasts: short confirmations and failures. The viewport is a manual popover (top layer) with a fixed-position fallback. */
 .ws-toasts { position:fixed; inset:auto var(--space-6) var(--space-6) auto; z-index:400; display:flex; flex-direction:column; align-items:flex-end; gap:var(--space-2); width:min(400px,calc(100vw - var(--space-8))); margin:0; padding:0; border:0; background:transparent; overflow:visible; pointer-events:none; }
 .ws-toasts:popover-open { display:flex; }
@@ -429,7 +434,9 @@ input[type=checkbox][aria-invalid=true] { border-color:var(--danger); }
 
 /* Sideways-scrolling strips and tables show a soft shadow on the edge that has more content, so hidden tabs and columns are discoverable. */
 .ws-pill-tabs,.ws-table-region,.ws-calendar-scroll {
-  background-image:linear-gradient(to right,var(--scroll-cover,var(--surface)) 30%,transparent),linear-gradient(to left,var(--scroll-cover,var(--surface)) 30%,transparent),radial-gradient(farthest-side at 0 50%,#19171e2e,transparent),radial-gradient(farthest-side at 100% 50%,#19171e2e,transparent);
+  --scroll-cover-fade:var(--scroll-cover,var(--surface)) 30%,color-mix(in srgb,var(--scroll-cover,var(--surface)) 62%,transparent) 52%,color-mix(in srgb,var(--scroll-cover,var(--surface)) 24%,transparent) 76%,transparent;
+  --scroll-shadow-fade:#19171e2e,#19171e1f 25%,#19171e0f 50%,#19171e05 75%,transparent;
+  background-image:linear-gradient(to right,var(--scroll-cover-fade)),linear-gradient(to left,var(--scroll-cover-fade)),radial-gradient(farthest-side at 0 50%,var(--scroll-shadow-fade)),radial-gradient(farthest-side at 100% 50%,var(--scroll-shadow-fade));
   background-position:left center,right center,left center,right center;
   background-size:32px 100%,32px 100%,12px 100%,12px 100%;
   background-repeat:no-repeat;
@@ -509,3 +516,41 @@ input[type=checkbox][aria-invalid=true] { border-color:var(--danger); }
   tr { break-inside:avoid; }
   .app-content#workspace-content :where(.administration > section,.ws-tray,.administration-table) { box-shadow:none!important; }
 }
+
+/* Buttons keep their label on one line; a label too long for a phone gets shorter, not taller. */
+:is(.production-primary,.production-danger,.administration-secondary,.rsv-button) { white-space:nowrap; }
+
+/* Feedback motion. Each one explains a change; none runs while nothing is happening. */
+/* A label that changes in place (SwapText) settles in from a soft blur. */
+@keyframes ws-swap { from { opacity:0; filter:blur(3px); } to { opacity:1; filter:none; } }
+.ws-swap { display:inline-block; animation:ws-swap var(--motion-enter) var(--ease-out); }
+/* A save that changes the label both swaps and pulses; settling the pulse leaves the finished swap alone. */
+.ws-swap.production-saved-pulse { animation:ws-swap var(--motion-enter) var(--ease-out),production-saved-pulse 400ms var(--ease-in-out); }
+/* In-progress labels ("Loading teammates…") get a soft light sweep, only while the work is running. */
+@keyframes ws-shimmer-text { from { background-position:100% 0; } to { background-position:0 0; } }
+.ws-shimmer-text { width:fit-content; max-width:100%; background:linear-gradient(90deg,currentColor 30%,color-mix(in srgb,currentColor 85%,transparent) 40%,color-mix(in srgb,currentColor 50%,transparent) 50%,color-mix(in srgb,currentColor 85%,transparent) 60%,currentColor 70%) 0 0/250% 100% no-repeat; -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; animation:ws-shimmer-text 1.8s linear infinite; }
+/* Invalid input shakes sideways a few times, each shake smaller than the last. */
+@keyframes ws-shake { 0%,100% { translate:0; } 15% { translate:-6px; } 35% { translate:5px; } 55% { translate:-3px; } 75% { translate:2px; } }
+:is(input:not([type=checkbox]):not([type=radio]),textarea,select)[aria-invalid=true],fieldset.is-invalid { animation:ws-shake 360ms var(--ease-out); }
+/* A success toast's check settles from a blur with one small pulse. */
+@keyframes ws-check-settle { 0% { opacity:0; filter:blur(4px); scale:.6; } 60% { opacity:1; filter:none; scale:1.12; } 100% { opacity:1; filter:none; scale:1; } }
+.ws-toast:not(.ws-toast-error) .ws-toast-icon { animation:ws-check-settle 360ms var(--ease-out) 80ms both; }
+/* "All briefs" and other see-everything links: the chevron opens into an arrow on hover and focus. */
+.ws-more-link { display:inline-flex; align-items:center; gap:var(--space-1); }
+.ws-more-arrow { width:var(--icon-sm); height:var(--icon-sm); flex:none; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+.ws-more-arrow-stem { stroke-dasharray:9; stroke-dashoffset:9; transition:stroke-dashoffset var(--motion-fast) var(--ease-out); }
+.ws-more-arrow-head { transform:translateX(-3px); transition:transform var(--motion-fast) var(--ease-out); }
+.ws-more-link:is(:hover,:focus-visible) .ws-more-arrow-stem { stroke-dashoffset:0; }
+.ws-more-link:is(:hover,:focus-visible) .ws-more-arrow-head { transform:none; }
+@media(prefers-reduced-motion:reduce) {
+  .ws-swap,.ws-swap.production-saved-pulse,.ws-toast:not(.ws-toast-error) .ws-toast-icon { animation:ws-fade var(--motion-fast) var(--ease-out); }
+  :is(input:not([type=checkbox]):not([type=radio]),textarea,select)[aria-invalid=true],fieldset.is-invalid { animation:none; }
+  .ws-shimmer-text { animation:none; background:none; -webkit-text-fill-color:currentColor; }
+  :is(.ws-more-arrow-stem,.ws-more-arrow-head) { transition:none; }
+}
+
+/* Codes, IDs and keys: monospaced with a slashed zero, so nobody mixes up 0 and O. */
+:where(code,kbd,samp) { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-variant-numeric:slashed-zero; }
+:is(input[autocomplete=one-time-code],.welcome-code input) { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-variant-numeric:tabular-nums slashed-zero; }
+/* Quoted comments hang their opening quote mark in the margin, so every line starts on one edge. */
+blockquote { hanging-punctuation:first; }

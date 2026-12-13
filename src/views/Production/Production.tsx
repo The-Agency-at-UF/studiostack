@@ -1,11 +1,10 @@
 'use client'
-import { PageHeader, WorkspaceTabs, Field, TableRegion, DetailPanel, Select, Skeleton, StatusLabel, LoadError, Notice, Button, ButtonLink } from '../../components/workspace/WorkspaceUI'
+import { PageHeader, WorkspaceTabs, Field, TableRegion, DetailPanel, Select, Skeleton, StatusLabel, LoadError, Notice, Button, ButtonLink, SwapText } from '../../components/workspace/WorkspaceUI'
 import { tabPanelProps } from '../../components/workspace/tabs'
 import { dateLabel, dateTimeLabel, statusLabel } from '../../format'
 import { Pagination } from '../../components/workspace/Pagination'
 import { usePagination } from '../../components/workspace/usePagination'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import dynamic from 'next/dynamic'
 import { useAppSession } from '../../context/AppSessionContext'
 import { createDatabaseApiClient } from '../../api/database'
@@ -442,8 +441,9 @@ function ReviewPanel({ brief, access, busy, dirty, onAction, onDraftChange }: { 
   </section>
 }
 /** Save-bar status text that pulses once after each successful save. */
-function SaveStatus({ pulse, onSettled, role, children }: { pulse: number; onSettled: () => void; role?: 'status'; children: ReactNode }) {
-  return <span key={pulse} role={role} className={pulse ? 'production-saved-pulse' : undefined} onAnimationEnd={onSettled}>{children}</span>
+function SaveStatus({ pulse, onSettled, role, children }: { pulse: number; onSettled: () => void; role?: 'status'; children: string }) {
+  // The live region stays put and SwapText is keyed by the text alone, so settling the pulse never swaps the label in twice.
+  return <span role={role}><SwapText className={pulse ? 'production-saved-pulse' : ''} onAnimationEnd={event => { if (event.animationName === 'production-saved-pulse') onSettled() }}>{children}</SwapText></span>
 }
 function ProductionSettingsForm({ api, loadMembers, onSaved }: { api: ProductionClient; loadMembers: () => Promise<ApiMember[]>; onSaved: () => Promise<void> }) {
   const [settings,setSettings] = useState<ProductionSettings | null>(null), [saved,setSaved] = useState<ProductionSettings | null>(null), [members,setMembers] = useState<ApiMember[]>([]), [busy,setBusy] = useState(false), [error,setError] = useState('')
@@ -480,7 +480,7 @@ function ProductionSettingsForm({ api, loadMembers, onSaved }: { api: Production
         <p>Each decision notifies the brief’s author and active Executive Leadership Team members at the verified email addresses on their sign-in accounts. No separate mailing list is needed. Sending starts after the system’s sender address is verified.</p>
         <p>Approval confirms the proposed shoot dates. A month-only estimate needs concrete dates before approval. Equipment bookings are managed separately.</p>
       </fieldset>
-      <div className={`production-savebar production-settings-savebar${dirty ? ' is-dirty' : ''}`}><SaveStatus role="status" pulse={dirty ? 0 : savedPulse} onSettled={() => setSavedPulse(0)}>{dirty ? 'Unsaved changes' : 'All changes saved'}</SaveStatus><button type="submit" className="production-primary" disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save settings'}</button></div>
+      <div className={`production-savebar production-settings-savebar${dirty ? ' is-dirty' : ''}`}><SaveStatus role="status" pulse={dirty ? 0 : savedPulse} onSettled={() => setSavedPulse(0)}>{dirty ? 'Unsaved changes' : 'All changes saved'}</SaveStatus><button type="submit" className="production-primary" disabled={busy || !dirty}><SwapText>{busy ? 'Saving…' : 'Save settings'}</SwapText></button></div>
     </form>}
   </section>
 }

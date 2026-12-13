@@ -1,6 +1,7 @@
 import { TabPill } from './TabPill'
 import { tabId, tabKeys, tabsPanelId } from './tabs'
 import Link from 'next/link'
+import { SwapText } from './SwapText'
 import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 
 export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
@@ -9,8 +10,13 @@ export function PageHeader({ title, actions }: { title: string; actions?: ReactN
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-solid' | 'quiet' | 'link'
 const buttonClass = (variant: ButtonVariant, className: string) => `ws-button ws-button-${variant} ${className}`.trim()
 /** The one button primitive. Use variant="primary" for the single main action of a view. */
-export function Button({ variant = 'secondary', className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
-  return <button type={type} className={buttonClass(variant, className)} {...props} />
+export function Button({ variant = 'secondary', className = '', type = 'button', children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
+  return <button type={type} className={buttonClass(variant, className)} {...props}>{typeof children === 'string' ? <SwapText>{children}</SwapText> : children}</button>
+}
+export { SwapText }
+/** A "see everything" link beside a section heading; its chevron opens into an arrow on hover and focus. */
+export function MoreLink({ children, ...props }: ComponentProps<typeof Link>) {
+  return <Link className="ws-more-link" {...props}>{children}<svg className="ws-more-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path className="ws-more-arrow-stem" d="M3 8h9" /><path className="ws-more-arrow-head" d="M8 4l4 4-4 4" /></svg></Link>
 }
 /** A link that navigates but looks like a Button, e.g. "New reservation" in a page header. */
 export function ButtonLink({ variant = 'secondary', className = '', ...props }: ComponentProps<typeof Link> & { variant?: ButtonVariant }) {
