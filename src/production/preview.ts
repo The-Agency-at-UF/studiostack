@@ -1,4 +1,4 @@
-import { briefSections, emptyBrief, submissionErrors, type BriefCommand, type BriefData, type ProductionAccess, type ProductionBrief, type ProductionSettings } from '../types/production'
+import { briefSections, dateErrors, emptyBrief, normalizedBrief, proposedWindow, submissionErrors, type BriefCommand, type BriefData, type ProductionAccess, type ProductionBrief, type ProductionSettings } from '../types/production'
 import type { ProductionClient } from '../api/production'
 export const previewPeople = [{ id: 'preview-author', displayName: 'Alex · Client Services' }, { id: 'preview-reviewer', displayName: 'Jordan · Production leadership' }, { id: 'preview-executive', displayName: 'Sam · Executive Leadership Team' }, { id: 'preview-admin', displayName: 'Taylor · Administrator' }]
 type State = { briefs: ProductionBrief[]; settings: ProductionSettings }
@@ -27,7 +27,7 @@ export function createPreviewProductionClient(person: string): ProductionClient 
     list: async () => { const s = load(); return { items: structuredClone(s.briefs.filter(b => readable(b, s))), nextCursor: null } },
     get: async id => structuredClone(find(load(), id)),
     create: async (data, requestId) => { const state = load(); const found = state.briefs.find(b => b.id === requestId); if (found) return structuredClone(found); const now = new Date().toISOString(); const brief: ProductionBrief = { id: requestId, organizationId: 'preview', ownerId: person, ownerName: previewPeople.find(p => p.id === person)!.displayName, data, status: 'draft', version: 1, submission: 0, shootStartsAt: null, shootEndsAt: null, createdAt: now, updatedAt: now, events: [], attachments: [] }; append(brief, 'created'); state.briefs.push(brief); persist(state); return structuredClone(brief) },
-    save: async (id, data, expected) => { const state = load(), b = find(state,id); if ((b.ownerId !== person && !access(state).canAdminister) || !['draft','changes_requested'].includes(b.status)) throw new Error('This brief cannot be edited'); if (b.version !== expected) throw new Error('This brief changed. Reload first.'); b.data = data; b.version++; append(b,'saved'); persist(state); return structuredClone(b) },
+    save: async (id, data, expected) => { const state = load(), b = find(state,id); if ((b.ownerId !== person && !access(state).canAdminister) || !['draft','changes_requested'].includes(b.status)) throw new Error('This brief cannot be edited'); if (b.version !== expected) throw new Error('This brief changed. Reload first.'); const clean = normalizedBrief(data), invalid = dateErrors(clean, true)[0]; if (invalid) throw new Error(invalid.message); b.data = clean; b.version++; append(b,'saved'); persist(state); return structuredClone(b) },
     remove: async id => { const state = load(), b = find(state,id); if (b.ownerId !== person && !access(state).canAdminister) throw new Error('Only the author or an administrator can delete this brief'); if (!['draft','denied','withdrawn'].includes(b.status)) throw new Error('Withdraw this brief before deleting it'); state.briefs = state.briefs.filter(x => x.id !== id); persist(state); return { id } },
     action: async (id, c: BriefCommand) => {
       const state = load(), b = find(state,id), a = access(state), own = b.ownerId === person
@@ -40,7 +40,7 @@ export function createPreviewProductionClient(person: string): ProductionClient 
         if (['request_changes','deny'].includes(c.action) && !c.comment?.trim()) throw new Error('A reason is required')
         if (c.action === 'approve' || c.action === 'schedule') {
           if (b.data.productionTypes.some(t => ['Photography','Videography'].includes(t))) {
-            const start = c.shootStartsAt ?? (b.data.fields.proposedStart && `${b.data.fields.proposedStart}T00:00:00.000Z`), end = c.shootEndsAt ?? (b.data.fields.proposedEnd && new Date(Date.parse(b.data.fields.proposedEnd) + 86400_000).toISOString())
+            const proposed = proposedWindow(b.data), start = c.shootStartsAt ?? (proposed && `${proposed.start}T00:00:00.000Z`), end = c.shootEndsAt ?? (proposed && new Date(Date.parse(proposed.end) + 86400_000).toISOString())
             if (!start || !end || Date.parse(end) <= Date.parse(start)) throw new Error('Choose concrete shoot dates before approval')
             if (b.data.deliveryDate && Date.parse(end) > Date.parse(b.data.deliveryDate) + 86400_000) throw new Error('Shoot must finish by delivery')
             b.shootStartsAt = start; b.shootEndsAt = end

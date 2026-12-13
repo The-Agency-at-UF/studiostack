@@ -123,7 +123,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         return page(result.rows, request.page.limit)
       }
       case 'createEquipment': {
-        admin(membership)
+        // Any active member may add equipment so bookings are not blocked on an admin; editing and retiring stay admin-only.
         const { equipmentCode, name, category, photoId } = request.input
         await checkAttachment(client, organizationId, photoId)
         return (await client.query(`INSERT INTO app.inventory (organization_id, equipment_code, name, category, photo_id) VALUES ($1, $2, $3, $4, $5) RETURNING ${equipmentColumns}`, [organizationId, equipmentCode, name, category, photoId ?? null])).rows[0]

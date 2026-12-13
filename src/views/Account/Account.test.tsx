@@ -2,19 +2,47 @@ import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/r
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import Account from './Account'
 import {AppSessionProvider,type AppSession} from '../../context/AppSessionContext'
-const mocks=vi.hoisted(()=>({list:vi.fn(),accept:vi.fn(),code:vi.fn(),remove:vi.fn(),preferences:vi.fn(),update:vi.fn()}))
-vi.mock('../../api/database',()=>({createDatabaseApiClient:()=>({pendingInvitations:mocks.list,acceptInvitation:mocks.accept,joinByCode:mocks.code,deleteAccount:mocks.remove,alerts:()=>({preferences:mocks.preferences,updatePreferences:mocks.update})}),DatabaseApiClientError:class extends Error{constructor(public status:number,public statusText?:string,public payload?:unknown){super()}}}))
+const mocks=vi.hoisted(()=>({list:vi.fn(),accept:vi.fn(),code:vi.fn(),remove:vi.fn(),preferences:vi.fn(),update:vi.fn(),me:vi.fn(),register:vi.fn()}))
+vi.mock('../../api/database',()=>({createDatabaseApiClient:()=>({me:mocks.me,register:mocks.register,pendingInvitations:mocks.list,acceptInvitation:mocks.accept,joinByCode:mocks.code,deleteAccount:mocks.remove,alerts:()=>({preferences:mocks.preferences,updatePreferences:mocks.update})}),DatabaseApiClientError:class extends Error{constructor(public status:number,public statusText?:string,public payload?:unknown){super()}}}))
 vi.mock('../../auth/cognito',()=>({authConfiguration:()=>({apiUrl:'https://api.example.test'})}))
 vi.mock('../Production/EmailVerification',()=>({default:()=><p>Email verification</p>}))
 const organizations=[{id:'agency',slug:'agency',name:'The Agency at UF',role:'member' as const},{id:'lab',slug:'lab',name:'Media Lab',role:'admin' as const,logoUrl:'https://cdn.example.test/lab.png'}]
-function renderAccount(overrides:Partial<AppSession>={},initialTab?:'security'|'notifications') {
+function renderAccount(overrides:Partial<AppSession>={},initialTab?:'security'|'notifications'|'profile') {
   const session:AppSession={email:'roger@example.test',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=>'token',organizations,selectedOrganizationId:'agency',setSelectedOrganizationId:vi.fn(),refreshOrganizations:vi.fn().mockResolvedValue(undefined),signOut:vi.fn(),...overrides}
   render(<AppSessionProvider value={session}><Account initialTab={initialTab}/></AppSessionProvider>)
   return session
 }
-beforeEach(()=>{vi.clearAllMocks();mocks.list.mockResolvedValue({items:[]});mocks.accept.mockResolvedValue({organizationId:'studio'});mocks.code.mockResolvedValue({organizationId:'studio'});mocks.preferences.mockResolvedValue({equipmentEmail:false,version:0});mocks.update.mockResolvedValue({equipmentEmail:true,version:1})})
-afterEach(cleanup)
+beforeEach(()=>{vi.clearAllMocks();mocks.list.mockResolvedValue({items:[]});mocks.accept.mockResolvedValue({organizationId:'studio'});mocks.code.mockResolvedValue({organizationId:'studio'});mocks.preferences.mockResolvedValue({equipmentEmail:false,version:0});mocks.update.mockResolvedValue({equipmentEmail:true,version:1});mocks.me.mockResolvedValue({id:'me',email:'roger@example.test',displayName:'roger@example.test',onboardedAt:null});mocks.register.mockImplementation(async(displayName:string)=>({id:'me',email:'roger@example.test',displayName,onboardedAt:null}))})
+afterEach(()=>{cleanup();window.history.replaceState(null,'','/account/')})
 describe('Account page',()=>{
+  it('changes the name shown to teammates from the Profile tab',async()=>{
+    renderAccount({},'profile')
+    const input=await screen.findByRole('textbox',{name:'Name'})
+    expect(input).toHaveValue('')
+    const save=screen.getByRole('button',{name:'Save name'})
+    expect(save).toBeDisabled()
+    fireEvent.change(input,{target:{value:'  Roger McKenzie '}})
+    fireEvent.click(save)
+    expect(await screen.findByText('Name saved.')).toBeInTheDocument()
+    expect(mocks.register).toHaveBeenCalledWith('Roger McKenzie')
+    expect(screen.getByRole('heading',{level:1,name:'Roger McKenzie'})).toBeInTheDocument()
+    expect(screen.getByRole('button',{name:'Save name'})).toBeDisabled()
+  })
+  it('keeps the typed name when saving fails',async()=>{
+    mocks.me.mockResolvedValue({id:'me',email:'roger@example.test',displayName:'Roger',onboardedAt:null})
+    mocks.register.mockRejectedValue(new Error('offline'))
+    renderAccount({},'profile')
+    expect(await screen.findByRole('heading',{level:1,name:'Roger'})).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('textbox',{name:'Name'}),{target:{value:'  '}})
+    fireEvent.click(screen.getByRole('button',{name:'Save name'}))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the name your team knows you by.')
+    expect(mocks.register).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByRole('textbox',{name:'Name'}),{target:{value:'Roger M'}})
+    fireEvent.click(screen.getByRole('button',{name:'Save name'}))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your name could not be saved. Try again.')
+    expect(screen.getByRole('textbox',{name:'Name'})).toHaveValue('Roger M')
+    expect(screen.getByRole('heading',{level:1,name:'Roger'})).toBeInTheDocument()
+  })
   it('lists workspaces with logos or monograms and switches the current one',async()=>{
     const session=renderAccount()
     expect(screen.getByRole('heading',{level:1,name:'roger@example.test'})).toBeInTheDocument()
@@ -40,12 +68,12 @@ describe('Account page',()=>{
     const {DatabaseApiClientError}=await import('../../api/database')
     const session=renderAccount()
     await screen.findByText(/No pending invitations/)
-    fireEvent.click(screen.getByRole('button',{name:'Join workspace'}))
-    expect(screen.getByText('Enter the join code from your workspace administrator.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button',{name:'Join organization'}))
+    expect(screen.getByText('Enter the join code from your organization admin.')).toBeInTheDocument()
     expect(mocks.code).not.toHaveBeenCalled()
     mocks.code.mockRejectedValue(new (DatabaseApiClientError as unknown as new(status:number)=>Error)(404))
     fireEvent.change(screen.getByRole('textbox',{name:'Have a join code?'}),{target:{value:'WRONG-CODE'}})
-    fireEvent.click(screen.getByRole('button',{name:'Join workspace'}))
+    fireEvent.click(screen.getByRole('button',{name:'Join organization'}))
     expect(await screen.findByText(/That join code is not valid/)).toBeInTheDocument()
     expect(session.refreshOrganizations).not.toHaveBeenCalled()
   })
@@ -55,7 +83,7 @@ describe('Account page',()=>{
     await screen.findByText(/No pending invitations/)
     mocks.code.mockRejectedValue(new (DatabaseApiClientError as unknown as new(status:number)=>Error)(409))
     fireEvent.change(screen.getByRole('textbox',{name:'Have a join code?'}),{target:{value:'K5K67-A0EHQ'}})
-    fireEvent.click(screen.getByRole('button',{name:'Join workspace'}))
+    fireEvent.click(screen.getByRole('button',{name:'Join organization'}))
     expect(await screen.findByText(/You were removed from this workspace/)).toBeInTheDocument()
     expect(screen.queryByText(/could not be checked/)).not.toBeInTheDocument()
     expect(session.refreshOrganizations).not.toHaveBeenCalled()
@@ -63,7 +91,7 @@ describe('Account page',()=>{
   it('switches sections and signs out from the section menu',()=>{
     const session=renderAccount()
     const sections=screen.getByRole('navigation',{name:'Account sections'})
-    fireEvent.click(within(sections).getByRole('button',{name:'Profile'}))
+    fireEvent.click(within(sections).getByRole('tab',{name:'Profile'}))
     expect(screen.getByRole('textbox',{name:'Email'})).toHaveValue('roger@example.test')
     expect(screen.getByText('Email verification')).toBeInTheDocument()
     fireEvent.click(within(sections).getByRole('button',{name:'Sign out'}))
@@ -71,7 +99,7 @@ describe('Account page',()=>{
   })
   it('does not load invitations in preview',()=>{
     renderAccount({mode:'preview',getAccessToken:undefined})
-    expect(screen.getByText('Sign in to see invitations for your email.')).toBeInTheDocument()
+    expect(screen.getByText(/Sign in to see invitations for your email\./)).toBeInTheDocument()
     expect(mocks.list).not.toHaveBeenCalled()
   })
   it('deletes the account only after the email is retyped, then signs out',async()=>{
@@ -135,7 +163,7 @@ describe('Account notifications',()=>{
     expect(check).toBeChecked()
     expect(check).toBeDisabled()
     reject(new Error('private'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('service is unavailable')
+    expect(await screen.findByRole('alert')).toHaveTextContent(/temporarily unavailable|couldn’t load|couldn’t be saved|didn’t respond/)
     expect(check).not.toBeChecked()
     expect(check).toBeEnabled()
   })

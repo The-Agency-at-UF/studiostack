@@ -1,4 +1,3 @@
-import { equipmentCategories } from '../../src/types/database-api'
 import type { CreateEquipment, UpdateEquipment, CreateReservation, CreatePhotoUpload, FeedbackKind } from '../../src/types/database-api'
 
 export class ApiError extends Error {
@@ -32,8 +31,8 @@ export function text(value: unknown, max: number): string {
   return value.trim()
 }
 function category(value: unknown): CreateEquipment['category'] {
-  if (!equipmentCategories.includes(value as CreateEquipment['category'])) throw new ApiError(400, 'Invalid equipment category')
-  return value as CreateEquipment['category']
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > 60 || [...value].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) throw new ApiError(400, 'Invalid equipment category')
+  return value.trim().replace(/\s+/g, ' ')
 }
 export function createEquipment(value: unknown): CreateEquipment {
   const body = object(value, ['equipmentCode', 'name', 'category', 'photoId'])

@@ -106,6 +106,11 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect(list.items).toHaveLength(1)
     if (list.nextCursor) expect((await repository.execute(member, { operation: 'inventory', organizationId, page: { limit: 1, after: list.nextCursor } }) as ApiPage<ApiEquipment>).items[0].id).not.toBe(list.items[0].id)
   })
+  it('lets members add equipment in their own categories', async () => {
+    const item = await repository.execute(member, { operation: 'createEquipment', organizationId, input: { equipmentCode: `DRO-${randomUUID()}`, name: 'Member drone', category: 'Drones' } }) as ApiEquipment
+    expect(item).toMatchObject({ name: 'Member drone', category: 'Drones' })
+    await repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { status: 'retired' } })
+  })
   it('enforces admin-only member lists', async () => {
     await expect(repository.execute(member, { operation: 'members', organizationId, page: listPage })).rejects.toMatchObject({ status: 403 })
     expect((await repository.execute(owner, { operation: 'members', organizationId, page: listPage }) as ApiPage<ApiUser>).items).toHaveLength(4)

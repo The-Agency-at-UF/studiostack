@@ -6,12 +6,14 @@ import { HiOutlineMagnifyingGlass, HiOutlinePlus, HiOutlineXMark } from 'react-i
 import { createDatabaseApiClient, DatabaseApiClientError } from '../../api/database'
 import { authConfiguration } from '../../auth/cognito'
 import { useAppSession } from '../../context/AppSessionContext'
-import { DetailPanel, EmptyState, Notice, Select, Skeleton, StatusLabel, TableRegion } from '../../components/workspace/WorkspaceUI'
+import { Button, DetailPanel, EmptyState, Field, FieldError, Notice, Select, ShowMore, Skeleton, StatusLabel, TableRegion } from '../../components/workspace/WorkspaceUI'
+import { usePaged } from '../../components/workspace/usePaged'
+import { isBlank, notEmail } from '../../components/workspace/fieldCheck'
+import { useToast } from '../../components/workspace/Toast'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import type { AccountClient } from '../../api/accounts'
 import type { ApiPage } from '../../types/database-api'
 import type { OrganizationSettings } from '../../types/accounts'
-import './OrganizationDirectory.css'
 import OrganizationHeader from './OrganizationHeader'
 import OrganizationJoinCode from './OrganizationJoinCode'
 
@@ -44,7 +46,7 @@ export default function OrganizationDirectory() {
   const [people, setPeople] = useState<Person[]>([])
   const [pendingInvitations, setPendingInvitations] = useState(0)
   const [loading, setLoading] = useState(true), [error, setError] = useState('')
-  const [busy, setBusy] = useState(false), [actionError, setActionError] = useState(''), [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false), toast = useToast()
   const [inviting, setInviting] = useState(false)
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<'all' | 'admins' | 'members'>('all')
@@ -70,13 +72,14 @@ export default function OrganizationDirectory() {
     setSettings(s)
   }, [api])
 
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const g = ++generation.current
-    setSettings(null); setPeople([]); setPendingInvitations(0); setError(''); setActionError(''); setNotice(''); setBusy(false); setInviting(false)
+    setSettings(null); setPeople([]); setPendingInvitations(0); setError(''); setBusy(false); setInviting(false)
     setSearch(''); setRoleFilter('all'); setSelectedId(null); setLoading(true)
     load().catch(e => { if (g === generation.current) setError(loadMessage(e)) }).finally(() => { if (g === generation.current) setLoading(false) })
     return () => { generation.current++ }
-  }, [load])
+  }, [load, attempt])
 
   // `apply` shows the change in the roster before the server answers; a rejected change restores the previous roster.
   async function run(key: string, done: string, task: (client: AccountClient, requestId: string) => Promise<unknown>, apply?: (list: Person[]) => Person[]) {
@@ -84,18 +87,19 @@ export default function OrganizationDirectory() {
     const g = generation.current, before = people
     let saved = false
     if (mutation.current?.key !== key) mutation.current = { key, id: crypto.randomUUID() }
-    setBusy(true); setActionError(''); setNotice('')
+    setBusy(true); toast.dismiss('people')
     if (apply) setPeople(apply)
     try {
       await task(api, mutation.current.id)
       saved = true
       if (g !== generation.current) return false
       mutation.current = null
-      setNotice(done)
-      await load()
+      toast.success(done, { id: 'people' })
+      // The change is saved; a failed reload only means the list may be out of date.
+      try { await load() } catch { if (g === generation.current) toast.error('The change was saved, but the people list could not reload. Refresh to see the latest.', { id: 'people-reload' }) }
       return true
     } catch (e) {
-      if (g === generation.current) { if (apply && !saved) setPeople(before); setActionError(actionMessage(e)) }
+      if (g === generation.current) { if (apply && !saved) setPeople(before); toast.error(actionMessage(e), { id: 'people' }) }
       return false
     }
     finally { if (g === generation.current) setBusy(false) }
@@ -115,6 +119,7 @@ export default function OrganizationDirectory() {
   const query = search.trim().toLowerCase()
   const visible = sorted.filter(p => `${p.name} ${p.email ?? ''}`.toLowerCase().includes(query)
     && (roleFilter === 'all' || (roleFilter === 'admins') === (p.role !== 'member')))
+  const peoplePage = usePaged(visible, 50, `${query}|${roleFilter}`)
   // Owners manage everyone; admins manage everyone except owners. Nobody changes their own access here.
   // The server marks the caller's own row. An email can sit on an older duplicate account, so it is
   // only a fallback for an API that does not send the mark yet.
@@ -132,8 +137,8 @@ export default function OrganizationDirectory() {
   return <main className="org-directory workspace-surface">
     <OrganizationHeader settings={settings} active="people"
       summary={settings && <>{people.length} {people.length === 1 ? 'person' : 'people'} · {plural(adminCount, 'admin')} · You&apos;re {settings.role === 'member' ? 'a member' : `an ${settings.role}`}</>}
-      action={manager && <button type="button" className="ws-button ws-button-primary org-directory-invite" aria-expanded={inviting} aria-controls="org-invite" onClick={() => setInviting(open => !open)}><HiOutlinePlus aria-hidden="true" />Invite people</button>} />
-    {error && <Notice kind="error">{error}</Notice>}
+      action={manager && <Button variant="primary" className="org-directory-invite" aria-expanded={inviting} aria-controls="org-invite" onClick={() => setInviting(open => !open)}><HiOutlinePlus aria-hidden="true" />Invite people</Button>} />
+    {error && <Notice kind="error" action={!settings && !loading && <Button onClick={() => setAttempt(n => n + 1)}>Retry</Button>}>{error}</Notice>}
     {loading && <Skeleton label="Loading organization…" variant="row" count={4} />}
     {!org && !loading && <EmptyState title="Select an organization to continue." />}
     {settings && <>
@@ -146,11 +151,9 @@ export default function OrganizationDirectory() {
       <div className="org-directory-layout">
       <section className="org-directory-card org-directory-people" aria-labelledby="org-people">
         <div className="org-directory-card-heading">
-          <h2 id="org-people">People</h2>
+          <h2 id="org-people" tabIndex={-1}>People</h2>
           <p>{owner ? 'Change anyone’s role or remove them from Manage.' : manager ? 'Owners and admins manage people. Only owners can change an owner.' : 'Owners and admins manage people and settings.'}</p>
         </div>
-        {actionError && <Notice kind="error">{actionError}</Notice>}
-        {notice && <Notice kind="success">{notice}</Notice>}
         <div className="org-directory-filters">
           <label className="org-directory-search"><HiOutlineMagnifyingGlass aria-hidden="true" /><input aria-label="Search people" placeholder={manager ? 'Search by name or email' : 'Search by name'} value={search} onChange={event => setSearch(event.target.value)} /></label>
           <Select aria-label="Filter by role" value={roleFilter} onChange={event => setRoleFilter(event.target.value as typeof roleFilter)}>
@@ -160,7 +163,7 @@ export default function OrganizationDirectory() {
         {visible.length ? <TableRegion label="People in this organization" className="org-directory-table">
           <table>
             <thead><tr><th scope="col">Person</th><th scope="col">Role</th>{manager && <th scope="col"><span className="ws-sr-only">Manage</span></th>}</tr></thead>
-            <tbody>{visible.map(person => {
+            <tbody>{peoplePage.shown.map(person => {
               const you = isYou(person), open = selected?.id === person.id
               return <tr key={person.id} className={open ? 'is-selected' : undefined}>
                 <td><div className="org-directory-person">
@@ -171,11 +174,11 @@ export default function OrganizationDirectory() {
                   </div>
                 </div></td>
                 <td><StatusLabel tone={person.role === 'owner' ? 'accent' : 'neutral'}>{roleLabel[person.role]}</StatusLabel></td>
-                {manager && <td className="org-directory-manage-cell">{manageable(person) && <button type="button" className="ws-button org-directory-manage" data-manage={person.id} aria-label={`Manage ${person.name}`} aria-expanded={open} aria-controls={open ? 'org-person-panel' : undefined} onClick={() => open ? closePanel() : setSelectedId(person.id)}>Manage</button>}</td>}
+                {manager && <td className="org-directory-manage-cell">{manageable(person) && <Button className="org-directory-manage" data-manage={person.id} aria-label={`Manage ${person.name}`} aria-expanded={open} aria-controls={open ? 'org-person-panel' : undefined} onClick={() => open ? closePanel() : setSelectedId(person.id)}>Manage</Button>}</td>}
               </tr>
             })}</tbody>
           </table>
-        </TableRegion> : <EmptyState title={filtered ? 'No one matches these filters.' : 'No one has joined yet.'} />}
+        <ShowMore remaining={peoplePage.remaining} next={peoplePage.next} onMore={peoplePage.more} noun="people" /></TableRegion> : <EmptyState title={filtered ? 'No one matches these filters.' : 'No one has joined yet.'} />}
         <div className="org-directory-footer">
           {manager ? (pendingInvitations
             ? <Link href="/organization/settings#invitations">{plural(pendingInvitations, 'pending invitation')}</Link>
@@ -192,21 +195,27 @@ export default function OrganizationDirectory() {
 function InviteForm({ busy, onCancel, onInvite }: { busy: boolean; onCancel: () => void; onInvite: (input: { email: string; role: 'member' | 'admin' }) => Promise<boolean> }) {
   const [email, setEmail] = useState(''), [role, setRole] = useState<'member' | 'admin'>('member')
   const field = useRef<HTMLInputElement>(null)
+  const [emailError, setEmailError] = useState('')
   useEffect(() => { field.current?.focus() }, [])
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (busy || !email.trim()) return
+    if (busy) return
+    // A missing or malformed address is explained under the form, not in a browser bubble.
+    const problem = isBlank({ value: email }) ? 'Enter an email address.' : notEmail({ value: email }) ? 'Enter a full email address, like name@school.edu.' : ''
+    setEmailError(problem)
+    if (problem) { field.current?.focus(); return }
     void onInvite({ email: email.trim(), role })
   }
   return <section id="org-invite" className="org-directory-card org-directory-invite-card" aria-labelledby="org-invite-title">
     <h2 id="org-invite-title">Invite people</h2>
-    <form className="org-directory-invite-form" onSubmit={submit}>
-      <label className="ws-field">Email<input ref={field} type="email" maxLength={254} required placeholder="name@school.edu" value={email} onChange={event => setEmail(event.target.value)} /></label>
-      <label className="ws-field">Role<Select value={role} onChange={event => setRole(event.target.value as typeof role)}><option value="member">Member</option><option value="admin">Admin</option></Select></label>
+    <form className="org-directory-invite-form" noValidate onSubmit={submit}>
+      <Field label="Email"><input ref={field} type="email" maxLength={254} required placeholder="name@school.edu" value={email} aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? 'org-invite-email-error' : undefined} onChange={event => { setEmail(event.target.value); setEmailError('') }} /></Field>
+      <Field label="Role"><Select value={role} onChange={event => setRole(event.target.value as typeof role)}><option value="member">Member</option><option value="admin">Admin</option></Select></Field>
       <div className="org-directory-invite-actions">
-        <button type="submit" className="ws-button ws-button-primary" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</button>
-        <button type="button" className="ws-button" disabled={busy} onClick={onCancel}>Cancel</button>
+        <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</Button>
+        <Button disabled={busy} onClick={onCancel}>Cancel</Button>
       </div>
+      {emailError && <FieldError id="org-invite-email-error">{emailError}</FieldError>}
     </form>
     <p className="org-directory-hint">Invitations expire after seven days. Track or revoke them under Access &amp; settings.</p>
   </section>
@@ -214,9 +223,9 @@ function InviteForm({ busy, onCancel, onInvite }: { busy: boolean; onCancel: () 
 
 type Change = (person: Person, role: Role, status: Status, done: string) => void
 const roleDetails: Record<Role, string> = {
-  member: 'Books gear and joins productions.',
+  member: 'Reserves equipment and joins productions.',
   admin: 'Also manages people, equipment and settings.',
-  owner: 'Full control, including other owners and workspace domains.',
+  owner: 'Full control, including other owners and the organization’s email domains.',
 }
 function PersonPanel({ person, owner, busy, organization, change, onClose }: { person: Person; owner: boolean; busy: boolean; organization: string; change: Change; onClose: () => void }) {
   // The draft belongs to the version it was made against, so a reload after saving shows the confirmed role.
@@ -251,19 +260,19 @@ function PersonPanel({ person, owner, busy, organization, change, onClose }: { p
             {option === person.role && <span className="org-person-current">Current</span>}
           </label>)}
         </fieldset>
-        <button type="submit" className="ws-button ws-button-primary" disabled={busy || role === person.role}>Save role</button>
+        <Button type="submit" variant="primary" disabled={busy || role === person.role}>Save role</Button>
       </form>
       <section className="org-person-section" aria-labelledby="org-person-remove">
         <h3 id="org-person-remove">Remove from {organization}</h3>
-        <p className="org-person-note">They lose access to this organization. Their bookings and history are kept, and you can invite them back.</p>
-        <button type="button" className="ws-button ws-button-danger" disabled={busy} onClick={() => setConfirm('remove')}>Remove from organization</button>
+        <p className="org-person-note">They lose access to this organization. Their reservations and history are kept, and you can invite them back.</p>
+        <Button variant="danger" disabled={busy} onClick={() => setConfirm('remove')}>Remove from organization</Button>
       </section>
     </div>
-    {confirm === 'remove' && <ConfirmDialog title={`Remove from ${organization}?`} subject={person.name} confirmLabel="Remove"
-      description="They lose access to this organization and its productions right away. Their bookings and history are kept. To bring them back, send a new invitation."
+    {confirm === 'remove' && <ConfirmDialog title={`Remove from ${organization}?`} subject={person.name} confirmLabel={`Remove ${person.name}`} cancelLabel="Keep member" returnFocus={() => document.getElementById('org-people')}
+      description="They lose access to this organization and its productions right away. Their reservations and history are kept. To bring them back, send a new invitation."
       onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); change(person, 'member', 'suspended', `${person.name} was removed from ${organization}.`) }} />}
     {confirm === 'owner' && <ConfirmDialog title="Make this person an owner?" subject={person.name} confirmLabel="Make owner"
-      description="Owners can change anyone’s role or access, including other owners, and manage workspace domains."
+      description="Owners can change anyone’s role or access, including other owners, and manage the organization’s email domains."
       onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); change(person, 'owner', 'active', `${person.name} is now an owner.`) }} />}
   </DetailPanel>
 }

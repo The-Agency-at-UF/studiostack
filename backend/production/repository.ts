@@ -4,7 +4,7 @@ import type { DatabaseClient } from '../database/client'
 import { ApiError, object, uuid } from '../database/api-validation'
 import type { Page } from '../database/api-repository'
 import { briefData, briefCommand, productionSettings, version } from './validation'
-import { submissionErrors, type BriefCommand, type BriefData, type ProductionBrief, type ProductionSettings } from '../../src/types/production'
+import { proposedWindow, submissionErrors, type BriefCommand, type BriefData, type ProductionBrief, type ProductionSettings } from '../../src/types/production'
 import type { BriefStorage } from './storage'
 import { isAdmin, pageOf, requestHash } from '../database/repository-utils'
 export type ProductionRequest = { operation: 'production'; organizationId: string; resource: string; method: string; briefId?: string; clientId?:string; attachmentId?: string; deliveryId?: string; body?: unknown; page: Page }
@@ -255,8 +255,9 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
 function confirmSchedule(brief: ProductionBrief, command: BriefCommand) {
   const onsite = brief.data.productionTypes.some(t => ['Photography', 'Videography'].includes(t))
   if (!onsite && !command.shootStartsAt) { brief.shootStartsAt = null; brief.shootEndsAt = null; return }
-  const start = command.shootStartsAt ?? (brief.data.fields.proposedStart ? `${brief.data.fields.proposedStart}T00:00:00.000Z` : undefined)
-  const end = command.shootEndsAt ?? (brief.data.fields.proposedEnd ? new Date(Date.parse(brief.data.fields.proposedEnd) + 86400_000).toISOString() : undefined)
+  const proposed = proposedWindow(brief.data)
+  const start = command.shootStartsAt ?? (proposed ? `${proposed.start}T00:00:00.000Z` : undefined)
+  const end = command.shootEndsAt ?? (proposed ? new Date(Date.parse(proposed.end) + 86400_000).toISOString() : undefined)
   if (!start || !end || Date.parse(end) <= Date.parse(start)) throw new ApiError(400, 'Choose concrete shoot dates before approving this brief')
   if (brief.data.deliveryDate && Date.parse(end) > Date.parse(brief.data.deliveryDate) + 86400_000) throw new ApiError(400, 'Confirmed shoot must finish by delivery')
   brief.shootStartsAt = start; brief.shootEndsAt = end

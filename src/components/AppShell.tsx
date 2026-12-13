@@ -1,12 +1,14 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import dynamic from 'next/dynamic'
+import { useOverdueReservations } from '../views/Equipment/useOverdueReservations'
 import { usePathname, useRouter } from 'next/navigation'
 import Header from './Header'
 import { AppSessionProvider } from '../context/AppSessionContext'
 import { TourProvider } from './tour/TourContext'
+import { ToastProvider, useToast } from './workspace/Toast'
 import { accessToken, authConfiguration, clearSignIn, forgetVerifiedSession, AuthenticationUnavailable, enterPreview, finishSignIn, hasCallback, isPreview, logoutUrl, signInUrl } from '../auth/cognito'
 import {restorePasswordSession,signOutPasswordSession} from '../auth/password'
 import { createDatabaseApiClient, DatabaseApiClientError } from '../api/database'
@@ -26,6 +28,22 @@ async function loadAccount(user:SignedInUser):Promise<Boot>{
 }
 function takeReturnPath(){const value=sessionStorage.getItem('studiostack.return');sessionStorage.removeItem('studiostack.return');if(!value||value.length>2048)return null;try{const url=new URL(value,window.location.origin);return url.origin===window.location.origin&&!url.pathname.startsWith('//')&&url.pathname!=='/login/'&&url.pathname!=='/login'?url.pathname+url.search+url.hash:null}catch{return null}}
 const BugReportPopup = dynamic(() => import('./BugReportPopup'), { ssr: false })
+
+/** Rendered inside the session provider so the sidebar can count overdue reservations; recounts on each navigation. */
+function WorkspaceHeader(props: Omit<ComponentProps<typeof Header>, 'overdueReservations'>) {
+  const overdue = useOverdueReservations(usePathname() ?? undefined)
+  return <Header {...props} overdueReservations={overdue} />
+}
+
+/** Inside the workspace, a session that can no longer refresh is reported as a toast; the sign-in page shows it inline. */
+function SessionNotice({ message, active, onSignIn }: { message: string; active: boolean; onSignIn: () => void }) {
+  const toast = useToast()
+  useEffect(() => {
+    if (active && message) toast.error(message, { id: 'session', action: { label: 'Sign in again', onClick: onSignIn } })
+    else toast.dismiss('session')
+  }, [active, message, onSignIn, toast])
+  return null
+}
 
 export default function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter(), pathname = usePathname()
@@ -128,7 +146,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     if (mode !== 'authenticated' || !expiresAt) return
     const timer = window.setTimeout(() => {
       void restorePasswordSession(authConfiguration(),true).then(user=>{
-        if(user){setRefreshRetry(0);setExpiresAt(user.expiresAt)}
+        if(user){setRefreshRetry(0);setAuthError('');setExpiresAt(user.expiresAt)}
         else {clearSignIn();setMode('signed-out');setOrganizations([]);router.replace('/login/')}
       }).catch(()=>{setAuthError('Could not refresh your session. Check your connection.');setRefreshRetry(n=>n+1)})
     }, refreshRetry?30_000:Math.max(0, expiresAt - Date.now() - 30_000))
@@ -172,7 +190,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const session = useMemo(() => ({ email, isAdmin:currentAdmin,needsWelcome,markOnboarded, setEmail, setIsAdmin, mode, signIn, openPreview, signOut: logOut, busy, authError, configured, organizations,completeSignIn,setAuthenticating:setBusy,selectedOrganizationId:selectedOrganization?.id,setSelectedOrganizationId:chooseOrganization,refreshOrganizations,
     ...(mode === 'authenticated' ? { getAccessToken: accessToken } : {}) }), [email, mode, signIn, openPreview, logOut, busy, authError, configured, organizations,currentAdmin,selectedOrganization?.id,refreshOrganizations,completeSignIn,chooseOrganization,needsWelcome,markOnboarded])
 
-  return <AppSessionProvider value={session}>
+  return <AppSessionProvider value={session}><ToastProvider>
+    <SessionNotice message={authError} active={mode === 'authenticated' && !loginPage && !welcomePage} onSignIn={logOut} />
     {/* Keep the password form mounted while it owns a pending sign-in or challenge. */}
     {loginPage ? children
       : busy ? <main className="session-loading" aria-live="polite"><span className="login-spinner" aria-hidden="true" />Completing secure sign-in…</main>
@@ -180,10 +199,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
       : welcomePage ? children
       : needsWelcome ? <main className="session-loading" aria-live="polite"><span className="login-spinner" aria-hidden="true" />Opening StudioStack…</main>
       : <TourProvider owner={mode === 'preview' ? 'preview' : subject} isAdmin={currentAdmin} autoStart={mode === 'preview' || (onboarded && organizations.length > 0)}>
-        <Header isAdmin={currentAdmin} logOut={logOut} email={email} onReportBug={() => setBugReportOpen(true)} onRequestFeature={() => setFeatureRequestOpen(true)} organizationName={mode === 'authenticated' ? selectedOrganization?.name : undefined} organizationLogoUrl={mode === 'authenticated' ? selectedOrganization?.logoUrl : undefined} />
+        <WorkspaceHeader isAdmin={currentAdmin} logOut={logOut} email={email} onReportBug={() => setBugReportOpen(true)} onRequestFeature={() => setFeatureRequestOpen(true)} organizationName={mode === 'authenticated' ? selectedOrganization?.name : undefined} organizationLogoUrl={mode === 'authenticated' ? selectedOrganization?.logoUrl : undefined} />
         <div className="app-content" id="workspace-content" tabIndex={-1}>{children}</div>
         <BugReportPopup showTrigger={false} userEmail={email} open={bugReportOpen} onOpenChange={setBugReportOpen} />
         <BugReportPopup showTrigger={false} kind="feature" userEmail={email} open={featureRequestOpen} onOpenChange={setFeatureRequestOpen} />
       </TourProvider>}
-  </AppSessionProvider>
+  </ToastProvider></AppSessionProvider>
 }

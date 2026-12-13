@@ -52,6 +52,14 @@ describe('Header', () => {
     expect(screen.getByText('The Agency at UF')).toBeInTheDocument();
   });
 
+  it('badges the Reservations link with the overdue count', () => {
+    const view = render(<Header isAdmin={false} logOut={() => {}} overdueReservations={2} />);
+    expect(screen.getByRole('link', { name: 'Reservations 2 overdue' })).toHaveAttribute('href', '/reservations');
+    view.rerender(<Header isAdmin={false} logOut={() => {}} overdueReservations={0} />);
+    expect(screen.getByRole('link', { name: 'Reservations' })).toBeInTheDocument();
+    expect(view.container.querySelector('.nav-badge')).toBeNull();
+  });
+
   it('shows Admin-only links when isAdmin is true', () => {
     render(<Header isAdmin={true} logOut={() => {}} />);
     // These should only be visible for admins
@@ -136,7 +144,7 @@ describe('Header', () => {
     const user = userEvent.setup();
     render(<Header isAdmin logOut={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: 'Account' }));
-    fireEvent.blur(screen.getByRole('link', { name: 'My reservations' }), { relatedTarget: screen.getByRole('link', { name: 'Book gear' }) });
+    fireEvent.blur(screen.getByRole('link', { name: 'My reservations' }), { relatedTarget: screen.getByRole('link', { name: 'New reservation' }) });
     expect(screen.queryByText('Your account')).not.toBeInTheDocument();
   });
 });
@@ -173,7 +181,7 @@ describe('Header tour', () => {
   };
 
   it('replays the workspace tour from the account menu and highlights each sidebar area', async () => {
-    expect(await titles(true)).toEqual(['Welcome to StudioStack', 'Open the menu', 'Start at Home', 'Plan productions', 'Find and track gear', 'Run your workspace', 'Book gear from anywhere', 'Your account', 'You’re all set']);
+    expect(await titles(true)).toEqual(['Welcome to StudioStack', 'Open the menu', 'Start at Home', 'Plan productions', 'Find and track equipment', 'Run your workspace', 'Reserve equipment from anywhere', 'Your account', 'You’re all set']);
   });
 
   it('leaves the administration step out for members', async () => {

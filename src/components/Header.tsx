@@ -3,13 +3,12 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useTour } from './tour/TourContext'
 import StudioStack from '../assets/StudioStack.png'
-import { HiOutlineArrowUpRight, HiOutlineUserCircle, HiOutlineChevronDown, HiOutlineCalendarDays, HiOutlineCalendar, HiOutlineCog6Tooth, HiOutlineUsers, HiOutlineHome, HiOutlineBell, HiOutlineVideoCamera, HiOutlineArchiveBox, HiOutlineClipboardDocumentList, HiOutlineExclamationCircle, HiOutlineChartBar, HiOutlineBuildingOffice2, HiOutlineBars3, HiOutlineXMark, HiOutlineArrowRightOnRectangle, HiOutlineSparkles, HiOutlineBugAnt, HiOutlineLightBulb } from 'react-icons/hi2'
+import { HiOutlinePlus, HiOutlineUserCircle, HiOutlineChevronDown, HiOutlineCalendarDays, HiOutlineCalendar, HiOutlineCog6Tooth, HiOutlineUsers, HiOutlineHome, HiOutlineBell, HiOutlineVideoCamera, HiOutlineArchiveBox, HiOutlineClipboardDocumentList, HiOutlineExclamationCircle, HiOutlineChartBar, HiOutlineBuildingOffice2, HiOutlineBars3, HiOutlineXMark, HiOutlineArrowRightOnRectangle, HiOutlineSparkles, HiOutlineBugAnt, HiOutlineLightBulb } from 'react-icons/hi2'
 import { closeWithExit } from './workspace/closeWithExit'
-import '../styles/shell.css'
 
-type Props = { isAdmin: boolean; logOut: () => void | Promise<void>; email?: string; onReportBug?: () => void; onRequestFeature?: () => void; organizationName?: string; organizationLogoUrl?: string | null }
+type Props = { isAdmin: boolean; logOut: () => void | Promise<void>; email?: string; onReportBug?: () => void; onRequestFeature?: () => void; organizationName?: string; organizationLogoUrl?: string | null; overdueReservations?: number | null }
 
-export default function Header({ isAdmin, logOut, email, onReportBug, onRequestFeature, organizationName, organizationLogoUrl }: Props) {
+export default function Header({ isAdmin, logOut, email, onReportBug, onRequestFeature, organizationName, organizationLogoUrl, overdueReservations = 0 }: Props) {
   const [isOpen, setOpen] = useState(false), [accountOpen, setAccountOpen] = useState(false)
   const accountRef = useRef<HTMLDivElement>(null), accountTrigger = useRef<HTMLButtonElement>(null), accountPanel = useRef<HTMLDivElement>(null)
   const drawerRef = useRef<HTMLDivElement>(null), menuTrigger = useRef<HTMLButtonElement>(null)
@@ -48,7 +47,7 @@ export default function Header({ isAdmin, logOut, email, onReportBug, onRequestF
     { name: 'Equipment', links: [
       { to: '/inventory', label: 'Equipment', Icon: HiOutlineArchiveBox },
       { to: '/calendar', label: 'Equipment calendar', Icon: HiOutlineCalendarDays },
-      { to: '/reservations', label: 'Reservations', Icon: HiOutlineClipboardDocumentList, related: ['/create-reservation', '/check-in-out'] },
+      { to: '/reservations', label: 'Reservations', Icon: HiOutlineClipboardDocumentList, related: ['/create-reservation', '/check-in-out'], badge: overdueReservations === null ? { count: '!', label: 'Overdue count unavailable' } : overdueReservations > 0 ? { count: overdueReservations, label: `${overdueReservations} overdue` } : undefined },
       { to: '/reports', label: 'Reports', Icon: HiOutlineExclamationCircle, related: ['/create-report', '/report-summary'] },
     ] },
     ...(isAdmin ? [{ name: 'Administration', links: [
@@ -57,12 +56,13 @@ export default function Header({ isAdmin, logOut, email, onReportBug, onRequestF
     ] }] : []),
   ]
   const currentPath = pathname?.replace(/\/$/, '') || '/'
-  const closeMenus = () => { setOpen(false); setAccountOpen(false) }
+  // Picking a page from the mobile drawer hides the link that had focus; move focus to the page that opens instead.
+  const closeMenus = () => { const wasOpen = isOpen; setOpen(false); setAccountOpen(false); if (wasOpen) requestAnimationFrame(() => document.getElementById('workspace-content')?.focus({ preventScroll: true })) }
 
   return <header className="site-header ws-shell">
     <a className="ws-skip-link" href="#workspace-content">Skip to workspace</a>
     <div className="site-header-inner">
-      <Link href="/" className="brand-lockup" onClick={closeMenus}>{organizationName ? <>{organizationLogoUrl && <img className="brand-org-logo" src={organizationLogoUrl} alt="" />}<span className="brand-org-name" title={organizationName}>{organizationName}</span></> : <img src={StudioStack.src ?? StudioStack} alt="StudioStack" />}</Link>
+      <Link href="/" className="brand-lockup" onClick={closeMenus}>{organizationName ? <>{organizationLogoUrl && <img className="brand-org-logo" src={organizationLogoUrl} alt="" onError={event => { event.currentTarget.hidden = true }} />}<span className="brand-org-name" title={organizationName}>{organizationName}</span></> : <img src={StudioStack.src ?? StudioStack} alt="StudioStack" />}</Link>
       <button ref={menuTrigger} className="ws-menu-toggle" data-tour="menu-toggle" aria-label="Toggle navigation" aria-expanded={isOpen} aria-controls="workspace-navigation" onClick={() => { setOpen(open => !open); setAccountOpen(false) }}><HiOutlineBars3 aria-hidden="true" /></button>
       {isOpen && <button className="ws-drawer-backdrop" aria-label="Close navigation" tabIndex={-1} onClick={dismissDrawer} />}
       <div ref={drawerRef} id="workspace-navigation" className={`ws-sidebar-body ${isOpen ? 'is-open' : ''}`} role={isOpen ? 'dialog' : undefined} aria-modal={isOpen ? true : undefined} aria-label={isOpen ? 'Workspace navigation' : undefined} onKeyDown={event => {
@@ -79,15 +79,15 @@ export default function Header({ isAdmin, logOut, email, onReportBug, onRequestF
         <nav className={isOpen ? 'mobile-nav-links' : 'desktop-nav-links'} aria-label="Main navigation">
           {groups.map(group => <div className="ws-nav-group" key={group.name} data-tour={`nav-${group.name.toLowerCase()}`}><p>{group.name}</p>{group.links.map(link => {
             const active = currentPath === link.to || (link.to === '/organization' && currentPath.startsWith('/organization/')) || ('related' in link && link.related?.includes(currentPath))
-            return <Link key={link.to} href={link.to} onClick={closeMenus} className={`nav-link ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}><link.Icon aria-hidden="true" /><span>{link.label}</span></Link>
+            return <Link key={link.to} href={link.to} onClick={closeMenus} className={`nav-link ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}><link.Icon aria-hidden="true" /><span>{link.label}</span>{'badge' in link && link.badge && <span className="nav-badge" title={link.badge.label}><span aria-hidden="true">{typeof link.badge.count === 'number' && link.badge.count > 99 ? '99+' : link.badge.count}</span><span className="sr-only">{link.badge.label}</span></span>}</Link>
           })}</div>)}
         </nav>
         <div className="header-actions">
-          <Link href="/create-reservation" className="header-cta" data-tour="book-gear" onClick={closeMenus}>Book gear <HiOutlineArrowUpRight aria-hidden="true" /></Link>
+          <Link href="/create-reservation" className="header-cta" data-tour="book-gear" onClick={closeMenus}><HiOutlinePlus aria-hidden="true" />New reservation</Link>
           <div className="account-menu" ref={accountRef} data-tour="account" onKeyDown={event => {
             if (event.key === 'Escape' && accountOpen) { event.stopPropagation(); closeAccount(); accountTrigger.current?.focus() }
           }} onBlur={event => { if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) closeAccount() }}>
-            <button ref={accountTrigger} className="account-trigger" aria-label="Account" aria-expanded={accountOpen} aria-controls="account-panel" onClick={() => accountOpen ? closeAccount() : setAccountOpen(true)}><HiOutlineUserCircle aria-hidden="true" /><span>Account<small>{email || 'Your workspace'}</small></span><HiOutlineChevronDown className="account-chevron" aria-hidden="true" /></button>
+            <button ref={accountTrigger} className="account-trigger" aria-label="Account" aria-expanded={accountOpen} aria-controls="account-panel" onClick={() => accountOpen ? closeAccount() : setAccountOpen(true)}><HiOutlineUserCircle aria-hidden="true" /><span>Account<small title={email || undefined}>{email || 'Your workspace'}</small></span><HiOutlineChevronDown className="account-chevron" aria-hidden="true" /></button>
             {accountOpen && <div ref={accountPanel} id="account-panel" className="account-panel">
               <div className="account-identity"><strong>Your account</strong></div>
               <Link href="/account" onClick={closeMenus}><HiOutlineUserCircle aria-hidden="true" />Account & workspaces</Link>

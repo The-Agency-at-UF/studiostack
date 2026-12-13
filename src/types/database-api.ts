@@ -1,6 +1,7 @@
 /** HTTP API contracts. These are deliberately separate from preview-store timestamps. */
 export const equipmentCategories = ['Camera & Accessories', 'Lights', 'Production Design', 'Audio', 'Cables & Cords', 'Miscellaneous'] as const
-export type EquipmentCategory = typeof equipmentCategories[number]
+/** The built-in categories are suggestions; members may name their own (up to 60 characters). */
+export type EquipmentCategory = string
 export type EquipmentStatus = 'available' | 'maintenance' | 'retired'
 export interface ApiUser { id: string; email: string | null; displayName: string | null; onboardedAt: string | null }
 export interface ApiOrganization { id: string; slug: string; name: string; role: 'owner' | 'admin' | 'member'; /** Hour-long private link to the workspace logo, or null when it has none. */ logoUrl?: string | null }

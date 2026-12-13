@@ -179,10 +179,9 @@ describe('tenant authorization and atomic repository operations', () => {
     expect(select[1]).toEqual([org, null, 11])
     expect(query.mock.calls.at(-1)?.[0]).toBe('COMMIT')
   })
-  it.each(['members', 'createEquipment', 'updateEquipment'] as const)('requires an admin for %s', async operation => {
+  it.each(['members', 'updateEquipment'] as const)('requires an admin for %s', async operation => {
     const { repository, query } = repoFixture()
     const request = operation === 'members' ? { operation, organizationId: org, page: { limit: 50, after: null } }
-      : operation === 'createEquipment' ? { operation, organizationId: org, input: { equipmentCode: 'QR1', name: 'Camera', category: 'Audio' as const } }
       : { operation, organizationId: org, itemId, input: { name: 'Changed' } }
     await expect(repository.execute(identity, request)).rejects.toMatchObject({ status: 403 })
     expect(query.mock.calls.some(call => /^(INSERT|UPDATE)/.test(call[0]))).toBe(false)
@@ -282,6 +281,8 @@ describe('validation, additive infrastructure and least-privilege grants', () =>
   it('validates equipment codes/categories and rejects empty patches', () => {
     expect(createEquipment({ name: 'Camera', equipmentCode: 'QR-1', category: 'Camera & Accessories' })).toMatchObject({ equipmentCode: 'QR-1' })
     expect(() => createEquipment({ name: 'Camera', equipmentCode: 'https://example.com', category: 'Audio' })).toThrow(ApiError)
+    expect(createEquipment({ name: 'Mavic', equipmentCode: 'DRO-1', category: '  Aerial   drones ' })).toMatchObject({ category: 'Aerial drones' })
+    for (const category of ['', '   ', 'x'.repeat(61), 'Bad\nline', 7]) expect(() => createEquipment({ name: 'Camera', equipmentCode: 'QR-1', category })).toThrow(ApiError)
     expect(() => updateEquipment({})).toThrow(ApiError)
     expect(() => updateEquipment({ status: 'checked-out' })).toThrow(ApiError)
   })

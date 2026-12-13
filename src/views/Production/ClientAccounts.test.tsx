@@ -32,6 +32,14 @@ describe('ClientAccounts',()=>{
     expect(onRefresh).toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
+  it('explains an empty client name under the field instead of a browser bubble',async()=>{
+    const createClient=vi.fn()
+    render(<ClientAccounts clients={[]} api={{createClient} as unknown as ProductionClient} canManage canDelete={()=>false} onRefresh={vi.fn()}/>)
+    await userEvent.type(screen.getByLabelText('Client account name'),'   ');await userEvent.click(screen.getByRole('button',{name:'Add client account'}))
+    const field=screen.getByLabelText('Client account name')
+    expect(field).toHaveAttribute('aria-invalid','true');expect(field).toHaveAccessibleDescription('Enter a client account name.');expect(field).toHaveFocus();expect(createClient).not.toHaveBeenCalled()
+    await userEvent.type(field,'A');expect(field).not.toHaveAttribute('aria-invalid')
+  })
   it('explains who adds clients when the viewer cannot manage them',()=>{
     render(<ClientAccounts clients={[]} api={{} as ProductionClient} canManage={false} canDelete={()=>false} onRefresh={vi.fn()}/>)
     expect(screen.getByText('No client accounts yet')).toBeInTheDocument()

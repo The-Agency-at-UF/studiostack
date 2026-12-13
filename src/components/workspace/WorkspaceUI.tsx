@@ -1,16 +1,39 @@
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+import { TabPill } from './TabPill'
+import { tabId, tabKeys, tabsPanelId } from './tabs'
+import Link from 'next/link'
+import { SwapText } from './SwapText'
+import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+
+export { SwapText }
 
 export function PageHeader({ title, context, description, actions }: { title: string; context?: string; description?: string; actions?: ReactNode }) {
   return <header className="ws-page-header"><div>{context && <p className="ws-context">{context}</p>}<h1>{title}</h1>{description && <p className="ws-description">{description}</p>}</div>{actions && <div className="ws-actions">{actions}</div>}</header>
 }
-export function Button({ variant = 'secondary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' }) {
-  return <button type="button" className={`ws-button ws-button-${variant} ${className}`} {...props} />
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-solid' | 'quiet' | 'link'
+const buttonClass = (variant: ButtonVariant, className: string) => `ws-button ws-button-${variant} ${className}`.trim()
+/** The one button primitive. Use variant="primary" for the single main action of a view. */
+export function Button({ variant = 'secondary', className = '', type = 'button', children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
+  return <button type={type} className={buttonClass(variant, className)} {...props}>{typeof children === 'string' ? <SwapText>{children}</SwapText> : children}</button>
 }
-export function Notice({ children, kind = 'info', ...props }: HTMLAttributes<HTMLDivElement> & { kind?: 'info' | 'error' | 'success' }) {
-  return <div className={`ws-notice ws-notice-${kind}`} role={kind === 'error' ? 'alert' : 'status'} {...props}>{children}</div>
+/** A "see everything" link beside a section heading; its chevron opens into an arrow on hover and focus. */
+export function MoreLink({ children, ...props }: ComponentProps<typeof Link>) {
+  return <Link className="ws-more-link" {...props}>{children}<svg className="ws-more-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path className="ws-more-arrow-stem" d="M3 8h9" /><path className="ws-more-arrow-head" d="M8 4l4 4-4 4" /></svg></Link>
 }
-export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="ws-empty"><p>{title}</p>{children && <div>{children}</div>}</div>
+/** A link that navigates but looks like a Button, e.g. "New reservation" in a page header. */
+export function ButtonLink({ variant = 'secondary', className = '', ...props }: ComponentProps<typeof Link> & { variant?: ButtonVariant }) {
+  return <Link className={buttonClass(variant, className)} {...props} />
+}
+/** Inline feedback. `action` sits at the end of the notice, e.g. a Retry button. */
+export function Notice({ children, kind = 'info', action, className = '', ...props }: HTMLAttributes<HTMLDivElement> & { kind?: 'info' | 'error' | 'success' | 'warning'; action?: ReactNode }) {
+  return <div className={`ws-notice ws-notice-${kind} ${className}`.trim()} role={kind === 'error' ? 'alert' : 'status'} {...props}><div className="ws-notice-body">{children}</div>{action && <div className="ws-notice-action">{action}</div>}</div>
+}
+/** A read that failed. Never shown as an empty list or a zero count. */
+export function LoadError({ what, message, onRetry, retrying = false }: { what: string; message: string; onRetry?: () => void; retrying?: boolean }) {
+  return <Notice kind="error" action={onRetry && <Button onClick={onRetry} disabled={retrying}>{retrying ? 'Retrying…' : 'Retry'}</Button>}><strong>{what} couldn’t load.</strong> {message}</Notice>
+}
+/** Empty states say what is missing and what to do next; `action` holds the next step (a link or button). */
+export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  return <div className="ws-empty"><p className="ws-empty-title">{title}</p>{children && <div className="ws-empty-body">{children}</div>}{action && <div className="ws-empty-action">{action}</div>}</div>
 }
 /** Placeholder shaped like the content it stands in for; the label is announced to screen readers. */
 export function Skeleton({ label, variant = 'text', count = 3 }: { label: string; variant?: 'text' | 'row' | 'tile'; count?: number }) {
@@ -26,15 +49,32 @@ export function QueueSection({ title, action, children }: { title: string; actio
 export function Field({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
   return <label className={`ws-field ${className}`}>{label}{children}</label>
 }
+/** The message under a field that failed validation. Point the input's aria-describedby at the same `id`. */
+export function FieldError({ id, children }: { id: string; children: ReactNode }) {
+  return <span className="ws-field-error" id={id}>{children}</span>
+}
 export function Select({ className = '', ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return <select className={`ws-select ${className}`} {...props} />
 }
-export function WorkspaceTabs({ label, items, active, disabled, onChange }: { label: string; items: { value: string; label: string }[]; active: string; disabled?: boolean; onChange: (value: string) => void }) {
-  return <nav className="production-tabs" aria-label={label}>{items.map(item => <button key={item.value} disabled={disabled} aria-current={active === item.value ? 'page' : undefined} onClick={() => onChange(item.value)}>{item.label}</button>)}</nav>
+/**
+ * Views of one page (not separate pages: those are links with aria-current). Only the selected tab is a Tab
+ * stop; arrows move between tabs. Wrap the switched content in <TabPanel label={label} active={active}>.
+ */
+export function WorkspaceTabs({ label, items, active, disabled, onChange, counts, className = '' }: { label: string; items: { value: string; label: string }[]; active: string; disabled?: boolean; onChange: (value: string) => void; counts?: Record<string, ReactNode>; className?: string }) {
+  return <div className={`production-tabs ws-pill-tabs ${className}`.trim()} role="tablist" aria-label={label} onKeyDown={tabKeys}><TabPill id={label} />{items.map(item => <button key={item.value} type="button" role="tab" id={tabId(label, item.value)} aria-selected={active === item.value} aria-controls={tabsPanelId(label)} tabIndex={active === item.value ? 0 : -1} disabled={disabled} onClick={() => onChange(item.value)}>{item.label}{counts?.[item.value] !== undefined && <span className="inventory-tab-count"><span className="ws-sr-only">, </span>{counts[item.value]}</span>}</button>)}</div>
+}
+export function TabPanel({ label, active, children, className = '' }: { label: string; active: string; children: ReactNode; className?: string }) {
+  return <div role="tabpanel" id={tabsPanelId(label)} aria-labelledby={tabId(label, active)} className={className || undefined}>{children}</div>
 }
 export function TableRegion({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
   return <div className={`ws-table-region ${className}`} role="region" aria-label={label} tabIndex={0}>{children}</div>
 }
 export function DetailPanel({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
   return <aside className={`ws-detail-panel ${className}`} aria-label={label}>{children}</aside>
+}
+
+/** The button under a paged list: "Show 50 more · 120 left". Renders nothing when everything is shown. */
+export function ShowMore({ remaining, next, onMore, noun }: { remaining: number; next: number; onMore: () => void; noun: string }) {
+  if (!remaining) return null
+  return <div className="ws-show-more"><Button onClick={onMore}>Show {next.toLocaleString()} more {noun}<span className="ws-show-more-count"> · {remaining.toLocaleString()} left</span></Button></div>
 }
