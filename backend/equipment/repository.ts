@@ -8,8 +8,9 @@ import type {EquipmentReservation} from '../../src/types/equipment'
 import {checkInProximity,checkInProximityMessage,type CheckInArea} from '../../src/types/campus'
 import {outstandingItem,reservationColumns,eventColumns} from './columns'
 import {checkInAreaColumn,isAdmin,pageOf,requestHash} from '../database/repository-utils'
+import type {PhotoStorage} from '../database/photo-storage'
 type Context={organizationId:string;user:{id:string};membership:{role:string}}
-export async function dispatchEquipment(client:DatabaseClient,request:EquipmentRequest,context:Context,now:()=>number){
+export async function dispatchEquipment(client:DatabaseClient,request:EquipmentRequest,context:Context,now:()=>number,storage?:PhotoStorage){
   const {organizationId:org,user,membership}=context,admin=isAdmin(membership.role)
   if(request.resource==='availability'){
     const q=object(request.query,['startsAt','endsAt','limit','after']),startsAt=date(q.startsAt),endsAt=date(q.endsAt),page=pagination({...(q.limit?{limit:String(q.limit)}:{}),...(q.after?{after:String(q.after)}:{})})
@@ -25,11 +26,19 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
     const {rows}=await client.query(`SELECT ${eventColumns} FROM app.equipment_events e JOIN app.users u ON u.id=e.actor_id WHERE e.organization_id=$1 AND e.reservation_id=$2 AND ($3::uuid IS NULL OR e.id>$3) ORDER BY e.id LIMIT $4`,[org,request.reservationId,page.after,page.limit+1])
     const events=pageOf(rows,page.limit)
     if(events.items.some(e=>e.kind==='checked_out'||e.kind==='returned')){
-      const checkouts=(await client.query('SELECT equipment_id,checkout_notes,return_notes,expected_components,missing_components FROM app.equipment_checkouts WHERE organization_id=$1 AND reservation_id=$2',[org,request.reservationId])).rows
+      const checkouts=(await client.query(`SELECT ec.equipment_id,ec.checkout_notes,ec.return_notes,ec.expected_components,ec.missing_components,p.object_key
+        FROM app.equipment_checkouts ec LEFT JOIN app.photo_uploads p
+          ON p.id=ec.return_photo_id AND p.organization_id=ec.organization_id AND p.status='ready'
+        WHERE ec.organization_id=$1 AND ec.reservation_id=$2`,[org,request.reservationId])).rows
+      if(storage)await Promise.all(checkouts.map(async row=>{
+        if(row.object_key)row.returnPhotoUrl=(await storage.signDownload(row.object_key)).url
+      }))
       const byItem=new Map(checkouts.map(row=>[row.equipment_id,row]))
       for(const e of events.items){
         if((e.kind==='checked_out'||e.kind==='returned')&&Array.isArray(e.details.conditions))
-          e.details.conditions=e.details.conditions.map((c:{equipmentId:string;notes?:string})=>({...c,...(byItem.get(c.equipmentId)?.expected_components?.length?{
+          e.details.conditions=e.details.conditions.map((c:{equipmentId:string;notes?:string})=>({...c,
+            ...(e.kind==='returned'&&byItem.get(c.equipmentId)?.returnPhotoUrl?{returnPhotoUrl:byItem.get(c.equipmentId)?.returnPhotoUrl}:{}),
+            ...(byItem.get(c.equipmentId)?.expected_components?.length?{
             present:byItem.get(c.equipmentId)?.expected_components.filter((name:string)=>e.kind!=='returned'||!byItem.get(c.equipmentId)?.missing_components.includes(name)),
             missing:e.kind==='returned'?byItem.get(c.equipmentId)?.missing_components:[]
           }:{}),notes:c.notes??(e.kind==='returned'?byItem.get(c.equipmentId)?.return_notes:byItem.get(c.equipmentId)?.checkout_notes)??''}))
@@ -87,6 +96,13 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
     }
     const reports:string[]=[]
     for(const c of v.conditions){
+      if(c.returnPhotoId){
+        if(!returning||!admin)throw new ApiError(403,'Only administrators can attach return photos')
+        const photo=await client.query("SELECT id FROM app.photo_uploads WHERE organization_id=$1 AND id=$2 AND uploaded_by=$3 AND status='ready' FOR UPDATE",[org,c.returnPhotoId,user.id])
+        if(!photo.rows.length)throw new ApiError(409,'Complete your return photo upload first')
+        const catalog=await client.query('SELECT 1 FROM app.inventory WHERE organization_id=$1 AND photo_id=$2 UNION ALL SELECT 1 FROM app.organizations WHERE id=$1 AND logo_photo_id=$2',[org,c.returnPhotoId])
+        if(catalog.rows.length)throw new ApiError(409,'Use a separate photo for return evidence')
+      }
       const expected=manifests.get(c.equipmentId)??[]
       const missing=c.missing??[]
       const actual=[...c.present??[],...missing]
@@ -95,7 +111,7 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
       const problem=missing.length>0||c.condition==='damaged'
       const issue=missing.length?' returned incomplete':' returned damaged'
       const description=[missing.length?'Missing: '+missing.join(', '):'',c.notes].filter(Boolean).join('\n')
-      if(returning){const result=await client.query('UPDATE app.equipment_checkouts SET returned_by=$4,returned_at=now(),return_condition=$5,return_notes=$6,missing_components=$7 WHERE organization_id=$1 AND reservation_id=$2 AND equipment_id=$3 AND returned_at IS NULL RETURNING id',[org,r.id,c.equipmentId,user.id,c.condition,c.notes,missing]);if(result.rows.length!==1)throw new ApiError(409,'Checkout history changed. Refresh before returning equipment')}
+      if(returning){const result=await client.query('UPDATE app.equipment_checkouts SET returned_by=$4,returned_at=now(),return_condition=$5,return_notes=$6,missing_components=$7,return_photo_id=$8 WHERE organization_id=$1 AND reservation_id=$2 AND equipment_id=$3 AND returned_at IS NULL RETURNING id',[org,r.id,c.equipmentId,user.id,c.condition,c.notes,missing,c.returnPhotoId??null]);if(result.rows.length!==1)throw new ApiError(409,'Checkout history changed. Refresh before returning equipment')}
       else await client.query('INSERT INTO app.equipment_checkouts(organization_id,reservation_id,equipment_id,checked_out_by,checkout_condition,checkout_notes,expected_components) VALUES($1,$2,$3,$4,$5,$6,$7)',[org,r.id,c.equipmentId,user.id,c.condition,c.notes,expected])
       await client.query("UPDATE app.inventory SET condition=$3,status=CASE WHEN $4 THEN 'maintenance' ELSE status END,version=version+1 WHERE organization_id=$1 AND id=$2",[org,c.equipmentId,c.condition,problem])
       if(returning&&problem){const item=inventory.find(i=>i.id===c.equipmentId)!;const row=(await client.query("INSERT INTO app.equipment_reports(organization_id,equipment_id,reservation_id,reported_by,title,description,severity) VALUES($1,$2,$3,$4,$5,$6,'high') RETURNING id",[org,c.equipmentId,r.id,user.id,(item.name+issue).slice(0,120),description])).rows[0];reports.push(row.id);const reportHash=requestHash({automaticReport:row.id,returnRequestId:input.requestId});await client.query("INSERT INTO app.equipment_events(organization_id,actor_id,reservation_id,equipment_id,report_id,kind,details,request_id,request_hash) VALUES($1,$2,$3,$4,$5,'report_created',$6,$5,$7)",[org,user.id,r.id,c.equipmentId,row.id,{title:item.name+issue,severity:'high',source:'return'},reportHash]);await reportAlerts(client,org,row.id,row.id,user.id)}

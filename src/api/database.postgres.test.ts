@@ -714,6 +714,22 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect(done.fulfillmentStatus).toBe('returned')
     expect(done.equipmentIds).toHaveLength(5)
   })
+  it('limits private return photos to the admin history and keeps them separate from catalog images',async()=>{
+    const item=await equipment(),r=await nearBooking(item)
+    const c={equipmentId:item.id,label:item.equipmentCode,condition:'good'}
+    const out=await workflow(member,r.id,'checkout',{version:r.version,location:onCampus,requestId:randomUUID(),conditions:[c]})
+    const input={organizationId,contentType:'image/jpeg' as const,size:500,requestId:randomUUID()}
+    const {photoId}=await repository.execute(owner,{operation:'photoUpload',organizationId,input}) as {photoId:string}
+    const body={version:out.version,location:onCampus,requestId:randomUUID(),conditions:[{...c,returnPhotoId:photoId}]}
+    await expect(workflow(owner,r.id,'return',body)).rejects.toMatchObject({status:409})
+    await repository.execute(owner,{operation:'completePhoto',organizationId,photoId})
+    await expect(workflow(member,r.id,'return',body)).rejects.toMatchObject({status:403})
+    await workflow(owner,r.id,'return',body)
+    await expect(repository.execute(owner,{operation:'updateEquipment',organizationId,itemId:item.id,input:{version:3,photoId}})).rejects.toMatchObject({status:409})
+    const history=await workflow<ApiPage<{kind:string;details:unknown}>>(owner,r.id,'activity',undefined,'GET')
+    expect(history.items.find(e=>e.kind==='returned')?.details).toMatchObject({conditions:[{returnPhotoUrl:'https://private.test/signed'}]})
+    expect(JSON.stringify(history.items.find(e=>e.kind==='checked_out'))).not.toContain('private.test')
+  })
   it('equipment: checkout is owner-scoped, durable, idempotent and prevents cancellation',async()=>{
     const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good',notes:'Ready'}]}
     for(const label of [undefined,'WRONG']){

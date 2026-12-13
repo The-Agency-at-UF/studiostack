@@ -55,7 +55,9 @@ function admin(membership: Membership) {
 export function createApiRepository(database: Pick<ReturnType<typeof createDatabase>, 'withClient'>, now = Date.now, storage?: PhotoStorage, briefStorage?: BriefStorage) {
   async function checkAttachment(client: DatabaseClient, organizationId: string, photoId?: string | null) {
     if (!photoId) return
-    const ready = await client.query('SELECT id FROM app.photo_uploads WHERE organization_id = $1 AND id = $2 AND status = $3', [organizationId, photoId, 'ready'])
+    const ready = await client.query('SELECT id FROM app.photo_uploads WHERE organization_id = $1 AND id = $2 AND status = $3 FOR UPDATE', [organizationId, photoId, 'ready'])
+    const evidence=await client.query('SELECT 1 FROM app.equipment_checkouts WHERE organization_id=$1 AND return_photo_id=$2',[organizationId,photoId])
+    if(evidence.rows.length)throw new ApiError(409,'Return evidence cannot be used as a catalog photo')
     if (!ready.rows.length) throw new ApiError(409, 'Complete a photo in this organization before attaching it')
   }
   async function dispatch(client: DatabaseClient, identity: Identity, request: ApiRequest, intentOnly=false): Promise<unknown> {
@@ -103,7 +105,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
     if (request.operation === 'production') return dispatchProduction(client, request, { organizationId, user, membership }, briefStorage, storage)
     if(request.operation==='alerts')return dispatchAlerts(client,request,{organizationId,user})
     if(request.operation==='reports')return dispatchReports(client,request,{organizationId,user,membership})
-    if (request.operation === 'equipment')return dispatchEquipment(client,request,{organizationId,user,membership},now)
+    if (request.operation === 'equipment')return dispatchEquipment(client,request,{organizationId,user,membership},now,storage)
     if (request.operation === 'accounts') return dispatchAccounts(client, request, { organizationId, user, membership })
     switch (request.operation) {
       case 'bugReports': {
