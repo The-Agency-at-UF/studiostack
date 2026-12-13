@@ -341,6 +341,8 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await expect(production(member,{resource:'actions',method:'POST',briefId:b.id,body})).rejects.toMatchObject({status:403})
     const approved=await production(secondMember,{resource:'actions',method:'POST',briefId:b.id,body}) as ProductionBrief
     expect(approved.status).toBe('approved');expect(approved.shootStartsAt).toBeTruthy()
+    expect(approved.shootAllDay).toBe(true)
+    expect(approved.events.at(-1)?.shootAllDay).toBe(true)
     expect(approved.events.at(-1)).toMatchObject({kind:'approved',actorId:profiles[secondMember.subject].id})
     expect(await production(secondMember,{resource:'actions',method:'POST',briefId:b.id,body})).toMatchObject({id:b.id,version:approved.version})
     const jobs=await operator.query('SELECT payload FROM app.production_outbox WHERE brief_id=$1',[b.id]);expect(jobs.rows).toHaveLength(1);expect(jobs.rows[0].payload).toMatchObject({reviewer:'second-member',decision:'approved'})
@@ -1245,6 +1247,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const proposed=await act(b.version,{action:'propose_dates',softHolds:[hold]})
     const scheduled=await act(proposed.version,{action:'schedule',softHoldId:hold.id})
     expect(new Date(scheduled.shootStartsAt!).toISOString()).toBe(startsAt)
+    expect(scheduled.shootAllDay).toBe(false)
     await expect(act(scheduled.version,{action:'schedule',softHoldId:randomUUID()})).rejects.toMatchObject({status:400})
     await expect(operator.query('UPDATE app.production_briefs SET shoot_ends_at=NULL WHERE id=$1',[b.id])).rejects.toMatchObject({code:'23514'})
     expect(await production(owner,{resource:'briefs',method:'GET',briefId:b.id})).toMatchObject({version:scheduled.version,shootStartsAt:scheduled.shootStartsAt})

@@ -14,7 +14,7 @@ import type { BriefStorage } from './storage'
 import { isAdmin, pageOf, requestHash } from '../database/repository-utils'
 export type ProductionRequest = { operation: 'production'; organizationId: string; resource: string; method: string; briefId?: string; clientId?:string; ideaId?:string; attachmentId?: string; deliveryId?: string; body?: unknown; page: Page }
 export type ProductionContext = { organizationId: string; user: { id: string; displayName?: string | null }; membership: { role: string } }
-const columns = `b.id, b.organization_id AS "organizationId", b.owner_id AS "ownerId", COALESCE(u.display_name, 'Team member') AS "ownerName", b.status, b.version, b.submission, b.soft_holds AS "softHolds", b.data || jsonb_build_object('clientAccountId', b.client_account_id) AS data, b.shoot_starts_at AS "shootStartsAt", b.shoot_ends_at AS "shootEndsAt", b.created_at AS "createdAt", b.updated_at AS "updatedAt"`
+const columns = `b.id, b.organization_id AS "organizationId", b.owner_id AS "ownerId", COALESCE(u.display_name, 'Team member') AS "ownerName", b.status, b.version, b.submission, b.soft_holds AS "softHolds", b.data || jsonb_build_object('clientAccountId', b.client_account_id) AS data, b.shoot_all_day AS "shootAllDay", b.shoot_starts_at AS "shootStartsAt", b.shoot_ends_at AS "shootEndsAt", b.created_at AS "createdAt", b.updated_at AS "updatedAt"`
 const deny = (message = 'You do not have permission for this action'): never => { throw new ApiError(403, message) }
 const conflict = (message = 'This brief changed. Reload it before saving.'): never => { throw new ApiError(409, message) }
 const defaultSettings = (): ProductionSettings => ({ version: 0, reviewerIds: [], executiveIds: [], approvalConfirmsDates: true })
@@ -60,13 +60,13 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
   }
 
   async function detail(brief: ProductionBrief) {
-    const events = await client.query(`SELECT e.id, e.actor_id AS "actorId", COALESCE(u.display_name, 'Team member') AS "actorName", e.kind, e.comment, e.section, e.version, e.created_at AS "createdAt", e.snapshot, e.attachment_snapshot AS attachments, e.shoot_starts_at AS "shootStartsAt", e.shoot_ends_at AS "shootEndsAt" FROM app.production_brief_events e JOIN app.users u ON u.id = e.actor_id WHERE e.organization_id = $1 AND e.brief_id = $2 ORDER BY e.version, e.created_at, e.id`, [organizationId, brief.id])
+    const events = await client.query(`SELECT e.id, e.actor_id AS "actorId", COALESCE(u.display_name, 'Team member') AS "actorName", e.kind, e.comment, e.section, e.version, e.created_at AS "createdAt", e.snapshot, e.attachment_snapshot AS attachments, e.shoot_all_day AS "shootAllDay", e.shoot_starts_at AS "shootStartsAt", e.shoot_ends_at AS "shootEndsAt" FROM app.production_brief_events e JOIN app.users u ON u.id = e.actor_id WHERE e.organization_id = $1 AND e.brief_id = $2 ORDER BY e.version, e.created_at, e.id`, [organizationId, brief.id])
     const attachments = await client.query(`SELECT id, name, content_type AS "contentType", category, size, status, uploaded_by AS "uploadedBy" FROM app.production_attachments WHERE organization_id = $1 AND brief_id = $2 AND status <> 'discarded' ORDER BY created_at, id`, [organizationId, brief.id])
     return { ...brief, crew:await crew([brief.id]),events: admin||reviewer||executive?events.rows:events.rows.filter(e=>['approved','denied','changes_requested'].includes(e.kind)).map(e=>({...e,snapshot:null,attachments:[]})), attachments: attachments.rows }
   }
   async function event(brief: ProductionBrief, kind: string, requestId: string, requestHash: string, comment = '', section = '', snapshot: BriefData | null = null) {
     const files = snapshot ? (await client.query(`SELECT id, name, content_type AS "contentType", category, size, status, uploaded_by AS "uploadedBy" FROM app.production_attachments WHERE organization_id = $1 AND brief_id = $2 AND status = 'ready' ORDER BY id`, [organizationId, brief.id])).rows : []
-    const result = await client.query('INSERT INTO app.production_brief_events (organization_id, brief_id, actor_id, kind, version, request_id, request_hash, comment, section, snapshot, shoot_starts_at, shoot_ends_at, attachment_snapshot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id', [organizationId, brief.id, user.id, kind, brief.version, requestId, requestHash, comment, section, snapshot, brief.shootStartsAt, brief.shootEndsAt, JSON.stringify(files)])
+    const result = await client.query('INSERT INTO app.production_brief_events (organization_id, brief_id, actor_id, kind, version, request_id, request_hash, comment, section, snapshot, shoot_starts_at, shoot_ends_at, attachment_snapshot, shoot_all_day) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id', [organizationId, brief.id, user.id, kind, brief.version, requestId, requestHash, comment, section, snapshot, brief.shootStartsAt, brief.shootEndsAt, JSON.stringify(files), brief.shootAllDay])
     if (['approved', 'changes_requested', 'denied', 'withdrawn', 'scheduled'].includes(kind)) {
       // Committed with the decision; a failed transport cannot lose or roll back it.
       const payload = { reviewer: user.displayName || 'Production leadership', projectName: brief.data.projectName, client: brief.data.client, decision: kind, version: brief.version, deliveryDate: brief.data.deliveryDate, shootStartsAt: brief.shootStartsAt, shootEndsAt: brief.shootEndsAt }
@@ -234,6 +234,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
       if (['denied', 'withdrawn'].includes(brief.status)) conflict('Reopen the brief before commenting')
       kind = 'commented'
     }
+    if(!brief.shootStartsAt)brief.shootAllDay=null
     const scheduleChanged=Boolean(oldStart&&brief.shootStartsAt&&(new Date(oldStart).getTime()!==new Date(brief.shootStartsAt).getTime()||new Date(oldEnd!).getTime()!==new Date(brief.shootEndsAt!).getTime()))
     if(scheduleChanged||['request_changes','withdraw','deny'].includes(action)){
       previousCrewIds=(await crew([brief.id])).map(a=>a.userId)
@@ -247,7 +248,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     }
     if(brief.status==='approved')await checkCrewSchedule(await crew([brief.id]),brief)
     brief.version++
-    await client.query('UPDATE app.production_briefs SET status = $3, version = $4, submission = $5, shoot_starts_at = $6, shoot_ends_at = $7, updated_at = now() WHERE organization_id = $1 AND id = $2', [organizationId, brief.id, brief.status, brief.version, brief.submission, brief.shootStartsAt, brief.shootEndsAt])
+    await client.query('UPDATE app.production_briefs SET status = $3, version = $4, submission = $5, shoot_starts_at = $6, shoot_ends_at = $7, shoot_all_day = $8, updated_at = now() WHERE organization_id = $1 AND id = $2', [organizationId, brief.id, brief.status, brief.version, brief.submission, brief.shootStartsAt, brief.shootEndsAt, brief.shootAllDay])
     const eventId=await event(brief, kind, command.requestId, fingerprint, comment, section, ['submit','approve','request_changes','deny','schedule'].includes(action) ? brief.data : null)
     if(['scheduled','approved','changes_requested','withdrawn','denied'].includes(kind))await notifyCrew(brief,eventId,previousCrewIds)
     return receipt(brief.id).save(command.requestId,await detail(await getBrief()))
@@ -315,5 +316,6 @@ function confirmSchedule(brief: ProductionBrief, command: BriefCommand) {
   if (!start || !end) throw new ApiError(400, 'Choose concrete shoot dates before approving this brief')
   validateShootWindow(start,end)
   if (brief.data.deliveryDate && Date.parse(end) > Date.parse(brief.data.deliveryDate) + 86400_000) throw new ApiError(400, 'Confirmed shoot must finish by delivery')
+  brief.shootAllDay = command.shootStartsAt ? command.shootAllDay ?? null : hold?.allDay ?? false
   brief.shootStartsAt = start; brief.shootEndsAt = end
 }
