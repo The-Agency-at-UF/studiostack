@@ -1,4 +1,4 @@
-import {cleanup,render,screen,waitFor} from '@testing-library/react'
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import ScanHandoff,{handoffFor} from './ScanHandoff'
@@ -46,6 +46,9 @@ it('deduplicates rapid matches and consumes marked bursts on a focused submit bu
   await user.keyboard('cam-1{Enter}')
   submit.focus()
   await user.keyboard('{F9}CAM-1{Enter}')
+  submit.focus()
+  for(const key of 'CAM-1')fireEvent.keyDown(submit,{key})
+  expect(fireEvent.keyDown(submit,{key:'Enter'})).toBe(false)
   expect(screen.getByText(/1 of 1 labels matched/)).toBeInTheDocument()
   expect(m.checkout).not.toHaveBeenCalled()
   expect(m.return).not.toHaveBeenCalled()

@@ -1,4 +1,4 @@
-import {cleanup,render,screen,waitFor} from '@testing-library/react'
+import {act,cleanup,render,screen,waitFor} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import LiveFulfillment from './Fulfillment'
@@ -83,4 +83,29 @@ it('requires each kit component and explicit partial return consent',async()=>{
   await user.selectOptions(screen.getByLabelText('SD card'),'missing')
   await user.click(screen.getByText('Return 1 matched item(s)'))
   await waitFor(()=>expect(m.return).toHaveBeenCalledWith('booking',expect.objectContaining({partial:true,conditions:[expect.objectContaining({equipmentId:'camera',missing:['SD card']})]})))
+})
+
+it('ignores a slow pre-checkout refresh after the acknowledged checkout reloads',async()=>{
+  const user=await open()
+  let release!:(page:unknown)=>void
+  m.reservations.mockReturnValueOnce(new Promise(resolve=>{release=resolve}))
+  await user.click(screen.getByText('Refresh'))
+  await user.click(screen.getByText('Check out equipment'))
+  await screen.findByText('Return equipment')
+  await act(async()=>{release({items:[booking],nextCursor:null})})
+  expect(screen.getByText('Return equipment')).toBeInTheDocument()
+  expect(m.checkout).toHaveBeenCalledOnce()
+})
+
+it('rechecks inventory on reconnect after a successful write and failed follow-up read',async()=>{
+  const user=await open()
+  m.inventory.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await user.click(screen.getByText('Check out equipment'))
+  await screen.findByText(/Inventory may be out of date/)
+  expect(screen.getByText('Return equipment')).toBeInTheDocument()
+  m.inventory.mockResolvedValue({items:[{...item,checkedOut:true}],nextCursor:null})
+  await act(async()=>{window.dispatchEvent(new Event('online'))})
+  await waitFor(()=>expect(screen.queryByText(/Inventory may be out of date/)).toBeNull())
+  expect(m.checkout).toHaveBeenCalledOnce()
+  expect(m.return).not.toHaveBeenCalled()
 })

@@ -65,8 +65,9 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
   useEffect(()=>{
     void load()
     const online=()=>void load()
+    const requests=generation
     window.addEventListener('online',online)
-    return ()=>{generation.current++;window.removeEventListener('online',online)}
+    return ()=>{requests.current++;window.removeEventListener('online',online)}
   },[load])
   // /inventory/?add=CODE opens the add form for a label scanned elsewhere (Pickup & return).
   useEffect(()=>{const code=new URLSearchParams(window.location.search).get('add');if(code&&admin){setAddCode(code);setAdding(true)}},[admin])

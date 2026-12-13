@@ -2,7 +2,7 @@
 import {returnMessage,type Receipt} from './handoffResult'
 import {useLabelInput} from './useLabelInput'
 import {sameEquipmentCode} from './equipmentCode'
-import {useEffect,useRef,useState} from 'react'
+import {useCallback,useEffect,useRef,useState} from 'react'
 import {useToast} from '../../components/workspace/Toast'
 import {allPages,equipmentError,type DatabaseApi} from './live'
 import type {EquipmentRecord,EquipmentReservation} from '../../types/equipment'
@@ -30,11 +30,7 @@ export default function ScanHandoff({subject,reservations,ready=true,operator,ap
   const [submitting,setSubmitting]=useState(false),[camera,setCamera]=useState(true),[code,setCode]=useState(''),[scan,setScan]=useState<Scan|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),toast=useToast()
   const [pending,setPending]=useState('')
   const opener=useRef(typeof document==='undefined'?null:document.activeElement)
-  const input=useLabelInput(!scan&&!busy&&!pending,lookUp)
-  useEffect(()=>{
-    if(ready&&pending){setPending('');lookUp(pending)}
-  })
-  function lookUp(value:string){
+  const lookUp=useCallback((value:string)=>{
     const trimmed=value.trim();if(!trimmed)return false
     if(!ready){setPending(trimmed);setCamera(false);return true}
     const item=items.find(i=>sameEquipmentCode(i.equipmentCode,trimmed));setCamera(false);setCode(trimmed);setError('');
@@ -42,7 +38,11 @@ export default function ScanHandoff({subject,reservations,ready=true,operator,ap
     setBusy(true)
     allPages(after=>api.reservations(organizationId,{limit:100,after})).then(rows=>setScan({label:trimmed.toUpperCase(),item,handoff:handoffFor(item,rows,Date.now())})).catch(e=>setError(equipmentError(e,'load'))).finally(()=>setBusy(false))
     return true
-  }
+  },[ready,items,api,organizationId])
+  const input=useLabelInput(!scan&&!busy&&!pending,lookUp)
+  useEffect(()=>{
+    if(ready&&pending){setPending('');lookUp(pending)}
+  },[ready,pending,lookUp])
   // Refresh the selected reservation only. Never silently switch borrower or intent.
   const selected=scan&&'item' in scan&&scan.handoff.kind!=='none'?scan.handoff.reservation:null
   useEffect(()=>{

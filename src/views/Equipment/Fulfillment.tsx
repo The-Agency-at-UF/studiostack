@@ -77,8 +77,9 @@ function FulfillmentWorkspace({subject,operator,api,organizationId,checkInArea,a
   useEffect(()=>{
     void refresh(true)
     const online=()=>void refresh()
+    const requests=generation
     window.addEventListener('online',online)
-    return ()=>{generation.current++;window.removeEventListener('online',online)}
+    return ()=>{requests.current++;window.removeEventListener('online',online)}
   },[refresh])
   const current=rows.find(r=>r.id===selected)
   const [historyAttempt,setHistoryAttempt]=useState(0)
