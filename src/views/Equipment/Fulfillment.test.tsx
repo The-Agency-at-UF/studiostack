@@ -42,3 +42,31 @@ it('opens on the scanner and lists only open reservations, grouped by what the d
  await user.selectOptions(select,'booking')
  expect(screen.queryByRole('region',{name:'Scan equipment'})).not.toBeInTheDocument()
 })
+
+it('reconciles a changed item set on reconnect while retaining unchanged notes',async()=>{
+  const mic={...item,id:'mic',name:'Mic',equipmentCode:'MIC'}
+  const light={...item,id:'light',name:'Light',equipmentCode:'LIGHT'}
+  m.inventory.mockResolvedValue({items:[item,mic,light],nextCursor:null})
+  m.reservations.mockResolvedValue({items:[{...booking,equipmentIds:['camera','mic']}],nextCursor:null})
+  const user=await open()
+  await user.type(screen.getByLabelText('Notes for Live camera'),'Keep')
+  m.reservations.mockResolvedValue({items:[{...booking,version:2,equipmentIds:['camera','light']}],nextCursor:null})
+  window.dispatchEvent(new Event('online'))
+  expect(await screen.findByLabelText('Notes for Light')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Notes for Mic')).toBeNull()
+  expect(screen.getByLabelText('Notes for Live camera')).toHaveValue('Keep')
+  expect(screen.getByText(/Still to match: Light/)).toBeInTheDocument()
+})
+it('keeps a matched scanner form current after a version conflict',async()=>{
+  const user=userEvent.setup()
+  render(<LiveFulfillment/>)
+  await user.type(await screen.findByLabelText('Or enter equipment code'),'CAM-1{Enter}')
+  m.checkout.mockRejectedValueOnce(new Error('conflict'))
+  await user.click(await screen.findByText('Check out equipment'))
+  await screen.findByRole('alert')
+  m.reservations.mockResolvedValue({items:[{...booking,version:2}],nextCursor:null})
+  await user.click(screen.getByText('Refresh'))
+  await waitFor(()=>expect(screen.queryByRole('alert')).toBeNull())
+  await user.click(screen.getByText('Check out equipment'))
+  expect(m.checkout).toHaveBeenLastCalledWith('booking',expect.objectContaining({version:2}))
+})

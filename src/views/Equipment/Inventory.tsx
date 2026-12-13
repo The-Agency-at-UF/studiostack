@@ -45,23 +45,32 @@ function InventoryWorkspace({operator,api,organizationId,checkInArea,admin }:{op
       .catch(()=>{/* The badge is a hint; the list still works without it. */})
     return()=>{active=false}
   },[api,organizationId])
+  const [refreshing,setRefreshing]=useState(false)
+  const generation=useRef(0)
+  const [verified,setVerified]=useState(false)
   const load=useCallback(async()=>{
-    const rows = await allPages(after=>api.inventory(organizationId,{limit:100,after}))
-    setItems(rows)
-    setCached(cacheKey, rows)
+    const request=++generation.current
+    setVerified(false);setRefreshing(true)
+    try{
+      const rows=await allPages(after=>api.inventory(organizationId,{limit:100,after}))
+      if(request!==generation.current)return
+      setItems(rows);setCached(cacheKey,rows);setLoadFailed('');setVerified(true)
+    }catch(e){
+      if(request===generation.current)setLoadFailed(equipmentError(e,'load'))
+    }finally{
+      if(request===generation.current){setLoading(false);setRefreshing(false)}
+    }
   },[api,organizationId,cacheKey])
   useEffect(()=>{
-    let active=true
-    allPages(after=>api.inventory(organizationId,{limit:100,after}))
-      .then(rows=>{if(active){setItems(rows);setCached(cacheKey, rows);setLoadFailed('')}})
-      .catch(e=>{if(active)setLoadFailed(equipmentError(e,'load'))})
-      .finally(()=>{if(active)setLoading(false)})
-    return()=>{active=false}
-  },[api,organizationId,cacheKey,cached])
+    void load()
+    const online=()=>void load()
+    window.addEventListener('online',online)
+    return ()=>{generation.current++;window.removeEventListener('online',online)}
+  },[load])
   // /inventory/?add=CODE opens the add form for a label scanned elsewhere (Pickup & return).
   useEffect(()=>{const code=new URLSearchParams(window.location.search).get('add');if(code&&admin){setAddCode(code);setAdding(true)}},[admin])
   const [view,setView]=useState<InventoryView>('all')
-  const [refreshing,setRefreshing]=useState(false)
+
   const current=items.find(i=>i.id===selected)
   const counts=useMemo(()=>Object.fromEntries(inventoryViews.map(([id])=>[id,items.filter(i=>matchesView(i,id)).length])) as Record<InventoryView,number>,[items])
   const needle=query.trim().toLowerCase()
@@ -80,7 +89,7 @@ function InventoryWorkspace({operator,api,organizationId,checkInArea,admin }:{op
     const heading=panelHeading.current;if(!heading)return;heading.scrollIntoView?.({block:'start',behavior:'smooth'});heading.focus({preventScroll:true})},[selected,adding])
   const closeDetails=()=>guard(()=>{returnTo.current=selected;setEditorDirty(false);setSelected(null);setAdding(false);setAdded('')})
   const inspect=(id:string)=>{if(id===selected)return;guard(()=>{setEditorDirty(false);setSelected(id);setAdding(false);setAdded('')})}
-  const refresh=async()=>{setError('');setRefreshing(true);try{await load();setLoadFailed('')}catch(e){setLoadFailed(equipmentError(e,'load'))}finally{setRefreshing(false)}}
+  const refresh=()=>{setError('');return load()}
   const unknown=Boolean(loadFailed)&&!items.length
   return <main className="administration workspace-surface inventory-workspace">
     {pendingLeave&&<ConfirmDialog title="Discard unsaved equipment changes?" description="Your edits to this equipment haven’t been saved." confirmLabel="Discard changes" cancelLabel="Keep editing" onCancel={()=>setPendingLeave(null)} onConfirm={()=>{const go=pendingLeave;setPendingLeave(null);setEditorDirty(false);go()}}/>}
@@ -94,7 +103,7 @@ function InventoryWorkspace({operator,api,organizationId,checkInArea,admin }:{op
     </header>
     {error&&<p role="alert" className="inventory-error">{error}</p>}
     {loadFailed&&items.length>0&&<Notice kind="warning" action={<Button onClick={()=>void refresh()} disabled={refreshing}>{refreshing?'Retrying…':'Retry'}</Button>}>Showing the equipment list saved on this device; it may be out of date. {loadFailed}</Notice>}
-    {scanning&&<ScanHandoff operator={operator} ready={!loading&&!loadFailed} api={api} organizationId={organizationId} checkInArea={checkInArea} items={items} admin={admin} onClose={()=>setScanning(false)} onAdd={code=>{setScanning(false);setAddCode(code);setAdded('');setAdding(true);setSelected(null)}} onSaved={async()=>{for(const key of ['fulfillment','reservations','inventory','dashboard','reports'])invalidateCache(`${key}:${organizationId}`);await load().catch(e=>setError(equipmentError(e)))}}/>}
+    {scanning&&<ScanHandoff operator={operator} ready={verified} api={api} organizationId={organizationId} checkInArea={checkInArea} items={items} admin={admin} onClose={()=>setScanning(false)} onAdd={code=>{setScanning(false);setAddCode(code);setAdded('');setAdding(true);setSelected(null)}} onSaved={async row=>{setItems(items=>items.map(item=>row.equipmentIds.includes(item.id)?{...item,checkedOut:row.fulfillmentStatus==='checked_out'}:item));for(const key of ['fulfillment','reservations','inventory','dashboard','reports'])invalidateCache(`${key}:${organizationId}`);await load().catch(e=>setError(equipmentError(e)))}}/>}
     <WorkspaceTabs className="inventory-tabs" label="Equipment views" active={view} onChange={value=>setView(value as InventoryView)} items={inventoryViews.map(([value,label])=>({value,label}))} counts={!loading&&!unknown?counts:undefined}/>
     <div className="inventory-toolbar">
       <label className="inventory-search"><span className="ws-sr-only">Search equipment</span><HiOutlineMagnifyingGlass aria-hidden="true"/><input type="search" placeholder="Search by name or code" value={query} onChange={e=>setQuery(e.target.value)}/></label>

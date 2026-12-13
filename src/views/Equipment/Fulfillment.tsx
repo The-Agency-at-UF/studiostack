@@ -47,27 +47,57 @@ function FulfillmentWorkspace({operator,api,organizationId,checkInArea,admin=fal
     ])
     return {rows,items}
   },[api,organizationId])
-  useEffect(()=>{let active=true;load().then(value=>{if(!active)return;setRows(value.rows);setItems(value.items);setCached(cacheKey,{rows:value.rows,items:value.items});const id=new URLSearchParams(window.location.search).get('reservation');if(id&&value.rows.some(r=>r.id===id))setSelected(id)}).catch(e=>{if(active)setError(equipmentError(e,'load'))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[load,cacheKey])
+  const generation=useRef(0)
+  const [verified,setVerified]=useState(false)
+  const refresh=useCallback(async(initial=false)=>{
+    const request=++generation.current
+    setRefreshing(true)
+    setVerified(false)
+    try{
+      const value=await load()
+      if(generation.current!==request)return
+      setRows(value.rows)
+      setItems(value.items)
+      setCached(cacheKey,value)
+      setError('')
+      setVerified(true)
+      if(initial){
+        const id=new URLSearchParams(window.location.search).get('reservation')
+        if(id&&value.rows.some(r=>r.id===id))setSelected(id)
+      }
+    }catch(e){
+      if(generation.current===request)setError('Inventory may be out of date. '+equipmentError(e,'load'))
+    }finally{
+      if(generation.current===request){setRefreshing(false);setLoading(false)}
+    }
+  },[load,cacheKey])
+  useEffect(()=>{
+    void refresh(true)
+    const online=()=>void refresh()
+    window.addEventListener('online',online)
+    return ()=>{generation.current++;window.removeEventListener('online',online)}
+  },[refresh])
   const current=rows.find(r=>r.id===selected)
   const [historyAttempt,setHistoryAttempt]=useState(0)
   useEffect(()=>{let active=true;setHistory([]);setHistoryError('');if(!selected){setHistoryLoading(false);return}setHistoryLoading(true);allPages(after=>lifecycle.activity(selected,after)).then(value=>{if(active)setHistory(value)}).catch(()=>{if(active)setHistoryError('Equipment activity couldn’t load.')}).finally(()=>{if(active)setHistoryLoading(false)});return()=>{active=false}},[lifecycle,selected,current?.version,historyAttempt])
-  // Refresh keeps the open form (and its label matches) on screen; progress shows as a status line.
-  async function refresh(){setRefreshing(true);setError('');try{const value=await load();setRows(value.rows);setItems(value.items);setCached(cacheKey,{rows:value.rows,items:value.items})}catch(e){setError(equipmentError(e,'load'))}finally{setRefreshing(false)}}
   const now=Date.now()
   const grouped=(['overdue','ready','out','later','closed'] as const).map(group=>[group,rows.filter(r=>handoffGroup(r,now)===group).sort((a,b)=>group==='closed'?Date.parse(b.startsAt)-Date.parse(a.startsAt):Date.parse(group==='overdue'||group==='out'?a.endsAt:a.startsAt)-Date.parse(group==='overdue'||group==='out'?b.endsAt:b.startsAt))] as const).filter(([group,list])=>list.length&&(group!=='closed'||showClosed||list.some(r=>r.id===selected)))
   const open=rows.filter(r=>handoffGroup(r,now)!=='closed').length
-  async function saved(row:EquipmentReservation,damaged:boolean){
+  async function saved(row:EquipmentReservation,damaged:boolean,announce=true){
     invalidateCache(`fulfillment:${organizationId}`)
     invalidateCache(`reservations:${organizationId}`)
     invalidateCache(`inventory:${organizationId}`)
     invalidateCache(`dashboard:${organizationId}`)
     if (damaged) invalidateCache(`reports:${organizationId}`)
-    setRows(value=>value.map(r=>r.id===row.id?row:r));toast.success(row.fulfillmentStatus==='returned'?(damaged?'Equipment returned. A damage report was created and damaged items were placed in maintenance.':'Equipment returned.'):'Equipment checked out.');try{const value=await load();setRows(value.rows);setItems(value.items);setCached(cacheKey,{rows:value.rows,items:value.items})}catch(e){setError(equipmentError(e))}
+    setRows(value=>value.map(r=>r.id===row.id?row:r));
+    setItems(previous=>previous.map(item=>row.equipmentIds.includes(item.id)?{...item,checkedOut:row.fulfillmentStatus==='checked_out'}:item))
+    if(announce)toast.success(row.fulfillmentStatus==='returned'?(damaged?'Equipment returned. A damage report was created and damaged items were placed in maintenance.':'Equipment returned.'):'Equipment checked out.')
+    await refresh()
   }
   return <main className="administration workspace-surface"><header><div><h1>Pickup & return</h1></div><div className="administration-actions">{!scanning&&<button type="button" className="ws-button-primary" onClick={()=>{setScanning(true);setSelected('')}}>Scan equipment</button>}<button type="button" disabled={loading||refreshing} onClick={()=>void refresh()}>{refreshing?'Refreshing…':'Refresh'}</button></div></header>
     {error&&<Notice kind="error" action={<Button disabled={refreshing} onClick={()=>void refresh()}>{refreshing?'Retrying…':'Retry'}</Button>}>{error}</Notice>}
     {refreshing&&<p className="administration-hint" role="status">Refreshing reservations…</p>}
-    {scanning&&<ScanHandoff operator={operator} ready={!loading&&!error} api={api} organizationId={organizationId} checkInArea={checkInArea} items={items} admin={admin} onClose={()=>setScanning(false)} onAdd={code=>router.push(`/inventory/?add=${encodeURIComponent(code)}`)} onSaved={async()=>{for(const key of ['fulfillment','reservations','inventory','dashboard','reports'])invalidateCache(`${key}:${organizationId}`);await refresh()}}/>}
+    {scanning&&<ScanHandoff operator={operator} ready={verified} reservations={rows} api={api} organizationId={organizationId} checkInArea={checkInArea} items={items} admin={admin} onClose={()=>setScanning(false)} onAdd={code=>router.push(`/inventory/?add=${encodeURIComponent(code)}`)} onSaved={row=>saved(row,true,false)}/>}
     <div className="equipment-booking-picker">{scanning&&<p className="administration-hint">No label to scan? Choose the reservation instead.</p>}<label className="equipment-booking-select">Reservation<Select value={selected} onChange={e=>{setSelected(e.target.value);if(e.target.value)setScanning(false)}}><option value="">{open?`Choose a reservation (${open} open)`:'Choose a reservation'}</option>{grouped.map(([group,list])=><optgroup key={group} label={groupLabels[group]}>{list.map(r=><option key={r.id} value={r.id}>{r.name}, {group==='overdue'||group==='out'?`due ${dateTimeLabel(r.endsAt)}`:dateTimeLabel(r.startsAt)}{group==='closed'?`, ${reservationLabel(r)}`:''}</option>)}</optgroup>)}</Select></label>
       <label className="administration-checkbox"><input type="checkbox" checked={showClosed} onChange={e=>setShowClosed(e.target.checked)}/>Show closed reservations</label></div>
     {loading&&!rows.length&&<Skeleton label="Loading equipment handoffs…" variant="row" count={3}/>}
@@ -95,6 +125,13 @@ function LocationHelp({area,reason,accuracy,onRetry,busy}:{area:CheckInArea;reas
 export function ConditionForm({operator,api,organizationId,checkInArea,reservation:r,items,onSaved,initialScanned={},onBusyChange}:{operator?:string;api:DatabaseApi;organizationId:string;checkInArea:CheckInArea|null;reservation:EquipmentReservation;items:EquipmentRecord[];onSaved:(row:EquipmentReservation,damaged:boolean)=>Promise<void>;initialScanned?:Record<string,string>;onBusyChange?:(busy:boolean)=>void}){
   const [previewOnCampus,setPreviewOnCampus]=useState(true)
   const returning=r.fulfillmentStatus==='checked_out',[conditions,setConditions]=useState<ItemCondition[]>(r.equipmentIds.map(id=>({equipmentId:id,condition:items.find(i=>i.id===id)?.condition??'good',notes:''}))),[busy,setBusy]=useState(false),[error,setError]=useState(''),[scan,setScan]=useState(false),[matched,setMatched]=useState(''),[scannerCode,setScannerCode]=useState(''),[scanned,setScanned]=useState(initialScanned),[clock,setClock]=useState(Date.now()),[locating,setLocating]=useState(false),[locationIssue,setLocationIssue]=useState<{reason:'denied'|'unavailable'|'unsupported'|'imprecise';accuracy:number|null}|null>(null)
+  const ids=r.equipmentIds
+  if(conditions.length!==ids.length||conditions.some((row,index)=>row.equipmentId!==ids[index])){
+    setConditions(ids.map(id=>conditions.find(c=>c.equipmentId===id)??{equipmentId:id,condition:items.find(i=>i.id===id)?.condition??'good',notes:''}))
+    setScanned(Object.fromEntries(Object.entries(scanned).filter(([id])=>ids.includes(id))))
+    setMatched('')
+  }
+  useEffect(()=>{setError('')},[r.version])
   const form=useRef<HTMLFormElement>(null)
   useEffect(()=>{onBusyChange?.(busy)},[busy,onBusyChange])
   const input=useLabelInput(!busy&&!scan,recordScan)
