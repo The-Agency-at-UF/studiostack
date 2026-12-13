@@ -25,11 +25,14 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
     const {rows}=await client.query(`SELECT ${eventColumns} FROM app.equipment_events e JOIN app.users u ON u.id=e.actor_id WHERE e.organization_id=$1 AND e.reservation_id=$2 AND ($3::uuid IS NULL OR e.id>$3) ORDER BY e.id LIMIT $4`,[org,request.reservationId,page.after,page.limit+1])
     const events=pageOf(rows,page.limit)
     if(events.items.some(e=>e.kind==='checked_out'||e.kind==='returned')){
-      const checkouts=(await client.query('SELECT equipment_id,checkout_notes,return_notes FROM app.equipment_checkouts WHERE organization_id=$1 AND reservation_id=$2',[org,request.reservationId])).rows
+      const checkouts=(await client.query('SELECT equipment_id,checkout_notes,return_notes,expected_components,missing_components FROM app.equipment_checkouts WHERE organization_id=$1 AND reservation_id=$2',[org,request.reservationId])).rows
       const byItem=new Map(checkouts.map(row=>[row.equipment_id,row]))
       for(const e of events.items){
         if((e.kind==='checked_out'||e.kind==='returned')&&Array.isArray(e.details.conditions))
-          e.details.conditions=e.details.conditions.map((c:{equipmentId:string;notes?:string})=>({...c,notes:c.notes??(e.kind==='returned'?byItem.get(c.equipmentId)?.return_notes:byItem.get(c.equipmentId)?.checkout_notes)??''}))
+          e.details.conditions=e.details.conditions.map((c:{equipmentId:string;notes?:string})=>({...c,...(byItem.get(c.equipmentId)?.expected_components?.length?{
+            present:byItem.get(c.equipmentId)?.expected_components.filter((name:string)=>e.kind!=='returned'||!byItem.get(c.equipmentId)?.missing_components.includes(name)),
+            missing:e.kind==='returned'?byItem.get(c.equipmentId)?.missing_components:[]
+          }:{}),notes:c.notes??(e.kind==='returned'?byItem.get(c.equipmentId)?.return_notes:byItem.get(c.equipmentId)?.checkout_notes)??''}))
       }
     }
     return events
@@ -40,7 +43,7 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
   if(previous){if(previous.request_hash!==hash)throw new ApiError(409,'Request ID was used for another equipment action');return get()}
   if(r.version!==input.version||r.status!=='confirmed'||r.fulfillmentStatus==='returned')throw new ApiError(409,'Refresh the current reservation before changing it')
   const itemIds=editing?[...new Set([...r.equipmentIds,...editReservation(request.body).equipmentIds])].sort():r.equipmentIds
-  const inventory=(await client.query<{id:string;name:string;status:string;condition:string;equipment_code:string}>('SELECT id,name,status,condition,equipment_code FROM app.inventory WHERE organization_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',[org,itemIds])).rows
+  const inventory=(await client.query<{id:string;name:string;status:string;condition:string;equipment_code:string;kit_components:string[]}>('SELECT id,name,status,condition,equipment_code,kit_components FROM app.inventory WHERE organization_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',[org,itemIds])).rows
   let kind='',details:Record<string,unknown>={}
   if(editing){const v=editReservation(request.body),sameStart=new Date(r.startsAt).getTime()===Date.parse(v.startsAt),sameItems=JSON.stringify([...r.equipmentIds].sort())===JSON.stringify(v.equipmentIds)
     if(Date.parse(v.endsAt)<=now()||!sameStart&&Date.parse(v.startsAt)<now()||r.fulfillmentStatus==='checked_out'&&(!sameStart||!sameItems))throw new ApiError(409,'Checked-out reservations can change their end time, but cannot change their start or equipment')
@@ -73,12 +76,26 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
         if(earlier.rows.length)throw new ApiError(409,'Another reservation still has this equipment booked')
       }
     }
+    const manifests=new Map(inventory.map(item=>[item.id,item.kit_components]))
+    if(returning){
+      const open=await client.query<{equipment_id:string;expected_components:string[]}>(
+        'SELECT equipment_id,expected_components FROM app.equipment_checkouts WHERE organization_id=$1 AND reservation_id=$2 AND returned_at IS NULL',[org,r.id])
+      for(const row of open.rows)manifests.set(row.equipment_id,row.expected_components)
+    }
     const reports:string[]=[]
     for(const c of v.conditions){
-      if(returning){const result=await client.query('UPDATE app.equipment_checkouts SET returned_by=$4,returned_at=now(),return_condition=$5,return_notes=$6 WHERE organization_id=$1 AND reservation_id=$2 AND equipment_id=$3 AND returned_at IS NULL RETURNING id',[org,r.id,c.equipmentId,user.id,c.condition,c.notes]);if(result.rows.length!==1)throw new ApiError(409,'Checkout history changed. Refresh before returning equipment')}
-      else await client.query('INSERT INTO app.equipment_checkouts(organization_id,reservation_id,equipment_id,checked_out_by,checkout_condition,checkout_notes) VALUES($1,$2,$3,$4,$5,$6)',[org,r.id,c.equipmentId,user.id,c.condition,c.notes])
-      await client.query("UPDATE app.inventory SET condition=$3,status=CASE WHEN $3='damaged' THEN 'maintenance' ELSE status END,version=version+1 WHERE organization_id=$1 AND id=$2",[org,c.equipmentId,c.condition])
-      if(returning&&c.condition==='damaged'){const item=inventory.find(i=>i.id===c.equipmentId)!;const row=(await client.query("INSERT INTO app.equipment_reports(organization_id,equipment_id,reservation_id,reported_by,title,description,severity) VALUES($1,$2,$3,$4,$5,$6,'high') RETURNING id",[org,c.equipmentId,r.id,user.id,`${item.name} returned damaged`.slice(0,120),c.notes||'Damage recorded during equipment return.'])).rows[0];reports.push(row.id);const reportHash=requestHash({automaticReport:row.id,returnRequestId:input.requestId});await client.query("INSERT INTO app.equipment_events(organization_id,actor_id,reservation_id,equipment_id,report_id,kind,details,request_id,request_hash) VALUES($1,$2,$3,$4,$5,'report_created',$6,$5,$7)",[org,user.id,r.id,c.equipmentId,row.id,{title:item.name+' returned damaged',severity:'high',source:'return'},reportHash]);await reportAlerts(client,org,row.id,row.id,user.id)}
+      const expected=manifests.get(c.equipmentId)??[]
+      const missing=c.missing??[]
+      const actual=[...c.present??[],...missing]
+      if((!returning&&missing.length)||actual.length!==expected.length||!expected.every(unit=>actual.includes(unit)))
+        throw new ApiError(400,'Verify every kit component before completing the handoff')
+      const problem=missing.length>0||c.condition==='damaged'
+      const issue=missing.length?' returned incomplete':' returned damaged'
+      const description=[missing.length?'Missing: '+missing.join(', '):'',c.notes].filter(Boolean).join('\n')
+      if(returning){const result=await client.query('UPDATE app.equipment_checkouts SET returned_by=$4,returned_at=now(),return_condition=$5,return_notes=$6,missing_components=$7 WHERE organization_id=$1 AND reservation_id=$2 AND equipment_id=$3 AND returned_at IS NULL RETURNING id',[org,r.id,c.equipmentId,user.id,c.condition,c.notes,missing]);if(result.rows.length!==1)throw new ApiError(409,'Checkout history changed. Refresh before returning equipment')}
+      else await client.query('INSERT INTO app.equipment_checkouts(organization_id,reservation_id,equipment_id,checked_out_by,checkout_condition,checkout_notes,expected_components) VALUES($1,$2,$3,$4,$5,$6,$7)',[org,r.id,c.equipmentId,user.id,c.condition,c.notes,expected])
+      await client.query("UPDATE app.inventory SET condition=$3,status=CASE WHEN $4 THEN 'maintenance' ELSE status END,version=version+1 WHERE organization_id=$1 AND id=$2",[org,c.equipmentId,c.condition,problem])
+      if(returning&&problem){const item=inventory.find(i=>i.id===c.equipmentId)!;const row=(await client.query("INSERT INTO app.equipment_reports(organization_id,equipment_id,reservation_id,reported_by,title,description,severity) VALUES($1,$2,$3,$4,$5,$6,'high') RETURNING id",[org,c.equipmentId,r.id,user.id,(item.name+issue).slice(0,120),description])).rows[0];reports.push(row.id);const reportHash=requestHash({automaticReport:row.id,returnRequestId:input.requestId});await client.query("INSERT INTO app.equipment_events(organization_id,actor_id,reservation_id,equipment_id,report_id,kind,details,request_id,request_hash) VALUES($1,$2,$3,$4,$5,'report_created',$6,$5,$7)",[org,user.id,r.id,c.equipmentId,row.id,{title:item.name+issue,severity:'high',source:'return'},reportHash]);await reportAlerts(client,org,row.id,row.id,user.id)}
     }
     await client.query(`UPDATE app.reservations SET fulfillment_status=$3,${returning?'returned_at':'checked_out_at'}=now(),version=version+1 WHERE organization_id=$1 AND id=$2`,[org,r.id,returning?'returned':'checked_out']);kind=returning?'returned':'checked_out';details={conditions:v.conditions.map(({equipmentId,condition})=>({equipmentId,condition})),reportIds:reports,checkInDistanceMeters:proximity?.distanceMeters??null}
   }

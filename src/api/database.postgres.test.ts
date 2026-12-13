@@ -681,6 +681,21 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   const onCampus={latitude:29.6478,longitude:-82.3473,accuracy:25}
   function workflow<T=EquipmentReservation>(actor:Identity,reservationId:string,resource:string,body?:unknown,method='POST',query:Record<string,string>={}){return repository.execute(actor,{operation:'equipment',organizationId,reservationId,resource,method,body,query} as EquipmentRequest) as Promise<T>}
   async function nearBooking(item:ApiEquipment,actor=member){const start=new Date(Date.now()+5*60000).toISOString();return await repository.execute(actor,{operation:'createReservation',organizationId,input:{...booking(item),startsAt:start,endsAt:new Date(Date.parse(start)+3600000).toISOString()}}) as EquipmentReservation}
+  it('requires the kit manifest and quarantines a kit with a missing unit',async()=>{
+    const item=await repository.execute(owner,{operation:'createEquipment',organizationId,input:{name:'Kit',equipmentCode:randomUUID(),category:'Audio',kitComponents:['Mic','Cable']}}) as ApiEquipment
+    const r=await nearBooking(item)
+    const c={equipmentId:item.id,label:item.equipmentCode,condition:'good'}
+    const body={version:r.version,location:onCampus,requestId:randomUUID(),conditions:[c]}
+    await expect(workflow(member,r.id,'checkout',body)).rejects.toMatchObject({status:400})
+    const out=await workflow(member,r.id,'checkout',{...body,conditions:[{...c,present:['Mic','Cable']}]})
+    const next=await repository.execute(owner,{operation:'createReservation',organizationId,input:booking(item)}) as EquipmentReservation
+    await workflow(member,r.id,'return',{...body,version:out.version,requestId:randomUUID(),conditions:[{...c,present:['Mic'],missing:['Cable']}]})
+    expect((await operator.query('SELECT status FROM app.inventory WHERE id=$1',[item.id])).rows[0].status).toBe('maintenance')
+    expect((await operator.query('SELECT missing_components FROM app.equipment_checkouts WHERE reservation_id=$1',[r.id])).rows[0].missing_components).toEqual(['Cable'])
+    await expect(nearBooking(item)).rejects.toMatchObject({status:409})
+    await sweepAlerts()
+    expect((await operator.query("SELECT 1 FROM app.user_alerts WHERE kind='reservation_conflict' AND target_path LIKE $1",['%'+next.id])).rows.length).toBeGreaterThan(0)
+  })
   it('equipment: checkout is owner-scoped, durable, idempotent and prevents cancellation',async()=>{
     const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good',notes:'Ready'}]}
     for(const label of [undefined,'WRONG']){

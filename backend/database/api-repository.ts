@@ -45,7 +45,7 @@ type User = QueryResultRow & { id: string; email: string | null; displayName: st
 type Membership = QueryResultRow & { role: 'owner' | 'admin' | 'member' }
 type ReservationRow = QueryResultRow & { id: string; userId: string; status: string; requestHash?: string }
 const userColumns = 'id, email, display_name AS "displayName", onboarded_at AS "onboardedAt"'
-const equipmentColumns = 'id, equipment_code AS "equipmentCode", name, category, color_tag AS "colorTag", status, created_at AS "createdAt", photo_id AS "photoId", condition, version, EXISTS(SELECT 1 FROM app.equipment_checkouts ec WHERE ec.organization_id=inventory.organization_id AND ec.equipment_id=inventory.id AND ec.returned_at IS NULL) AS "checkedOut"'
+const equipmentColumns = 'id, kit_components AS "kitComponents", equipment_code AS "equipmentCode", name, category, color_tag AS "colorTag", status, created_at AS "createdAt", photo_id AS "photoId", condition, version, EXISTS(SELECT 1 FROM app.equipment_checkouts ec WHERE ec.organization_id=inventory.organization_id AND ec.equipment_id=inventory.id AND ec.returned_at IS NULL) AS "checkedOut"'
 
 
 function admin(membership: Membership) {
@@ -132,13 +132,17 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         admin(membership)
         const { equipmentCode, name, category, photoId, colorTag } = request.input
         await checkAttachment(client, organizationId, photoId)
-        return (await client.query(`INSERT INTO app.inventory (organization_id, equipment_code, name, category, photo_id, color_tag) VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${equipmentColumns}`, [organizationId, equipmentCode, name, category, photoId ?? null, colorTag ?? null])).rows[0]
+        return (await client.query(`INSERT INTO app.inventory (organization_id, equipment_code, name, category, photo_id, color_tag,kit_components) VALUES ($1, $2, $3, $4, $5, $6,$7) RETURNING ${equipmentColumns}`, [organizationId, equipmentCode, name, category, photoId ?? null, colorTag ?? null,request.input.kitComponents??[]])).rows[0]
       }
       case 'updateEquipment': {
         admin(membership)
         const locked = await client.query<{version:number;condition:string}>('SELECT id,version,condition FROM app.inventory WHERE organization_id = $1 AND id = $2 FOR UPDATE', [organizationId, request.itemId])
         if (!locked.rows.length) throw new ApiError(404, 'Equipment not found')
         if(locked.rows[0].version!==request.input.version)throw new ApiError(409,'Equipment changed. Refresh before saving')
+        if(request.input.kitComponents!==undefined){
+          const open=await client.query('SELECT 1 FROM app.equipment_checkouts WHERE organization_id=$1 AND equipment_id=$2 AND returned_at IS NULL',[organizationId,request.itemId])
+          if(open.rows.length)throw new ApiError(409,'Return the kit before changing its contents')
+        }
         if (request.input.status && request.input.status !== 'available') {
           const booked = await client.query(`SELECT 1 FROM app.reservation_items i JOIN app.reservations r ON r.organization_id = i.organization_id AND r.id = i.reservation_id
             WHERE i.organization_id = $1 AND i.equipment_id = $2 AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND (r.ends_at > now() OR r.fulfillment_status='checked_out') LIMIT 1`, [organizationId, request.itemId])
@@ -150,8 +154,8 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
           if(reports.rows.length)throw new ApiError(409,'Resolve high-severity reports before restoring service')
         }
         await checkAttachment(client, organizationId, request.input.photoId)
-        return (await client.query(`UPDATE app.inventory SET name = COALESCE($3, name), category = COALESCE($4, category), status = COALESCE($5, status), version=version+1, photo_id = CASE WHEN $6::boolean THEN $7::uuid ELSE photo_id END, color_tag=CASE WHEN $8::boolean THEN $9::text ELSE color_tag END
-          WHERE organization_id = $1 AND id = $2 RETURNING ${equipmentColumns}`, [organizationId, request.itemId, request.input.name ?? null, request.input.category ?? null, request.input.status ?? null, request.input.photoId !== undefined, request.input.photoId ?? null, request.input.colorTag !== undefined, request.input.colorTag ?? null])).rows[0]
+        return (await client.query(`UPDATE app.inventory SET kit_components=COALESCE($10::text[],kit_components), name = COALESCE($3, name), category = COALESCE($4, category), status = COALESCE($5, status), version=version+1, photo_id = CASE WHEN $6::boolean THEN $7::uuid ELSE photo_id END, color_tag=CASE WHEN $8::boolean THEN $9::text ELSE color_tag END
+          WHERE organization_id = $1 AND id = $2 RETURNING ${equipmentColumns}`, [organizationId, request.itemId, request.input.name ?? null, request.input.category ?? null, request.input.status ?? null, request.input.photoId !== undefined, request.input.photoId ?? null, request.input.colorTag !== undefined, request.input.colorTag ?? null,request.input.kitComponents??null])).rows[0]
       }
       case 'reservations': {
         const readOrganization = await canReadOrganizationBookings()
