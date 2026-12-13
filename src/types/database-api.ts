@@ -10,7 +10,7 @@ export interface ApiUser { id: string; email: string | null; displayName: string
 export interface ApiOrganization { id: string; slug: string; name: string; role: 'owner' | 'admin' | 'member'; /** Hour-long private link to the workspace logo, or null when it has none. */ logoUrl?: string | null; /** Where members must be to check equipment out or return it; null when anywhere is fine. */ checkInArea?: CheckInArea | null }
 export interface ApiMember extends Omit<ApiUser, 'onboardedAt'> { role: ApiOrganization['role']; status: 'invited' | 'active' | 'suspended' }
 export interface ApiEquipment { colorTag?:EquipmentColor|null; id: string; equipmentCode: string; name: string; category: EquipmentCategory; status: EquipmentStatus; createdAt: string; photoId: string | null }
-export interface ApiReservation { readOnly?: boolean; clientAccountId?:string|null; id: string; userId: string; name: string; startsAt: string; endsAt: string; status: 'confirmed' | 'cancelled'; equipmentIds: string[]; createdAt: string }
+export interface ApiReservation { borrowerName?:string; readOnly?: boolean; clientAccountId?:string|null; id: string; userId: string; name: string; startsAt: string; endsAt: string; status: 'confirmed' | 'cancelled'; equipmentIds: string[]; createdAt: string }
 export type FeedbackKind = 'bug' | 'feature'
 export interface ApiBugReport {id:string;title:string;description:string;pagePath:string;createdAt:string}
 export interface ApiPage<T> { items: T[]; nextCursor: string | null }

@@ -26,3 +26,30 @@ describe('Scanned equipment handoff',()=>{
  it('offers administrators to add an unknown label',async()=>{const user=open();await user.click(screen.getByRole('button',{name:'Scan unknown'}));await user.click(screen.getByRole('button',{name:'Add NEW-9 as new equipment'}));expect(m.onAdd).toHaveBeenCalledWith('NEW-9');expect(m.reservations).not.toHaveBeenCalled()})
  it('does not offer members to add equipment',async()=>{const user=open([item],false);await user.click(screen.getByRole('button',{name:'Scan unknown'}));expect(screen.getByRole('alert')).toHaveTextContent('No equipment uses the code NEW-9');expect(screen.queryByRole('button',{name:/as new equipment/})).not.toBeInTheDocument()})
 })
+
+it('holds a wedge scan until inventory arrives and retries a failed lookup',async()=>{
+  const user=userEvent.setup()
+  const props={api,organizationId:'org',admin:true,checkInArea:null,onAdd:m.onAdd,onClose:vi.fn(),onSaved:m.onSaved}
+  const view=render(<ScanHandoff {...props} ready={false} items={[]}/>)
+  await user.keyboard('cam-1{Enter}')
+  expect(screen.getByText(/Waiting for inventory/)).toBeInTheDocument()
+  m.reservations.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  view.rerender(<ScanHandoff {...props} ready items={[item]}/>)
+  await user.click(await screen.findByText('Retry lookup'))
+  expect(await screen.findByLabelText('Scan or enter equipment code')).toHaveFocus()
+})
+it('deduplicates rapid matches and consumes marked bursts on a focused submit button',async()=>{
+  open()
+  const user=userEvent.setup({delay:15})
+  await user.keyboard('CAM-1{Tab}')
+  const submit=await screen.findByText('Check out equipment')
+  await user.keyboard('cam-1{Enter}')
+  submit.focus()
+  await user.keyboard('{F9}CAM-1{Enter}')
+  expect(screen.getByText(/1 of 1 labels matched/)).toBeInTheDocument()
+  expect(m.checkout).not.toHaveBeenCalled()
+  expect(m.return).not.toHaveBeenCalled()
+})
+it('does not offer another borrower’s read-only reservation',()=>{
+  expect(handoffFor(item,[{...booking,readOnly:true}],now)).toMatchObject({kind:'none'})
+})
