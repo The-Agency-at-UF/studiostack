@@ -5,6 +5,7 @@ import { fireEvent, act, cleanup, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Production from './Production'
+import { dateLabel, localToday } from '../../format'
 import {emptyBrief} from '../../types/production'
 import {invalidateCache,setCached} from '../../api/cache'
 import { AppSessionProvider } from '../../context/AppSessionContext'
@@ -238,6 +239,29 @@ describe('production workspace',()=>{
     expect(await screen.findByText('Recorded revision 1')).toHaveFocus()
     await user.click(screen.getByRole('button', { name: 'Close snapshot' }))
     expect(panel.getByRole('button', { name: 'Revisions' })).toHaveAttribute('aria-pressed', 'true')
+  })
+  it('selects inclusive shoot dates in the review calendar across months', async () => {
+    const user = userEvent.setup()
+    renderPreview()
+    await screen.findByRole('button', { name: 'Campus stories' })
+    await user.selectOptions(screen.getByRole('combobox', { name: /Preview account/ }), 'preview-reviewer')
+    await screen.findByRole('tab', { name: 'Decisions & delivery' })
+    await user.click(screen.getByRole('button', { name: 'Campus stories' }))
+    await user.click(await screen.findByRole('button', { name: 'Review & decide' }))
+    await user.click(screen.getByRole('radio', { name: /Other dates/ }))
+    const first = new Date()
+    first.setMonth(first.getMonth() + 1, 0)
+    const day = (offset: number) => dateLabel(localToday(new Date(first.getFullYear(), first.getMonth(), first.getDate() + offset)))
+    const starts = within(await screen.findByRole('region', { name: 'Confirmed shoot starts' }))
+    await user.click(await starts.findByRole('button', { name: day(0) }))
+    const ends = within(await screen.findByRole('region', { name: 'Confirmed shoot ends' }))
+    expect(await ends.findByRole('button', { name: day(-1) })).toBeDisabled()
+    expect(ends.getByRole('button', { name: day(0) })).toBeEnabled()
+    await user.click(ends.getByRole('button', { name: 'Next' }))
+    await user.click(await ends.findByRole('button', { name: day(2) }))
+    await user.click(screen.getByRole('button', { name: 'Approve & confirm dates' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Approve this brief?' })
+    expect(confirm).toHaveTextContent(`Confirmed shoot: ${day(0)} – ${day(2)}`)
   })
   it('lets configured Production leadership approve and confirms the proposed dates',async()=>{
     const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'})
