@@ -14,8 +14,8 @@
 .account-sections button:hover { background:var(--surface-hover); }
 .account-sections [role=tab][aria-selected=true] { background:var(--accent-soft); color:var(--accent); font-weight:var(--weight-medium); }
 .account-sections hr { width:100%; border:0; border-top:1px solid var(--line); margin:var(--space-3) 0; }
-.account-sections .account-signout-link { color:var(--ink); font-weight:var(--weight-medium); }
-.account-sections .account-signout-link:hover { background:var(--surface-hover); }
+.account-sections .account-signout-link { color:var(--ink); font-weight:var(--weight-medium); transition:background var(--motion-fast),color var(--motion-fast); }
+.account-sections .account-signout-link:hover { background:var(--danger-soft); color:var(--danger); }
 .account-sections button:focus-visible,.account-workspace:focus-within { outline:var(--focus-width) solid var(--accent); outline-offset:var(--focus-offset); }
 
 .account-content { display:flex; flex-direction:column; gap:var(--space-6); min-width:0; }

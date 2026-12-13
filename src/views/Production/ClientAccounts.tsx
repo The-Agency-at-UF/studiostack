@@ -47,13 +47,28 @@ export default function ClientAccounts({clients,api,canManage,canDelete,onRefres
  const {pageRows,pagination}=usePagination(listed)
  return <section className="production-settings production-clients" aria-labelledby="client-accounts-title">
   <div className="production-section-head">
-   <div><h2 id="client-accounts-title" tabIndex={-1}>Client accounts</h2></div>
-   {canManage&&<button className="production-primary" onClick={()=>setAdding(v=>!v)}>+ Add client account</button>}
-   {listed.length>0&&<p className="production-count">{listed.length} active</p>}
+   <div>
+    <h2 id="client-accounts-title" tabIndex={-1}>Client accounts</h2>
+    <p>{listed.length>0?`${listed.length} active`:'Manage client accounts and brand logos used across briefs and shoots.'}</p>
+   </div>
+   {canManage&&<button type="button" className="production-primary" onClick={()=>setAdding(v=>!v)}>+ Add client account</button>}
   </div>
   {error&&<p role="alert" className="production-error">{error}</p>}
   {canManage&&adding&&<form className="production-inline-form" noValidate onSubmit={e=>{e.preventDefault();if(!name.trim()){setNameError('Enter a client account name.');nameField.current?.focus();return}void add()}}><fieldset disabled={busy}><label>Client account name<input ref={nameField} value={name} required maxLength={160} aria-invalid={nameError?true:undefined} aria-describedby={nameError?'client-name-error':undefined} onChange={e=>{setName(e.target.value);setNameError('')}}/></label><button className="production-primary">{busy?'Saving…':'Add client account'}</button>{nameError&&<span className="production-field-error" id="client-name-error">{nameError}</span>}</fieldset></form>}
-  {listed.length>0?<ul className="production-client-list">{pageRows.map(c=><li key={c.id} className={temporary(c)?'is-saving':undefined} aria-busy={temporary(c)||undefined}><span className="production-client-name">{c.logoPhotoId&&<ClientLogo key={`${c.id}:${c.logoPhotoId}`} client={c} api={api}/>} {c.name}</span>{temporary(c)?<StatusLabel>Saving…</StatusLabel>:<StatusLabel tone="success">Active</StatusLabel>}{!temporary(c)&&canManage&&database&&organizationId&&<label className="production-logo-upload">Upload logo for {c.name}<input type="file" disabled={busy} accept="image/*,.heic,.heif,.avif" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void run(async()=>{const photo=await uploadOrganizationPhoto(file,organizationId,database);return api.updateClient(c.id,{name:c.name,deleted:false,version:c.version,logoPhotoId:photo.photoId})},list=>list,`${c.name} logo updated.`)}}/></label>}{!temporary(c)&&canManage&&c.logoPhotoId&&<button disabled={busy} onClick={()=>void run(()=>api.updateClient(c.id,{name:c.name,deleted:false,version:c.version,logoPhotoId:null}),list=>list.map(v=>v.id===c.id?{...v,logoPhotoId:null}:v),`${c.name} logo removed.`)}>Remove logo</button>}{!temporary(c)&&canDelete(c)&&<button type="button" className="production-danger" disabled={busy} aria-label={`Delete ${c.name}`} onClick={()=>setPending(c)}>Delete</button>}</li>)}</ul>
+  {listed.length>0?<ul className="production-client-list">{pageRows.map(c=><li key={c.id} className={temporary(c)?'is-saving':undefined} aria-busy={temporary(c)||undefined}>
+   <div className="production-client-identity">
+    <span className="production-client-avatar" aria-hidden={!c.logoPhotoId||undefined}>{c.logoPhotoId?<ClientLogo key={`${c.id}:${c.logoPhotoId}`} client={c} api={api}/>:c.name.trim().charAt(0).toUpperCase()||'?'}</span>
+    <div className="production-client-meta">
+     <strong className="production-client-name">{c.name}</strong>
+     {temporary(c)?<StatusLabel>Saving…</StatusLabel>:<StatusLabel tone="success">Active</StatusLabel>}
+    </div>
+   </div>
+   <div className="production-client-actions">
+    {!temporary(c)&&canManage&&database&&organizationId&&<ClientLogoUpload client={c} disabled={busy} onUpload={file=>void run(async()=>{const photo=await uploadOrganizationPhoto(file,organizationId,database);return api.updateClient(c.id,{name:c.name,deleted:false,version:c.version,logoPhotoId:photo.photoId})},list=>list,`${c.name} logo updated.`)}/>}
+    {!temporary(c)&&canManage&&c.logoPhotoId&&<button type="button" disabled={busy} onClick={()=>void run(()=>api.updateClient(c.id,{name:c.name,deleted:false,version:c.version,logoPhotoId:null}),list=>list.map(v=>v.id===c.id?{...v,logoPhotoId:null}:v),`${c.name} logo removed.`)}>Remove logo</button>}
+    {!temporary(c)&&canDelete(c)&&<button type="button" className="production-danger" disabled={busy} aria-label={`Delete ${c.name}`} onClick={()=>setPending(c)}>Delete</button>}
+   </div>
+  </li>)}</ul>
   :<div className="production-clients-empty"><p>No client accounts yet</p><span>{canManage?'Add the first client above. Briefs and shoots can then be grouped and filtered by client.':'Production Leads and administrators add client accounts. Briefs and shoots are grouped by client once they exist.'}</span></div>}
   <Pagination label="Client accounts" pagination={pagination}/>
   {pending&&<ConfirmDialog title="Delete this client account?" subject={pending.name} description="It will no longer be offered for new briefs or bookings. Existing briefs and bookings keep it, and an owner, administrator or the person who added it can restore it under Deleted client accounts below." confirmLabel="Delete client account" busy={busy} onCancel={()=>setPending(null)} onConfirm={()=>remove(pending)}/>}
@@ -66,10 +81,17 @@ export function DeletedClientAccounts({clients,api,canRestore,onRefresh}:{client
  return <section className="production-settings production-clients" aria-labelledby="deleted-client-accounts-title">
   <div className="production-section-head"><div><h2 id="deleted-client-accounts-title">Deleted client accounts</h2></div></div>
   {error&&<p role="alert" className="production-error">{error}</p>}
-  {deleted.length>0?<ul className="production-client-list">{pageRows.map(c=><li key={c.id} className="is-archived"><span className="production-client-name">{c.name}</span><StatusLabel>Deleted</StatusLabel><button type="button" disabled={busy} aria-label={`Restore ${c.name}`} onClick={()=>void run(()=>api.updateClient(c.id,{name:c.name,deleted:false,version:c.version}),list=>list.map(v=>v.id===c.id?{...v,deletedAt:null}:v),`${c.name} restored.`)}>Restore</button></li>)}</ul>
+  {deleted.length>0?<ul className="production-client-list">{pageRows.map(c=><li key={c.id} className="is-archived"><div className="production-client-identity"><span className="production-client-avatar" aria-hidden="true">{c.name.trim().charAt(0).toUpperCase()||'?'}</span><div className="production-client-meta"><strong className="production-client-name">{c.name}</strong><StatusLabel>Deleted</StatusLabel></div></div><div className="production-client-actions"><button type="button" disabled={busy} aria-label={`Restore ${c.name}`} onClick={()=>void run(()=>api.updateClient(c.id,{name:c.name,deleted:false,version:c.version}),list=>list.map(v=>v.id===c.id?{...v,deletedAt:null}:v),`${c.name} restored.`)}>Restore</button></div></li>)}</ul>
   :<p className="production-empty">No deleted client accounts you can restore.</p>}
   <Pagination label="Deleted client accounts" pagination={pagination}/>
  </section>
+}
+function ClientLogoUpload({client,disabled,onUpload}:{client:ClientAccount;disabled:boolean;onUpload:(file:File)=>void}){
+ const input=useRef<HTMLInputElement>(null)
+ return <>
+  <input ref={input} type="file" hidden disabled={disabled} aria-label={`Upload logo for ${client.name}`} accept="image/*,.heic,.heif,.avif" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)onUpload(file)}}/>
+  <button type="button" disabled={disabled} onClick={()=>input.current?.click()}>{client.logoPhotoId?'Change logo':'Upload logo'}</button>
+ </>
 }
 
 function ClientLogo({client,api}:{client:ClientAccount;api:ProductionClient}){

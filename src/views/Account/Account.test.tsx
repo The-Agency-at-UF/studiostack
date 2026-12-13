@@ -139,6 +139,10 @@ describe('Account page',()=>{
   it('makes local account deletion available in preview',()=>{
     renderAccount({mode:'preview' as AppSession['mode'],getAccessToken:undefined},'security')
     expect(screen.getByRole('button',{name:'Delete account'})).toBeInTheDocument()
+    const panel=screen.getByRole('tabpanel')
+    expect(within(panel).queryByText('This browser')).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('button',{name:'Sign out'})).not.toBeInTheDocument()
+    expect(within(screen.getByRole('navigation',{name:'Account sections'})).getByRole('button',{name:'Sign out'})).toBeInTheDocument()
   })
   it('shows why the server refused to delete the account',async()=>{
     const {DatabaseApiClientError}=await import('../../api/database')
