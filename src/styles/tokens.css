@@ -101,4 +101,14 @@
   --z-tour: 300;
   --z-toast: 400;
 }
+:root {
+  --gear-red: #a32135;
+  --gear-orange: #a84314;
+  --gear-yellow: #78520d;
+  --gear-green: #23613e;
+  --gear-blue: #215a9c;
+  --gear-purple: #7138b8;
+  --gear-black: #19171e;
+  --gear-white: #ffffff;
+}
 /* Breakpoints (media queries cannot read custom properties). Use only these max-widths: 639px phones, 767px small tablets, 1023px (rail becomes a drawer), 1279px laptops; min-width 1280px for wide-only rules. */

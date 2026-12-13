@@ -4,7 +4,7 @@
 .org-preview p { margin: 0; }
 .org-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 28px; padding: 40px 0 32px; animation: rise-in .3s ease both; }
 .org-heading h1 { margin: 0; font-family: var(--font-ui); font-size: clamp(36px, 4.6vw, 66px); letter-spacing: -.055em; line-height: 1.08; font-weight:var(--weight-bold); }
-.org-heading p:not(.eyebrow) { margin: 16px 0 0; color: var(--muted); font-size:var(--text-sm); }
+.org-heading p { margin: 16px 0 0; color: var(--muted); font-size:var(--text-sm); }
 .org-workspace { background: var(--surface); border: 1px solid var(--line); }
 .org-identity { padding: 28px 32px; display: flex; align-items: center; gap: 18px; }
 .org-monogram { width: 52px; height: 52px; display: grid; place-items: center; color:var(--on-frame); background: var(--ink); font-family: var(--font-ui); font-size:var(--text-lg); font-weight:var(--weight-bold); flex-shrink: 0; }
@@ -59,6 +59,7 @@
 .org-activity li span { color: var(--accent); font-size:var(--text-xs); }
 .org-settings { max-width: 620px; margin-top: 28px; display: grid; gap: 24px; }
 .org-settings label, .org-dialog-form label { display: grid; gap: 10px; font-size:var(--text-xs); font-weight: 600; }
+/* A field and its error message, kept together. */
 .org-field { display: grid; gap: 8px; }
 .org-settings .ws-field-error, .org-dialog-form .ws-field-error { margin: 0; }
 .org-settings input, .org-dialog-form input { width: 100%; min-height: 44px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius-pill); background:var(--surface); font-size:var(--text-sm); font-weight: 400; }

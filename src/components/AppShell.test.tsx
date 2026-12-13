@@ -1,3 +1,5 @@
+import {createPreviewDatabaseApi} from '../preview/database'
+import {writePreview} from '../preview/storage'
 import { StrictMode } from 'react'
 import {renderToString} from 'react-dom/server'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -16,11 +18,11 @@ vi.mock('./Header', () => ({ default: () => <nav>Workspace navigation</nav> }))
 vi.mock('../auth/cognito', () => ({
   authConfiguration: () => ({ apiUrl: 'https://api.example.test' }),
   hasCallback: (url: string) => new URL(url).searchParams.has('code'), finishSignIn: mocks.finish, accessToken: mocks.token,
-  getStoredSession: () => mocks.storedSession,
+  getStoredSession: () => mocks.storedSession, restoreSession:(...args:unknown[])=>mocks.restore(...args), signOutSession:vi.fn(),
   isPreview: () => mocks.preview, clearSignIn: mocks.clear, forgetVerifiedSession: mocks.forget,AuthenticationUnavailable: class extends Error {},
   enterPreview: () => { mocks.preview = true }, signInUrl: vi.fn(), logoutUrl: () => 'https://provider.example.test/logout',
 }))
-vi.mock('../auth/password', () => ({passwordSignIn:mocks.passwordSignIn,passwordError:()=> 'Email or password is incorrect.',passwordRules:()=>true,restorePasswordSession: (...args:unknown[]) => mocks.restore(...args), signOutPasswordSession: vi.fn()}))
+vi.mock('../auth/password', () => ({passwordSignIn:mocks.passwordSignIn,passwordError:()=> 'Email or password is incorrect.',passwordRules:()=>true}))
 vi.mock('../api/database', () => ({ DatabaseApiClientError: class extends Error {constructor(public status:number){super('API error')}}, createDatabaseApiClient: () => ({me:mocks.me, register: mocks.register, organizations: mocks.organizations }) }))
 function Controls() {
   const session = useAppSession()
@@ -68,7 +70,7 @@ describe('Session boundary', () => {
   it('preview is explicit, has no real token and can sign out', async () => {
     render(<AppShell><Controls /></AppShell>)
     fireEvent.click(await screen.findByRole('button', { name: 'Preview' }))
-    expect(await screen.findByText('preview/demo@studiostack.com/true/no-token')).toBeInTheDocument()
+    expect(await screen.findByText('preview/admin@preview.example/true/no-token')).toBeInTheDocument()
     expect(mocks.push).toHaveBeenCalledWith('/')
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByText('signed-out//false/no-token')).toBeInTheDocument()
@@ -114,6 +116,27 @@ describe('Session boundary', () => {
     expect(await screen.findByText('signed-out//false/no-token')).toBeInTheDocument()
     expect(mocks.forget).toHaveBeenCalled()
     expect(mocks.clear).not.toHaveBeenCalled()
+  })
+  it('keeps a throttled workspace route in place with a retry instead of sending it to sign-in',async()=>{
+    mocks.pathname='/inventory/';window.history.replaceState(null,'','/inventory/')
+    mocks.storedSession={token:'saved',user:{label:'saved@example.test',subject:'sub-1',expiresAt:Date.now()+900000}}
+    const {DatabaseApiClientError}=await import('../api/database')
+    mocks.organizations.mockRejectedValueOnce(new DatabaseApiClientError(429))
+    render(<AppShell><Controls /></AppShell>)
+    expect(await screen.findByRole('button',{name:'Retry'})).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not connect to StudioStack')
+    expect(mocks.replace).not.toHaveBeenCalledWith('/login/')
+    expect(mocks.clear).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button',{name:'Retry'}))
+    expect(await screen.findByText('authenticated/saved@example.test/false/token')).toBeInTheDocument()
+    expect(mocks.replace).not.toHaveBeenCalledWith('/login/')
+  })
+  it('still sends a workspace route to sign-in when the saved session is invalid',async()=>{
+    mocks.pathname='/inventory/';window.history.replaceState(null,'','/inventory/')
+    mocks.restore.mockRejectedValue(new Error('invalid token'))
+    render(<AppShell><Controls /></AppShell>)
+    await vi.waitFor(()=>expect(mocks.replace).toHaveBeenCalledWith('/login/'))
+    expect(screen.queryByRole('button',{name:'Retry'})).not.toBeInTheDocument()
   })
   it('does not authenticate after failed SDK restoration',async()=>{
     mocks.restore.mockRejectedValue(new Error('invalid token'))
@@ -188,7 +211,7 @@ describe('Preview document hydration',()=>{
   it('restores preview after mounting without bootstrapping a real account',async()=>{
     mocks.pathname='/';mocks.preview=true;
     render(<AppShell><Controls/></AppShell>);
-    expect(await screen.findByText('preview/demo@studiostack.com/true/no-token')).toBeInTheDocument();
+    expect(await screen.findByText('preview/admin@preview.example/true/no-token')).toBeInTheDocument();
     expect(mocks.me).not.toHaveBeenCalled();expect(mocks.replace).not.toHaveBeenCalledWith('/login/');
   });
 });
@@ -282,4 +305,30 @@ describe('Password form inside the session shell',()=>{
     await screen.findByText('authenticated/member@example.test/false/token')
     expect(mocks.replace).toHaveBeenCalledWith('/')
   })
+})
+
+it('recovers a removed saved preview identity before rendering the preview shell',async()=>{
+ const api=createPreviewDatabaseApi('preview-author');writePreview('studiostack.preview.person','preview-author');await api.deleteAccount();mocks.preview=true;mocks.pathname='/';
+ render(<AppShell><Controls/></AppShell>);expect(await screen.findByText('preview/admin@preview.example/true/no-token')).toBeInTheDocument();
+})
+
+it('LOGIC-032: restores a saved workspace beyond the first page and refreshes all pages',async()=>{
+ const user={label:'saved@example.test',subject:'many-orgs',expiresAt:Date.now()+900000}
+ mocks.storedSession={token:'saved',user}
+ const first=Array.from({length:100},(_,i)=>({id:`organization-${i}`,role:'member',name:`Workspace ${i}`}))
+ mocks.organizations.mockImplementation(async ({after}:{after?:string})=>after
+  ?{items:[{id:'last',role:'admin',name:'Last workspace'}],nextCursor:null}
+  :{items:first,nextCursor:'organization-99'})
+ localStorage.setItem('studiostack.organization.'+user.subject,'last')
+ function Refresh(){
+  const session=useAppSession()
+  return <button onClick={()=>void session.refreshOrganizations?.()}>Refresh memberships</button>
+ }
+ render(<AppShell><Controls/><Refresh/></AppShell>)
+ await screen.findByText('authenticated/saved@example.test/true/token')
+ expect(screen.getByTestId('current-organization')).toHaveTextContent('last')
+ fireEvent.click(screen.getByRole('button',{name:'Refresh memberships'}))
+ await vi.waitFor(()=>expect(mocks.organizations).toHaveBeenCalledTimes(4))
+ expect(mocks.organizations.mock.calls[3][0]).toEqual({limit:100,after:'organization-99'})
+ expect(screen.getByTestId('current-organization')).toHaveTextContent('last')
 })

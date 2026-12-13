@@ -16,7 +16,7 @@ export default function AuthLayout({children,className}:{children:ReactNode;clas
         <div className="login-wordmark">StudioStack</div>
         <p>Production, equipment, <br />and your team.</p>
       </div>
-      <button type="button" className="login-motion-toggle" aria-pressed={paused} onClick={toggle}>{paused?<HiOutlinePlay aria-hidden="true"/>:<HiOutlinePause aria-hidden="true"/>}Pause background animation</button>
+      <button type="button" className="login-motion-toggle" onClick={toggle}>{paused?<HiOutlinePlay aria-hidden="true"/>:<HiOutlinePause aria-hidden="true"/>}{paused?'Resume':'Pause'} background animation</button>
     </section>
     <section className="login-access" aria-labelledby="login-title">
       <div className="login-form-area">

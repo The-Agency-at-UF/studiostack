@@ -32,14 +32,6 @@ describe('ClientAccounts',()=>{
     expect(onRefresh).toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
-  it('explains an empty client name under the field instead of a browser bubble',async()=>{
-    const createClient=vi.fn()
-    render(<ClientAccounts clients={[]} api={{createClient} as unknown as ProductionClient} canManage canDelete={()=>false} onRefresh={vi.fn()}/>)
-    await userEvent.type(screen.getByLabelText('Client account name'),'   ');await userEvent.click(screen.getByRole('button',{name:'Add client account'}))
-    const field=screen.getByLabelText('Client account name')
-    expect(field).toHaveAttribute('aria-invalid','true');expect(field).toHaveAccessibleDescription('Enter a client account name.');expect(field).toHaveFocus();expect(createClient).not.toHaveBeenCalled()
-    await userEvent.type(field,'A');expect(field).not.toHaveAttribute('aria-invalid')
-  })
   it('explains who adds clients when the viewer cannot manage them',()=>{
     render(<ClientAccounts clients={[]} api={{} as ProductionClient} canManage={false} canDelete={()=>false} onRefresh={vi.fn()}/>)
     expect(screen.getByText('No client accounts yet')).toBeInTheDocument()
@@ -62,10 +54,18 @@ describe('DeletedClientAccounts',()=>{
   })
 })
 describe('Optimistic client accounts',()=>{
+  it('explains an empty client name under the field instead of a browser bubble',async()=>{
+    const createClient=vi.fn()
+    render(<ClientAccounts clients={clients} api={{createClient} as unknown as ProductionClient} canManage canDelete={()=>false} onRefresh={vi.fn()}/>)
+    await userEvent.click(screen.getByRole('button',{name:'+ Add client account'}));await userEvent.type(screen.getByLabelText('Client account name'),'   ');await userEvent.click(screen.getByRole('button',{name:'Add client account'}))
+    const field=screen.getByLabelText('Client account name')
+    expect(field).toHaveAttribute('aria-invalid','true');expect(field).toHaveAccessibleDescription('Enter a client account name.');expect(field).toHaveFocus();expect(createClient).not.toHaveBeenCalled()
+    await userEvent.type(field,'A');expect(field).not.toHaveAttribute('aria-invalid')
+  })
   it('lists a new client while it saves and takes it back out if saving fails',async()=>{
     let fail!:(error:unknown)=>void;const createClient=vi.fn().mockReturnValue(new Promise((_,reject)=>{fail=reject}))
     render(<ClientAccounts clients={clients} api={{createClient} as unknown as ProductionClient} canManage canDelete={()=>true} onRefresh={vi.fn().mockResolvedValue(undefined)}/>)
-    await userEvent.type(screen.getByLabelText('Client account name'),'Orientation');await userEvent.click(screen.getByRole('button',{name:'Add client account'}))
+    await userEvent.click(screen.getByRole('button',{name:'+ Add client account'}));await userEvent.type(screen.getByLabelText('Client account name'),'Orientation');await userEvent.click(screen.getByRole('button',{name:'Add client account'}))
     expect(within(screen.getByText('Orientation').closest('li')!).getByText('Saving…')).toBeInTheDocument()
     expect(screen.queryByRole('button',{name:'Delete Orientation'})).not.toBeInTheDocument();expect(screen.getByLabelText('Client account name')).toHaveValue('')
     fail(new Error('offline'))

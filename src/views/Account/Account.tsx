@@ -1,6 +1,7 @@
 'use client'
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {createDatabaseApiClient,DatabaseApiClientError} from '../../api/database'
+import {createPreviewDatabaseApi} from '../../preview/database'
 import {authConfiguration} from '../../auth/cognito'
 import {useAppSession} from '../../context/AppSessionContext'
 import type {PendingInvitation} from '../../types/accounts'
@@ -9,8 +10,8 @@ import EmailVerification from '../Production/EmailVerification'
 import NotificationsTab from './Notifications'
 import {useToast} from '../../components/workspace/Toast'
 import { dateLabel, roleLabel } from '../../format'
-import { Button, Field, Notice, StatusLabel } from '../../components/workspace/WorkspaceUI'
 import { tabKeys } from '../../components/workspace/tabs'
+import { Button, Field, Notice, StatusLabel } from '../../components/workspace/WorkspaceUI'
 
 type AccountTab='profile'|'workspaces'|'notifications'|'security'
 const tabs:{value:AccountTab;label:string}[]=[{value:'profile',label:'Profile'},{value:'workspaces',label:'Organizations'},{value:'notifications',label:'Notifications'},{value:'security',label:'Sign-in and security'}]
@@ -30,8 +31,19 @@ export function OrganizationLogo({organization}:{organization:Pick<ApiOrganizati
 export default function Account({initialTab='workspaces'}:{initialTab?:AccountTab}) {
   const session=useAppSession(),[tab,setTabState]=useState<AccountTab>(initialTab)
   // The open tab is kept in ?tab=, so refresh and Back return to it.
-  useEffect(()=>{const value=new URLSearchParams(window.location.search).get('tab');if(tabs.some(t=>t.value===value))setTabState(value as AccountTab)},[])
-  const setTab=(next:AccountTab)=>{setTabState(next);const url=new URL(window.location.href);url.searchParams.set('tab',next);window.history.replaceState(window.history.state,'',url)}
+  useEffect(()=>{
+    const readTab=()=>{const value=new URLSearchParams(window.location.search).get('tab');setTabState(tabs.find(item=>item.value===value)?.value??initialTab)}
+    readTab()
+    window.addEventListener('popstate',readTab)
+    return ()=>window.removeEventListener('popstate',readTab)
+  },[initialTab])
+  const setTab=(next:AccountTab)=>{
+    if(next===tab)return
+    setTabState(next)
+    const url=new URL(window.location.href)
+    url.searchParams.set('tab',next)
+    window.history.pushState(window.history.state,'',url)
+  }
   const organizations=session.organizations??[]
   const current=organizations.find(o=>o.id===session.selectedOrganizationId)??organizations[0]
   const api=useMemo(()=>session.getAccessToken?createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:session.getAccessToken}):null,[session.getAccessToken])
@@ -43,7 +55,7 @@ export default function Account({initialTab='workspaces'}:{initialTab?:AccountTa
   return <main className="account-page">
     <header className="account-header">
       <span className="account-avatar" aria-hidden="true">{initials(session.email||'?')}</span>
-      <div><p className="ws-context">Account</p><h1>{name||session.email||'Your account'}</h1>
+      <div><h1>{name||session.email||'Your account'}</h1>
         {current&&<p className="account-subtitle">{roleLabel(current.role)} of {current.name}</p>}</div>
     </header>
     <div className="account-layout">
@@ -65,7 +77,7 @@ export default function Account({initialTab='workspaces'}:{initialTab?:AccountTa
 function ProfileTab({name,onSave}:{name:string|null;onSave?:(name:string)=>Promise<void>}) {
   const session=useAppSession()
   return <section className="account-card" aria-labelledby="account-profile-title">
-    <div className="account-card-heading"><h2 id="account-profile-title">Profile</h2><p>{onSave?'Your name and the email you sign in with.':'The email you sign in with.'} Workspace invitations are sent to this email.</p></div>
+    <div className="account-card-heading"><h2 id="account-profile-title">Profile</h2></div>
     <div className="account-card-body">
       {onSave&&name!==null&&<NameField initialName={name} onSave={onSave}/>}
       <Field label="Email"><input type="email" value={session.email} readOnly/></Field>
@@ -97,13 +109,13 @@ function SecurityTab() {
     <div className="account-card-heading"><h2 id="account-security-title">Sign-in and security</h2></div>
     <div className="account-row"><div><strong>Signed in as</strong><span>{session.email}</span></div>{session.mode==='authenticated'&&<StatusLabel tone="success">Connected securely</StatusLabel>}</div>
     <div className="account-row"><div><strong>This browser</strong><span>Sign out when you finish on a shared computer.</span></div><Button onClick={()=>void session.signOut?.()}>Sign out</Button></div>
-    {session.mode==='authenticated'&&session.getAccessToken&&<DeleteAccount email={session.email} getAccessToken={session.getAccessToken} onDeleted={()=>void session.signOut?.()}/>}
+    {(session.mode==='preview'||session.mode==='authenticated'&&session.getAccessToken)&&<DeleteAccount previewPersonId={session.mode==='preview'?(session.previewPersonId??'preview-admin'):undefined} email={session.email} getAccessToken={session.getAccessToken} onDeleted={()=>void session.signOut?.()}/>}
   </section>
 }
 
 /** Permanently removes the signed-in account after the person retypes their email. */
-function DeleteAccount({email,getAccessToken,onDeleted}:{email:string;getAccessToken:()=>Promise<string>;onDeleted:()=>void}) {
-  const api=useMemo(()=>createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken}),[getAccessToken])
+function DeleteAccount({email,getAccessToken,previewPersonId,onDeleted}:{email:string;getAccessToken?:()=>Promise<string>;previewPersonId?:string;onDeleted:()=>void}) {
+  const api=useMemo(()=>previewPersonId?createPreviewDatabaseApi(previewPersonId):createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:getAccessToken!}),[getAccessToken,previewPersonId])
   const [open,setOpen]=useState(false),[typed,setTyped]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
   const matches=typed.trim().toLowerCase()===email.trim().toLowerCase()&&email.trim()!==''
   function close(){setOpen(false);setTyped('');setError('')}
@@ -132,7 +144,7 @@ function WorkspacesTab() {
   const selected=organizations.some(o=>o.id===session.selectedOrganizationId)?session.selectedOrganizationId:organizations[0]?.id
   return <>
     <section className="account-card" aria-labelledby="account-workspaces-title">
-      <div className="account-card-heading"><h2 id="account-workspaces-title">Your organizations</h2><p>Choose the organization you’re working in.</p></div>
+      <div className="account-card-heading"><h2 id="account-workspaces-title">Your organizations</h2></div>
       {organizations.length?<fieldset className="account-workspaces"><legend className="sr-only">Current organization</legend>
         {organizations.map(org=><label key={org.id} className="account-workspace">
           <input type="radio" name="account-workspace" value={org.id} checked={selected===org.id} onChange={()=>{session.setSelectedOrganizationId?.(org.id);toast.success(`Switched to ${org.name}.`,{id:'account-workspace'})}}/>
@@ -140,15 +152,15 @@ function WorkspacesTab() {
           <span className="account-workspace-name"><strong>{org.name}</strong><span>{roleLabel(org.role)}</span></span>
           {selected===org.id&&<StatusLabel tone="accent">Current</StatusLabel>}
         </label>)}
-      </fieldset>:<p className="account-empty">{session.mode==='preview'?'This local preview uses a sample organization, The Agency at UF. Sign in to see and switch between your own workspaces.':'You aren’t in an organization yet. Join one below.'}</p>}
+      </fieldset>:<p className="account-empty">{session.mode==='preview'?'This local preview uses a sample organization. Sign in to see and switch between your own organizations.':'You aren’t in an organization yet. Join one below.'}</p>}
     </section>
-    {session.getAccessToken?<JoinWorkspace getAccessToken={session.getAccessToken} onJoined={async id=>{await session.refreshOrganizations?.();session.setSelectedOrganizationId?.(id)}}/>
-      :<section className="account-card"><div className="account-card-heading"><h2>Join another organization</h2><p>{session.mode==='preview'?'Joining a workspace needs a signed-in account. Sign in to see invitations for your email.':'Sign in to see invitations for your email.'}</p></div></section>}
+    {session.mode==='preview'||session.getAccessToken?<JoinWorkspace previewPersonId={session.mode==='preview'?(session.previewPersonId??'preview-admin'):undefined} getAccessToken={session.getAccessToken} onJoined={async id=>{await session.refreshOrganizations?.();session.setSelectedOrganizationId?.(id)}}/>
+      :<section className="account-card"><div className="account-card-heading"><h2>Join another organization</h2><p>Sign in to see invitations for your email.</p></div></section>}
   </>
 }
 
-function JoinWorkspace({getAccessToken,onJoined}:{getAccessToken:()=>Promise<string>;onJoined:(organizationId:string)=>Promise<void>}) {
-  const api=useMemo(()=>createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken}),[getAccessToken])
+function JoinWorkspace({getAccessToken,previewPersonId,onJoined}:{getAccessToken?:()=>Promise<string>;previewPersonId?:string;onJoined:(organizationId:string)=>Promise<void>}) {
+  const api=useMemo(()=>previewPersonId?createPreviewDatabaseApi(previewPersonId):createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:getAccessToken!}),[getAccessToken,previewPersonId])
   const [invitations,setInvitations]=useState<PendingInvitation[]>([]),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false)
   const toast=useToast()
   const [error,setError]=useState(''),[code,setCode]=useState(''),[codeError,setCodeError]=useState('')
@@ -166,12 +178,12 @@ function JoinWorkspace({getAccessToken,onJoined}:{getAccessToken:()=>Promise<str
     try{await joined('the workspace',organizationId)}finally{setBusy(false)}
   }
   return <section className="account-card" aria-labelledby="account-join-title">
-    <div className="account-card-heading"><h2 id="account-join-title">Join another organization</h2><p>Invitations sent to your verified email appear here.</p></div>
+    <div className="account-card-heading"><h2 id="account-join-title">Join another organization</h2></div>
     <div className="account-card-body">
       {error&&<Notice kind="error">{error}</Notice>}
       {invitations.length>0&&<ul className="account-workspaces account-invitation-list">{invitations.map(invitation=><li key={invitation.id} className="account-workspace">
         <OrganizationLogo organization={{name:invitation.organizationName}}/>
-        <span className="account-workspace-name"><strong>{invitation.organizationName}</strong><span>Invited as {roleLabel(invitation.role).toLowerCase()} · expires {dateLabel(invitation.expiresAt)}</span></span>
+        <span className="account-workspace-name"><strong>{invitation.organizationName}</strong><span>Invited as {roleLabel(invitation.role).toLowerCase()}, expires {dateLabel(invitation.expiresAt)}</span></span>
         <Button variant="primary" disabled={busy} onClick={()=>void accept(invitation)}>Join {invitation.organizationName}</Button>
       </li>)}</ul>}
       {loaded&&!invitations.length&&<div className="account-empty-invitations"><span>No pending invitations. Ask an organization admin to invite this account.</span>

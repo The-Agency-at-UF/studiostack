@@ -4,15 +4,15 @@ import {equipmentError,useLiveOrganization,type DatabaseApi} from '../Equipment/
 import {getCached,invalidateCache} from '../../api/cache'
 import type {AlertPreferences} from '../../types/alerts'
 import {useToast} from '../../components/workspace/Toast'
-import {Button,Notice} from '../../components/workspace/WorkspaceUI'
+import { Button, Notice } from '../../components/workspace/WorkspaceUI'
 
 /** Email preferences for the current workspace. Alerts always appear in the app; email is opt-in. */
 export default function NotificationsTab() {
   const live=useLiveOrganization()
   const heading=<div className="account-card-heading"><h2 id="account-notifications-title">Notifications</h2>
     <p>Alerts always appear on the Alerts page. Optional emails go to your verified sign-up email.</p></div>
-  if(!live||live.organization.id==='preview')return <section className="account-card" aria-labelledby="account-notifications-title">{heading}
-    <p className="account-empty">{live?.organization.id==='preview'?'This local preview sends no email. Sign in and choose a workspace to manage email notifications.':'Sign in and choose a workspace to manage email notifications.'}</p></section>
+  if(!live)return <section className="account-card" aria-labelledby="account-notifications-title">{heading}
+    <p className="account-empty">Sign in and choose a workspace to manage email notifications.</p></section>
   return <section className="account-card" aria-labelledby="account-notifications-title">{heading}
     <EmailPreferences key={live.organization.id} api={live.api} org={live.organization.id} orgName={live.organization.name}/>
   </section>

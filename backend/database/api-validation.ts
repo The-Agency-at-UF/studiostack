@@ -1,3 +1,4 @@
+import { equipmentCategories, equipmentColors } from '../../src/types/database-api'
 import type { CreateEquipment, UpdateEquipment, CreateReservation, CreatePhotoUpload, FeedbackKind } from '../../src/types/database-api'
 
 export class ApiError extends Error {
@@ -31,20 +32,31 @@ export function text(value: unknown, max: number): string {
   return value.trim()
 }
 function category(value: unknown): CreateEquipment['category'] {
-  if (typeof value !== 'string' || !value.trim() || value.trim().length > 60 || [...value].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) throw new ApiError(400, 'Invalid equipment category')
-  return value.trim().replace(/\s+/g, ' ')
+  if (!equipmentCategories.includes(value as CreateEquipment['category'])) throw new ApiError(400, 'Invalid equipment category')
+  return value as CreateEquipment['category']
+}
+function colorTag(value: unknown) {
+  if (value === null) return null
+  if (!equipmentColors.includes(value as typeof equipmentColors[number])) throw new ApiError(400, 'Choose a valid equipment color')
+  return value as typeof equipmentColors[number]
 }
 export function createEquipment(value: unknown): CreateEquipment {
-  const body = object(value, ['equipmentCode', 'name', 'category', 'photoId'])
+  const body = object(value, ['equipmentCode', 'name', 'category', 'photoId', 'colorTag'])
   const equipmentCode = text(body.equipmentCode, 128)
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(equipmentCode)) throw new ApiError(400, 'Invalid equipment code')
-  return { equipmentCode, name: text(body.name, 120), category: category(body.category), ...(body.photoId !== undefined ? { photoId: uuid(body.photoId) } : {}) }
+  return { ...(body.colorTag !== undefined ? {colorTag: colorTag(body.colorTag)} : {}), equipmentCode, name: text(body.name, 120), category: category(body.category), ...(body.photoId !== undefined ? { photoId: uuid(body.photoId) } : {}) }
+}
+export function expectedVersion(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 2147483647) throw new ApiError(400,'A valid expected version is required')
+  return value
 }
 export function updateEquipment(value: unknown): UpdateEquipment {
-  const body = object(value, ['name', 'category', 'status', 'photoId'])
-  if (!Object.keys(body).length) throw new ApiError(400, 'At least one field is required')
+  const body = object(value, ['version', 'name', 'category', 'status', 'photoId', 'colorTag'])
+  if (!Object.keys(body).some(key=>key!=='version')) throw new ApiError(400, 'At least one field is required')
   if (body.status !== undefined && !['available', 'maintenance', 'retired'].includes(String(body.status))) throw new ApiError(400, 'Invalid equipment status')
   return {
+    version: expectedVersion(body.version),
+    ...(body.colorTag !== undefined ? {colorTag: colorTag(body.colorTag)} : {}),
     ...(body.name !== undefined ? { name: text(body.name, 120) } : {}),
     ...(body.category !== undefined ? { category: category(body.category) } : {}),
     ...(body.status !== undefined ? { status: body.status as UpdateEquipment['status'] } : {}),

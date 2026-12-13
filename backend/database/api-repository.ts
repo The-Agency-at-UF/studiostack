@@ -1,3 +1,4 @@
+import {isServiceable} from '../../src/equipment/reservationPolicy'
 import {dispatchAlerts} from '../alerts/repository'
 import type {AlertRequest} from '../alerts/routes'
 import {dispatchReports} from '../equipment/reports'
@@ -15,7 +16,7 @@ import type { createDatabase, DatabaseClient } from './client'
 import { ApiError, constraintError } from './api-validation'
 import type { CreateEquipment, UpdateEquipment, CreateReservation, CreatePhotoUpload, FeedbackKind } from '../../src/types/database-api'
 import type { PendingPhoto, PhotoStorage } from './photo-storage'
-import { isAdmin, pageOf as page, requestHash } from './repository-utils'
+import { checkInAreaColumn, isAdmin, pageOf as page, requestHash } from './repository-utils'
 
 export interface Identity { issuer: string; subject: string; email: string | null }
 export type Page = { limit: number; after: string | null }
@@ -35,7 +36,8 @@ export type ApiRequest =
   | { operation: 'createEquipment'; organizationId: string; input: CreateEquipment }
   | { operation: 'updateEquipment'; organizationId: string; itemId: string; input: UpdateEquipment }
   | { operation: 'createReservation'; organizationId: string; input: CreateReservation }
-  | { operation: 'reservation' | 'cancelReservation'; organizationId: string; reservationId: string }
+  | { operation: 'reservation'; organizationId: string; reservationId: string }
+  | { operation: 'cancelReservation'; organizationId: string; reservationId: string; version:number }
   | { operation: 'photoUpload'; organizationId: string; input: CreatePhotoUpload }
   | { operation: 'completePhoto'; organizationId: string; photoId: string }
   | { operation: 'downloadPhoto'; organizationId: string; itemId: string }
@@ -43,7 +45,7 @@ type User = QueryResultRow & { id: string; email: string | null; displayName: st
 type Membership = QueryResultRow & { role: 'owner' | 'admin' | 'member' }
 type ReservationRow = QueryResultRow & { id: string; userId: string; status: string; requestHash?: string }
 const userColumns = 'id, email, display_name AS "displayName", onboarded_at AS "onboardedAt"'
-const equipmentColumns = 'id, equipment_code AS "equipmentCode", name, category, status, created_at AS "createdAt", photo_id AS "photoId", condition, version, EXISTS(SELECT 1 FROM app.equipment_checkouts ec WHERE ec.organization_id=inventory.organization_id AND ec.equipment_id=inventory.id AND ec.returned_at IS NULL) AS "checkedOut"'
+const equipmentColumns = 'id, equipment_code AS "equipmentCode", name, category, color_tag AS "colorTag", status, created_at AS "createdAt", photo_id AS "photoId", condition, version, EXISTS(SELECT 1 FROM app.equipment_checkouts ec WHERE ec.organization_id=inventory.organization_id AND ec.equipment_id=inventory.id AND ec.returned_at IS NULL) AS "checkedOut"'
 
 
 function admin(membership: Membership) {
@@ -56,18 +58,22 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
     const ready = await client.query('SELECT id FROM app.photo_uploads WHERE organization_id = $1 AND id = $2 AND status = $3', [organizationId, photoId, 'ready'])
     if (!ready.rows.length) throw new ApiError(409, 'Complete a photo in this organization before attaching it')
   }
-  async function dispatch(client: DatabaseClient, identity: Identity, request: ApiRequest): Promise<unknown> {
+  async function dispatch(client: DatabaseClient, identity: Identity, request: ApiRequest, intentOnly=false): Promise<unknown> {
     if (request.operation === 'register') {
       // Email is attached only by the verified directory claim, which keeps it unique per account.
       const result = await client.query<User>(`INSERT INTO app.users (cognito_issuer, cognito_subject, display_name) VALUES ($1, $2, $3)
         ON CONFLICT (cognito_issuer, cognito_subject) DO UPDATE SET
-        display_name = COALESCE(EXCLUDED.display_name, app.users.display_name) RETURNING ${userColumns}`,
+        display_name = COALESCE(EXCLUDED.display_name, app.users.display_name)
+        WHERE app.users.deletion_requested_at IS NULL RETURNING ${userColumns}`,
       [identity.issuer, identity.subject, request.displayName])
+      if(!result.rows.length)throw new ApiError(403,'This account has been retired')
       return result.rows[0]
     }
-    const users = await client.query<User>(`SELECT ${userColumns} FROM app.users WHERE cognito_issuer = $1 AND cognito_subject = $2`, [identity.issuer, identity.subject])
-    const user = users.rows[0]
-    if (!user) throw new ApiError(404, 'User profile not registered; POST /me first')
+    const users = await client.query<User & {deletionRequestedAt?:Date}>(`SELECT ${userColumns}, deletion_requested_at AS "deletionRequestedAt" FROM app.users WHERE cognito_issuer = $1 AND cognito_subject = $2`, [identity.issuer, identity.subject])
+    const record=users.rows[0]
+    if(!record)throw new ApiError(404,'User profile not registered; POST /me first')
+    const {deletionRequestedAt,...user}=record
+    if(deletionRequestedAt)throw new ApiError(403,'This account has been retired')
     if (request.operation === 'me') return user
     if (request.operation === 'completeOnboarding') {
       const active = await client.query("SELECT 1 FROM app.organization_memberships WHERE user_id = $1 AND status = 'active' LIMIT 1", [user.id])
@@ -75,7 +81,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
       return (await client.query<User>(`UPDATE app.users SET onboarded_at = COALESCE(onboarded_at, now()) WHERE id = $1 RETURNING ${userColumns}`, [user.id])).rows[0]
     }
     if (request.operation === 'organizations') {
-      const result = await client.query<QueryResultRow & { id: string; logoKey: string | null }>(`SELECT o.id, o.slug, o.name, m.role, o.logo_key AS "logoKey" FROM app.organizations o
+      const result = await client.query<QueryResultRow & { id: string; logoKey: string | null }>(`SELECT o.id, o.slug, o.name, m.role, o.logo_key AS "logoKey", ${checkInAreaColumn()} AS "checkInArea" FROM app.organizations o
         JOIN app.organization_memberships m ON m.organization_id = o.id WHERE m.user_id = $1 AND m.status = 'active'
         AND ($2::uuid IS NULL OR o.id > $2::uuid) ORDER BY o.id LIMIT $3`, [user.id, request.page.after, request.page.limit + 1])
       // Logos are private photos; members get an hour-long link the browser may cache.
@@ -94,7 +100,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
     const canReadOrganizationBookings = async () => membership.role !== 'member' ||
       (await client.query('SELECT 1 FROM app.production_settings WHERE organization_id=$1 AND $2::uuid=ANY(reviewer_ids)',[organizationId,user.id])).rows.length > 0
 
-    if (request.operation === 'production') return dispatchProduction(client, request, { organizationId, user, membership }, briefStorage)
+    if (request.operation === 'production') return dispatchProduction(client, request, { organizationId, user, membership }, briefStorage, storage)
     if(request.operation==='alerts')return dispatchAlerts(client,request,{organizationId,user})
     if(request.operation==='reports')return dispatchReports(client,request,{organizationId,user,membership})
     if (request.operation === 'equipment')return dispatchEquipment(client,request,{organizationId,user,membership},now)
@@ -123,32 +129,34 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         return page(result.rows, request.page.limit)
       }
       case 'createEquipment': {
-        // Any active member may add equipment so bookings are not blocked on an admin; editing and retiring stay admin-only.
-        const { equipmentCode, name, category, photoId } = request.input
+        admin(membership)
+        const { equipmentCode, name, category, photoId, colorTag } = request.input
         await checkAttachment(client, organizationId, photoId)
-        return (await client.query(`INSERT INTO app.inventory (organization_id, equipment_code, name, category, photo_id) VALUES ($1, $2, $3, $4, $5) RETURNING ${equipmentColumns}`, [organizationId, equipmentCode, name, category, photoId ?? null])).rows[0]
+        return (await client.query(`INSERT INTO app.inventory (organization_id, equipment_code, name, category, photo_id, color_tag) VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${equipmentColumns}`, [organizationId, equipmentCode, name, category, photoId ?? null, colorTag ?? null])).rows[0]
       }
       case 'updateEquipment': {
         admin(membership)
-        const locked = await client.query('SELECT id FROM app.inventory WHERE organization_id = $1 AND id = $2 FOR UPDATE', [organizationId, request.itemId])
+        const locked = await client.query<{version:number;condition:string}>('SELECT id,version,condition FROM app.inventory WHERE organization_id = $1 AND id = $2 FOR UPDATE', [organizationId, request.itemId])
         if (!locked.rows.length) throw new ApiError(404, 'Equipment not found')
+        if(locked.rows[0].version!==request.input.version)throw new ApiError(409,'Equipment changed. Refresh before saving')
         if (request.input.status && request.input.status !== 'available') {
           const booked = await client.query(`SELECT 1 FROM app.reservation_items i JOIN app.reservations r ON r.organization_id = i.organization_id AND r.id = i.reservation_id
             WHERE i.organization_id = $1 AND i.equipment_id = $2 AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND (r.ends_at > now() OR r.fulfillment_status='checked_out') LIMIT 1`, [organizationId, request.itemId])
           if (booked.rows.length) throw new ApiError(409, 'Cancel active or future reservations before taking equipment out of service')
         }
         if(request.input.status==='available'){
+          if(locked.rows[0].condition==='damaged')throw new ApiError(409,'Record a repaired condition before restoring service')
           const reports=await client.query("SELECT 1 FROM app.equipment_reports WHERE organization_id=$1 AND equipment_id=$2 AND severity='high' AND status<>'resolved' LIMIT 1",[organizationId,request.itemId])
           if(reports.rows.length)throw new ApiError(409,'Resolve high-severity reports before restoring service')
         }
         await checkAttachment(client, organizationId, request.input.photoId)
-        return (await client.query(`UPDATE app.inventory SET name = COALESCE($3, name), category = COALESCE($4, category), status = COALESCE($5, status), version=version+1, photo_id = CASE WHEN $6::boolean THEN $7::uuid ELSE photo_id END
-          WHERE organization_id = $1 AND id = $2 RETURNING ${equipmentColumns}`, [organizationId, request.itemId, request.input.name ?? null, request.input.category ?? null, request.input.status ?? null, request.input.photoId !== undefined, request.input.photoId ?? null])).rows[0]
+        return (await client.query(`UPDATE app.inventory SET name = COALESCE($3, name), category = COALESCE($4, category), status = COALESCE($5, status), version=version+1, photo_id = CASE WHEN $6::boolean THEN $7::uuid ELSE photo_id END, color_tag=CASE WHEN $8::boolean THEN $9::text ELSE color_tag END
+          WHERE organization_id = $1 AND id = $2 RETURNING ${equipmentColumns}`, [organizationId, request.itemId, request.input.name ?? null, request.input.category ?? null, request.input.status ?? null, request.input.photoId !== undefined, request.input.photoId ?? null, request.input.colorTag !== undefined, request.input.colorTag ?? null])).rows[0]
       }
       case 'reservations': {
         const readOrganization = await canReadOrganizationBookings()
         const result = await client.query<QueryResultRow & { id: string }>(`SELECT ${reservationColumns} FROM app.reservations r WHERE r.organization_id = $1
-          AND ($2::uuid IS NULL OR r.id > $2::uuid) AND ($4::boolean OR r.user_id = $5) ORDER BY r.id LIMIT $3`,
+          AND ($2::uuid IS NULL OR r.id > $2::uuid) AND ($4::boolean OR r.user_id = $5) AND ($4::boolean OR (r.status='confirmed' AND r.fulfillment_status<>'returned' AND (r.ends_at>now() OR r.fulfillment_status='checked_out'))) ORDER BY r.id LIMIT $3`,
         [organizationId, request.page.after, request.page.limit + 1, readOrganization, user.id])
         return page(result.rows.map(row=>({...row,readOnly:membership.role==='member'&&row.userId!==user.id})), request.page.limit)
       }
@@ -159,9 +167,13 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         if (!reservation) throw new ApiError(404, 'Reservation not found')
         const readOnly=membership.role==='member'&&reservation.userId!==user.id
         if(readOnly&&(request.operation!=='reservation'||!await canReadOrganizationBookings()))throw new ApiError(404,'Reservation not found')
-        if (request.operation === 'reservation') return {...reservation,readOnly}
+        if (request.operation === 'reservation') {
+          if(!await canReadOrganizationBookings()&&(reservation.status==='cancelled'||reservation.fulfillmentStatus==='returned'||Date.parse(reservation.endsAt)<=now()&&reservation.fulfillmentStatus!=='checked_out'))throw new ApiError(404,'Reservation history is restricted to leadership')
+          return {...reservation,readOnly}
+        }
         if(reservation.fulfillmentStatus&&reservation.fulfillmentStatus!=='reserved')throw new ApiError(409,'Return checked-out equipment before closing a reservation')
-        if(reservation.status==='cancelled')return reservation
+        if(reservation.status==='cancelled'&&reservation.version===request.version+1)return reservation
+        if(reservation.version!==request.version||reservation.status==='cancelled')throw new ApiError(409,'Reservation changed. Refresh before cancelling')
         // Idempotent cancellation preserves the record/history; no hard deletion.
         return { ...reservation, ...(await client.query('UPDATE app.reservations SET status = $3,version=version+1 WHERE organization_id = $1 AND id = $2 RETURNING status,version', [organizationId, request.reservationId, 'cancelled'])).rows[0] }
       }
@@ -176,13 +188,15 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
           if (requestHash !== fingerprint) throw new ApiError(409, 'Request ID was already used with different reservation details')
           return reservation
         }
+        const overdue = await client.query("SELECT id FROM app.reservations WHERE organization_id=$1 AND user_id=$2 AND status='confirmed' AND fulfillment_status='checked_out' AND ends_at<$3 LIMIT 1", [organizationId,user.id,new Date(now()).toISOString()])
+        if (overdue.rows.length && !['owner','admin'].includes(membership.role)) throw new ApiError(409, 'Return your overdue equipment before making a new reservation')
         const policy=(await client.query('SELECT reservation_days AS days FROM app.organizations WHERE id=$1',[organizationId])).rows[0]
         if(!policy||Date.parse(input.endsAt)-Date.parse(input.startsAt)>policy.days*86400000)throw new ApiError(400,'Reservation exceeds the organization maximum length')
         if (Date.parse(input.startsAt) < now()) throw new ApiError(400, 'Reservations must start in the future')
-        const items = await client.query<{ id: string; status: string }>('SELECT id, status FROM app.inventory WHERE organization_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE', [organizationId, input.equipmentIds])
-        if (items.rows.length !== input.equipmentIds.length || items.rows.some(item => item.status !== 'available')) throw new ApiError(409, 'Equipment is missing or out of service')
+        const items = await client.query<{ id: string; status: string; condition: string }>('SELECT id, status, condition FROM app.inventory WHERE organization_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE', [organizationId, input.equipmentIds])
+        if (items.rows.length !== input.equipmentIds.length || items.rows.some(item => !isServiceable(item))) throw new ApiError(409, 'Equipment is missing or out of service')
         const conflicts = await client.query(`SELECT 1 FROM app.reservation_items i JOIN app.reservations r ON r.organization_id = i.organization_id AND r.id = i.reservation_id
-          WHERE i.organization_id = $1 AND i.equipment_id = ANY($2::uuid[]) AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND r.starts_at < $4::timestamptz AND r.ends_at > $3::timestamptz LIMIT 1`, [organizationId, input.equipmentIds, input.startsAt, input.endsAt])
+          WHERE i.organization_id = $1 AND i.equipment_id = ANY($2::uuid[]) AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND ((r.starts_at < $4::timestamptz AND r.ends_at > $3::timestamptz) OR (r.fulfillment_status='checked_out' AND r.ends_at<now())) LIMIT 1`, [organizationId, input.equipmentIds, input.startsAt, input.endsAt])
         if (conflicts.rows.length) throw new ApiError(409, 'Equipment is already reserved for this time')
         if(input.clientAccountId){const c=await client.query('SELECT id FROM app.client_accounts WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL FOR SHARE',[organizationId,input.clientAccountId]);if(!c.rows.length)throw new ApiError(400,'Choose an active client account in this organization')}
         const inserted = await client.query<{ id: string }>('INSERT INTO app.reservations (organization_id, user_id, name, starts_at, ends_at, request_id, request_hash,client_account_id) VALUES ($1, $2, $3, $4, $5, $6, $7,$8) RETURNING id', [organizationId, user.id, input.name, input.startsAt, input.endsAt, input.requestId, fingerprint,input.clientAccountId??null])
@@ -212,12 +226,17 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
       case 'completePhoto': {
         admin(membership)
         if (!storage) throw new Error('Private photo storage is not configured')
-        const result = await client.query('SELECT id, uploaded_by AS "uploadedBy", staging_key AS "stagingKey", content_type AS "contentType", input_size AS "inputSize", status, width, height, stored_size AS size, expires_at AS "expiresAt" FROM app.photo_uploads WHERE organization_id = $1 AND id = $2 FOR UPDATE', [organizationId, request.photoId])
+        const result = await client.query('SELECT id, uploaded_by AS "uploadedBy", staging_key AS "stagingKey", content_type AS "contentType", input_size AS "inputSize", status, width, height, stored_size AS size, expires_at AS "expiresAt", finalization_started_at AS "finalizationStartedAt" FROM app.photo_uploads WHERE organization_id = $1 AND id = $2 FOR UPDATE', [organizationId, request.photoId])
         const photo = result.rows[0]
         if (!photo || photo.uploadedBy !== user.id) throw new ApiError(404, 'Photo upload not found')
         if (photo.status === 'ready') return { photoId: photo.id, width: photo.width, height: photo.height, size: photo.size }
-        if (Date.parse(String(photo.expiresAt)) <= now()) throw new ApiError(409, 'Photo upload expired; start a new upload')
-        const stored = await storage.finalize({ id: photo.id, organizationId, stagingKey: photo.stagingKey, contentType: photo.contentType, inputSize: photo.inputSize })
+        const expired=Date.parse(String(photo.expiresAt))<=now()
+        if(expired&&!photo.finalizationStartedAt)throw new ApiError(409,'Photo upload expired; start a new upload')
+        if(intentOnly){
+          if(!photo.finalizationStartedAt)await client.query('UPDATE app.photo_uploads SET finalization_started_at=now() WHERE organization_id=$1 AND id=$2',[organizationId,photo.id])
+          return null
+        }
+        const stored = await storage.finalize({ id: photo.id, organizationId, stagingKey: photo.stagingKey, contentType: photo.contentType, inputSize: photo.inputSize },{recoverOnly:expired})
         await client.query('UPDATE app.photo_uploads SET status = $3, object_key = $4, width = $5, height = $6, stored_size = $7, sha256 = $8 WHERE organization_id = $1 AND id = $2', [organizationId, photo.id, 'ready', stored.key, stored.width, stored.height, stored.size, stored.sha256])
         return { photoId: photo.id, width: stored.width, height: stored.height, size: stored.size }
       }
@@ -229,14 +248,13 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
       }
     }
   }
-  return {
-    async execute(identity: Identity, request: ApiRequest): Promise<unknown> {
+  async function execute(identity: Identity, request: ApiRequest, intentOnly=false): Promise<unknown> {
       // Return deliberate HTTP failures outside withClient's driver-error redaction.
       // Roll back *before* returning an expected failure, including SQL conflicts.
       const outcome = await database.withClient(async client => {
         await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
         try {
-          const value = await dispatch(client, identity, request)
+          const value = await dispatch(client, identity, request, intentOnly)
           await client.query('COMMIT')
           return { value, error: null }
         } catch (error) {
@@ -249,6 +267,14 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
       })
       if (outcome.error) throw outcome.error
       return outcome.value
+  }
+  return {
+    async execute(identity:Identity,request:ApiRequest){
+      if(request.operation==='completePhoto'){
+        const ready=await execute(identity,request,true)
+        if(ready)return ready
+      }
+      return execute(identity,request)
     },
   }
 }

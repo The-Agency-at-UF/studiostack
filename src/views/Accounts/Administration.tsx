@@ -1,5 +1,7 @@
 'use client'
+import Link from 'next/link'
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
+import {createPreviewDatabaseApi} from '../../preview/database'
 import {createDatabaseApiClient,DatabaseApiClientError} from '../../api/database'
 import {serverMessage} from '../../api/errorText'
 import {authConfiguration} from '../../auth/cognito'
@@ -10,20 +12,24 @@ import {FieldError,Skeleton,LoadError} from '../../components/workspace/Workspac
 import {firstProblem,invalidProps,isBlank,notWholeNumber,type FieldProblem} from '../../components/workspace/fieldCheck'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import {useUnsavedGuard} from '../../components/workspace/useUnsavedGuard'
+import { Pagination } from '../../components/workspace/Pagination'
+import { usePagination } from '../../components/workspace/usePagination'
 import {useToast} from '../../components/workspace/Toast'
 import JoinMethods,{AccessRequests,ConfirmChange,settled,type AdminLists,type PendingConfirm,type Run} from './JoinMethods'
 import {uploadOrganizationPhoto} from '../../api/privatePhotos'
 import {OrganizationLogo} from '../Account/Account'
 import OrganizationHeader from '../Organization/OrganizationHeader'
-import { dateLabel, roleLabel, statusLabel, titleCase } from '../../format'
+import CheckInAreaForm from './CheckInArea'
+import { dateLabel } from '../../format'
 /** What each administration change says once it is saved, keyed by the prefix of its request key. */
-const savedMessages:[string,string][]=[['retry:','Invitation email queued to send again.'],['revoke:','Invitation revoked.'],['approve:','Access request approved.'],['deny:','Access request denied.'],['{"code"','Join code created.'],['{"domain"','Domain added.'],['domain:','Domain setting updated.'],['remove-domain:','Domain removed.'],['revoke-code:','Join code revoked.']]
+const savedMessages:[string,string][]=[['{"checkInArea":null','Check-in area removed. Equipment can be checked out and returned anywhere.'],['{"checkInArea"','Check-in area saved.'],['retry:','Invitation email queued to send again.'],['revoke:','Invitation revoked.'],['approve:','Access request approved.'],['deny:','Access request denied.'],['{"code"','Join code created.'],['{"domain"','Domain added.'],['domain:','Domain setting updated.'],['remove-domain:','Domain removed.'],['revoke-code:','Join code revoked.']]
 const savedMessage=(key:string)=>savedMessages.find(([prefix])=>key.startsWith(prefix))?.[1]??'Organization settings saved.'
 async function all<T>(read:(after?:string)=>Promise<ApiPage<T>>){const items:T[]=[];let after:string|undefined;do{const page=await read(after);items.push(...page.items);after=page.nextCursor??undefined}while(after);return items}
 /** Administration failures: the server's own reason when it gave one, otherwise what happened and what to do. */
 const message=(error:unknown,kind:'load'|'save'='save')=>kind==='load'&&!(error instanceof DatabaseApiClientError&&[401,403].includes(error.status))?'This couldn’t load. Check your connection, then try again.':serverMessage(error)??(error instanceof DatabaseApiClientError?({403:'Your account can’t manage this organization. Ask an owner for admin access.',409:'Someone else changed this just now. Refresh, then try again.',400:'Some details weren’t accepted. Check the form and the active team members, then try again.',401:'Your session expired. Sign in again to continue.'} as Record<number,string>)[error.status]??'StudioStack couldn’t confirm the change. Check your connection, then try again.':'StudioStack couldn’t confirm the change. Check your connection, then try again.')
 
-const SECTIONS=[{id:'general',label:'General'},{id:'joining',label:'How people join'},{id:'invitations',label:'Invitations & requests'},{id:'activity',label:'Activity'}] as const
+const SECTIONS=[{id:'general',label:'General'},{id:'joining',label:'How people join'},{id:'invitations',label:'Invitations & requests'},{id:'activity',label:'Activity'},{id:'check-in',label:'Equipment check-in'}] as const
+type SettingsSection=(typeof SECTIONS)[number]['id']
 const ACTIVITY:Record<string,string>={
   organization_updated:'Updated organization settings',member_updated:'Updated a member',member_removed:'Removed a member',
   member_joined_code:'Someone joined with a code',member_joined_domain:'Someone joined from an email domain',member_joined_signup:'Someone joined at sign-up',
@@ -33,16 +39,15 @@ const ACTIVITY:Record<string,string>={
 }
 const activityLabel=(kind:string)=>ACTIVITY[kind]??kind.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())
 const when=(iso:string)=>new Date(iso).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
-const ACTIVITY_PREVIEW=5
 
 export default function Administration() {
-  const session=useAppSession(),org=session.selectedOrganizationId??session.organizations?.[0]?.id
-  const database=useMemo(()=>session.getAccessToken?createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:session.getAccessToken}):null,[session.getAccessToken])
+  const session=useAppSession(),org=session.selectedOrganizationId??session.organizations?.[0]?.id??(session.mode==='preview'?'preview':undefined)
+  const database=useMemo(()=>session.mode==='preview'?createPreviewDatabaseApi(session.previewPersonId):session.getAccessToken?createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:session.getAccessToken}):null,[session.getAccessToken,session.mode,session.previewPersonId])
   const api=useMemo(()=>org?database?.accounts(org):null,[org,database])
   const [settings,setSettings]=useState<OrganizationSettings|null>(null),[invitations,setInvitations]=useState<OrganizationInvitation[]>([]),[activity,setActivity]=useState<OrganizationActivity[]>([])
   const [requests,setRequests]=useState<PendingAccessRequest[]>([]),[codes,setCodes]=useState<JoinCode[]>([]),[domains,setDomains]=useState<WorkspaceDomain[]>([])
   const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),toast=useToast()
-  const [allActivity,setAllActivity]=useState(false),[current,setCurrent]=useState<string>('general')
+  const [current,setCurrent]=useState<SettingsSection>('general')
   const generation=useRef(0),mutation=useRef<{key:string;id:string}|null>(null)
   // Background reloads can overlap; only the newest one, started after the latest change, may update the page.
   const loads=useRef(0)
@@ -70,20 +75,16 @@ export default function Administration() {
     catch(e){if(g===generation.current){if(optimistic)put(before);toast.error(message(e),{id:'organization-settings'})}}finally{if(g===generation.current)setBusy(false)}}
   const owner=settings?.role==='owner',admin=owner||settings?.role==='admin'
   const ready=!loading&&admin&&!!settings
-  // Highlight the index entry for the section the reader has scrolled into; the last one once the page bottoms out.
   useEffect(()=>{
-    if(!ready)return
-    let frame=0
-    const update=()=>{frame=0
-      const atEnd=window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-2
-      const passed=SECTIONS.filter(({id})=>(document.getElementById(id)?.getBoundingClientRect().top??Infinity)<=window.innerHeight*.3)
-      setCurrent(atEnd?SECTIONS[SECTIONS.length-1].id:passed[passed.length-1]?.id??SECTIONS[0].id)}
-    const schedule=()=>{if(!frame)frame=requestAnimationFrame(update)}
-    update();window.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',schedule)
-    return()=>{cancelAnimationFrame(frame);window.removeEventListener('scroll',schedule);window.removeEventListener('resize',schedule)}
-  },[ready])
+    const update=()=>setCurrent(SECTIONS.find(({id})=>`#${id}`===window.location.hash)?.id??'general')
+    update()
+    window.addEventListener('hashchange',update)
+    return()=>window.removeEventListener('hashchange',update)
+  },[])
   const waiting=requests.length+invitations.filter(i=>i.status==='pending'&&Date.parse(i.expiresAt)>Date.now()).length
-  const events=[...activity].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),shownEvents=allActivity?events:events.slice(0,ACTIVITY_PREVIEW)
+  const events=[...activity].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
+  const activityPage=usePagination(events,[org])
+  const invitationPage=usePagination(invitations,[org])
   return <main className="administration administration-settings-page workspace-surface">
     <OrganizationHeader settings={settings} active="settings"/>
     <ConfirmChange pending={pending} onDone={()=>setPending(null)}/>
@@ -91,33 +92,38 @@ export default function Administration() {
     {!loading&&settings&&!admin&&<p>Only organization owners and administrators can manage the organization.</p>}
     {ready&&<div className="administration-layout">
       <nav className="administration-index" aria-label="Settings sections">
-        {SECTIONS.map(s=><a key={s.id} href={`#${s.id}`} aria-current={current===s.id?'location':undefined} onClick={()=>setCurrent(s.id)}>{s.label}{s.id==='invitations'&&waiting>0&&<><span className="administration-count" aria-hidden="true">{waiting}</span><span className="ws-sr-only">, {waiting} pending</span></>}</a>)}
+        {SECTIONS.map(s=><a key={s.id} href={`#${s.id}`} aria-current={current===s.id?'location':undefined}>{s.label}{s.id==='invitations'&&waiting>0&&<><span className="administration-count" aria-hidden="true">{waiting}</span><span className="ws-sr-only">, {waiting} pending</span></>}</a>)}
       </nav>
       <div className="administration-sections">
-        <section id="general" className="administration-panel ws-enter" aria-labelledby="general-title">
-          <header className="administration-panel-header"><h2 id="general-title">General</h2><p>How your organization appears to members and to people searching for it.</p></header>
+        <section id="general" className="administration-panel" aria-labelledby="general-title" hidden={current!=='general'}>
+          <header className="administration-panel-header"><h2 id="general-title">General</h2></header>
           <SettingsForm key={settings.version} settings={settings} busy={busy} run={run} logoUrl={session.organizations?.find(o=>o.id===org)?.logoUrl??null} uploadLogo={async file=>{if(!database||!org)throw new Error('Sign in to upload a logo');return (await uploadOrganizationPhoto(file,org,database)).photoId}}/>
-          <p className="administration-hint">Production Leads and Executive Leadership Team membership are managed in Production → Access &amp; notifications.</p>
+          <p className="administration-hint">Production Leads and Executive Leadership Team members are chosen in <Link href="/production/">Production</Link> → Production roles.</p>
         </section>
-        <section id="joining" className="administration-panel" aria-labelledby="joining-title">
-          <header className="administration-panel-header"><h2 id="joining-title">How people join</h2><p>Self-service ways into the organization. Everyone who joins this way starts as a member.</p></header>
+        <section id="joining" className="administration-panel" aria-labelledby="joining-title" hidden={current!=='joining'}>
+          <header className="administration-panel-header"><h2 id="joining-title">How people join</h2></header>
           <JoinMethods owner={owner} busy={busy} run={run} codes={codes} domains={domains}/>
         </section>
-        <section id="invitations" className="administration-panel" aria-labelledby="invitations-title">
-          <header className="administration-panel-header"><h2 id="invitations-title">Invitations &amp; requests</h2><p>People waiting on you. Send new invitations from People.</p></header>
-          <AccessRequests busy={busy} run={run} requests={requests}/>
+        <section id="invitations" className="administration-panel" aria-labelledby="invitations-title" hidden={current!=='invitations'}>
+          <header className="administration-panel-header"><h2 id="invitations-title">Invitations &amp; requests</h2></header>
+          <AccessRequests key={org} busy={busy} run={run} requests={requests}/>
           {invitations.length>0&&<div className="administration-group">{requests.length>0&&<h3>Invitations</h3>}
-            <ul className="administration-list">{invitations.map(i=>{const pending=i.status==='pending'&&Date.parse(i.expiresAt)>Date.now();return <li key={i.id}><div><strong>{i.displayName}</strong><span>{i.email} · {roleLabel(i.role)}</span><small>{i.status==='pending'&&!pending?'Expired':titleCase(i.status)} · Email {statusLabel(i.deliveryStatus).toLowerCase()} · Expires {dateLabel(i.expiresAt)}</small></div>{pending&&<div className="administration-actions">{['failed','uncertain'].includes(i.deliveryStatus)&&<button className="administration-secondary" disabled={busy} onClick={()=>void run(`retry:${i.id}:${i.version}`,(c,requestId)=>c.retryInvitation(i.id,{version:i.version,requestId}))}>Retry delivery</button>}<button className="administration-quiet administration-danger" disabled={busy} onClick={()=>setPending({title:'Revoke this invitation?',subject:`${i.displayName} · ${i.email}`,description:'The link in their email stops working. You can invite them again later.',confirmLabel:'Revoke invitation',returnFocus:()=>document.getElementById('invitations-title'),go:()=>void run(`revoke:${i.id}:${i.version}`,(c,requestId)=>c.revokeInvitation(i.id,{version:i.version,requestId}),{apply:l=>({...l,invitations:l.invitations.map(v=>v.id===i.id?{...v,status:'revoked'}:v)}),settle:(l,saved)=>({...l,invitations:settled(l.invitations,'id',saved)})})})}>Revoke invitation<span className="ws-sr-only"> for {i.displayName}</span></button></div>}</li>})}</ul>
-            <p className="administration-hint">Uncertain delivery may already have sent email. Check with the teammate before retrying.</p>
+            <ul className="administration-list">{invitationPage.pageRows.map(i=>{const pending=i.status==='pending'&&Date.parse(i.expiresAt)>Date.now();return <li key={i.id}><div><strong>{i.displayName}</strong><span>{i.email} ({i.role==='admin'?'Admin':'Member'})</span><small>{pending?`Waiting to accept. ${({queued:'Email queued',sending:'Email sending',sent:'Email sent',skipped:'Email skipped',failed:'Email failed to send',uncertain:'Email delivery unconfirmed'} as const)[i.deliveryStatus]}. Expires ${dateLabel(i.expiresAt)}`:i.status==='accepted'?'Joined':i.status==='revoked'?'Revoked':'Expired'}</small></div>{pending&&<div className="administration-actions">{['failed','uncertain'].includes(i.deliveryStatus)&&<button className="administration-secondary" disabled={busy} onClick={()=>void run(`retry:${i.id}:${i.version}`,(c,requestId)=>c.retryInvitation(i.id,{version:i.version,requestId}))}>Retry delivery</button>}<button className="administration-quiet administration-danger" disabled={busy} onClick={()=>setPending({title:'Revoke this invitation?',subject:`${i.displayName} (${i.email})`,description:'The link in their email stops working. You can invite them again later.',confirmLabel:'Revoke invitation',returnFocus:()=>document.getElementById('invitations-title'),go:()=>void run(`revoke:${i.id}:${i.version}`,(c,requestId)=>c.revokeInvitation(i.id,{version:i.version,requestId}),{apply:l=>({...l,invitations:l.invitations.map(v=>v.id===i.id?{...v,status:'revoked'}:v)}),settle:(l,saved)=>({...l,invitations:settled(l.invitations,'id',saved)})})})}>Revoke invitation<span className="ws-sr-only"> for {i.displayName}</span></button></div>}</li>})}</ul>
+            <Pagination label="Invitations" pagination={invitationPage.pagination}/>
+            {invitations.some(i=>i.status==='pending'&&i.deliveryStatus==='uncertain')&&<p className="administration-hint">When delivery is unconfirmed the email may still have arrived. Check with the teammate before retrying.</p>}
           </div>}
           {!requests.length&&!invitations.length&&<p className="administration-empty"><span>Nothing waiting. Access requests and open invitations show up here.</span></p>}
         </section>
-        <section id="activity" className="administration-panel" aria-labelledby="activity-title">
-          <header className="administration-panel-header administration-panel-header-row"><div><h2 id="activity-title">Activity</h2><p>Changes to members, access and settings.</p></div>
-            {events.length>ACTIVITY_PREVIEW&&<button type="button" className="administration-secondary" aria-expanded={allActivity} aria-controls="activity-list" onClick={()=>setAllActivity(v=>!v)}>{allActivity?'Show recent':`Show all ${events.length}`}</button>}</header>
+        <section id="activity" className="administration-panel" aria-labelledby="activity-title" hidden={current!=='activity'}>
+          <header className="administration-panel-header"><h2 id="activity-title">Activity</h2></header>
           {events.length>0
-            ?<ul id="activity-list" className="administration-list administration-activity">{shownEvents.map(event=><li key={event.id}><div><strong>{activityLabel(event.kind)}</strong><span><span className="ws-sr-only">By </span>{event.actorName} · <time dateTime={event.createdAt}>{when(event.createdAt)}</time></span></div></li>)}</ul>
+            ?<ul className="administration-list administration-activity">{activityPage.pageRows.map(event=><li key={event.id}><div><strong>{activityLabel(event.kind)}</strong><span><span className="ws-sr-only">By </span>{event.actorName} on <time dateTime={event.createdAt}>{when(event.createdAt)}</time></span></div></li>)}</ul>
             :<p className="administration-empty"><span>No administration activity yet.</span></p>}
+          <Pagination label="Activity" pagination={activityPage.pagination}/>
+        </section>
+        <section id="check-in" className="administration-panel" aria-labelledby="check-in-title" hidden={current!=='check-in'}>
+          <header className="administration-panel-header"><h2 id="check-in-title">Equipment check-in</h2><p>Where members can check equipment out and return it.</p></header>
+          <CheckInAreaForm key={settings.version} settings={settings} busy={busy} run={run}/>
         </section>
       </div>
     </div>}

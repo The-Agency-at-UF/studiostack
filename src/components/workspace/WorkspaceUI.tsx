@@ -1,23 +1,16 @@
 import { TabPill } from './TabPill'
 import { tabId, tabKeys, tabsPanelId } from './tabs'
 import Link from 'next/link'
-import { SwapText } from './SwapText'
 import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 
-export { SwapText }
-
-export function PageHeader({ title, context, description, actions }: { title: string; context?: string; description?: string; actions?: ReactNode }) {
-  return <header className="ws-page-header"><div>{context && <p className="ws-context">{context}</p>}<h1>{title}</h1>{description && <p className="ws-description">{description}</p>}</div>{actions && <div className="ws-actions">{actions}</div>}</header>
+export function PageHeader({ title, actions }: { title: string; actions?: ReactNode }) {
+  return <header className="ws-page-header"><div><h1>{title}</h1></div>{actions && <div className="ws-actions">{actions}</div>}</header>
 }
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-solid' | 'quiet' | 'link'
 const buttonClass = (variant: ButtonVariant, className: string) => `ws-button ws-button-${variant} ${className}`.trim()
 /** The one button primitive. Use variant="primary" for the single main action of a view. */
-export function Button({ variant = 'secondary', className = '', type = 'button', children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
-  return <button type={type} className={buttonClass(variant, className)} {...props}>{typeof children === 'string' ? <SwapText>{children}</SwapText> : children}</button>
-}
-/** A "see everything" link beside a section heading; its chevron opens into an arrow on hover and focus. */
-export function MoreLink({ children, ...props }: ComponentProps<typeof Link>) {
-  return <Link className="ws-more-link" {...props}>{children}<svg className="ws-more-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path className="ws-more-arrow-stem" d="M3 8h9" /><path className="ws-more-arrow-head" d="M8 4l4 4-4 4" /></svg></Link>
+export function Button({ variant = 'secondary', className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
+  return <button type={type} className={buttonClass(variant, className)} {...props} />
 }
 /** A link that navigates but looks like a Button, e.g. "New reservation" in a page header. */
 export function ButtonLink({ variant = 'secondary', className = '', ...props }: ComponentProps<typeof Link> & { variant?: ButtonVariant }) {
@@ -71,10 +64,4 @@ export function TableRegion({ label, children, className = '' }: { label: string
 }
 export function DetailPanel({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
   return <aside className={`ws-detail-panel ${className}`} aria-label={label}>{children}</aside>
-}
-
-/** The button under a paged list: "Show 50 more · 120 left". Renders nothing when everything is shown. */
-export function ShowMore({ remaining, next, onMore, noun }: { remaining: number; next: number; onMore: () => void; noun: string }) {
-  if (!remaining) return null
-  return <div className="ws-show-more"><Button onClick={onMore}>Show {next.toLocaleString()} more {noun}<span className="ws-show-more-count"> · {remaining.toLocaleString()} left</span></Button></div>
 }

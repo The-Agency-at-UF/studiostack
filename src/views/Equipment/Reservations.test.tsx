@@ -25,6 +25,7 @@ describe('Reservation list and booking page',()=>{
   expect(screen.queryByRole('link',{name:'Check out'})).not.toBeInTheDocument()
  })
  it('explains a missed pickup and offers to reschedule or check out now',async()=>{
+  m.admin=true
   m.reservations.mockResolvedValue({items:[{...reservation,startsAt:new Date(Date.now()-7200000).toISOString(),endsAt:new Date(Date.now()-3600000).toISOString()}],nextCursor:null})
   const user=userEvent.setup();render(<LiveReservations/>)
   await user.click(await screen.findByRole('tab',{name:/History/}));await openBooking(user)
@@ -35,7 +36,32 @@ describe('Reservation list and booking page',()=>{
   expect(await screen.findByRole('heading',{name:'Edit reservation'})).toBeInTheDocument()
  })
  it('calls out an overdue checkout above the list',async()=>{m.reservations.mockResolvedValue({items:[{...reservation,fulfillmentStatus:'checked_out',startsAt:new Date(Date.now()-7200000).toISOString(),endsAt:new Date(Date.now()-3600000).toISOString()}],nextCursor:null});const user=userEvent.setup();render(<LiveReservations/>);expect(await screen.findByText(/is overdue/)).toBeInTheDocument();await user.click(screen.getByRole('button',{name:'Review'}));expect(screen.getByRole('link',{name:'Return equipment'})).toBeInTheDocument();expect(screen.getAllByText('Overdue').length).toBeGreaterThan(0)})
- it('keeps search and client filters behind the filter button',async()=>{const user=userEvent.setup();render(<LiveReservations/>);await screen.findByRole('button',{name:/Booked shoot/});expect(screen.queryByLabelText('Search')).not.toBeInTheDocument();await user.click(screen.getByRole('button',{name:'Filter'}));await user.type(screen.getByLabelText('Search'),'nothing like it');expect(screen.queryByRole('button',{name:/Booked shoot/})).not.toBeInTheDocument();expect(screen.getByText('No matching reservations')).toBeInTheDocument()})
+ it('combines the visible equipment and client filters with search and clears all three',async()=>{
+  m.clients.mockResolvedValue({items:[{id:'studio',name:'Bloom Studio'}],nextCursor:null})
+  m.inventory.mockResolvedValue({items:[item,{...item,id:'tripod',name:'Tripod',equipmentCode:'CAM-2'}],nextCursor:null})
+  m.reservations.mockResolvedValue({items:[
+   {...reservation,clientAccountId:'studio'},
+   {...reservation,id:'tripod-booking',name:'Tripod shoot',clientAccountId:'studio',equipmentIds:['tripod']},
+   {...reservation,id:'internal-booking',name:'Internal shoot'}
+  ],nextCursor:null})
+  const user=userEvent.setup();render(<LiveReservations/>);await screen.findByRole('button',{name:/Tripod shoot/})
+  const equipment=screen.getByRole('combobox',{name:'Equipment'})
+  const client=screen.getByRole('combobox',{name:'Client account'})
+  const search=screen.getByRole('searchbox',{name:'Search'})
+  await user.selectOptions(equipment,'camera')
+  expect(screen.queryByRole('button',{name:/Tripod shoot/})).not.toBeInTheDocument()
+  await user.selectOptions(client,'studio')
+  expect(screen.queryByRole('button',{name:/Internal shoot/})).not.toBeInTheDocument()
+  expect(screen.getByRole('button',{name:/Booked shoot/})).toBeInTheDocument()
+  await user.type(search,'no match')
+  expect(screen.getByRole('heading',{name:'No matching reservations'})).toBeInTheDocument()
+  await user.click(screen.getByRole('button',{name:'Clear filters'}))
+  expect(equipment).toHaveValue('')
+  expect(client).toHaveValue('')
+  expect(search).toHaveValue('')
+  expect(screen.getByRole('button',{name:/Tripod shoot/})).toBeInTheDocument()
+  expect(screen.getByRole('button',{name:/Internal shoot/})).toBeInTheDocument()
+ })
  it('shows an empty state for a new organization',async()=>{m.reservations.mockResolvedValue({items:[],nextCursor:null});render(<LiveReservations/>);expect(await screen.findByRole('heading',{name:'No reservations yet'})).toBeInTheDocument()})
  it('does not substitute preview bookings after a service failure',async()=>{m.reservations.mockRejectedValue(new Error('private detail'));render(<LiveReservations/>);expect(await screen.findByRole('alert')).toHaveTextContent(/temporarily unavailable|couldn’t load|couldn’t be saved|didn’t respond/);expect(screen.queryByRole('button',{name:/Booked shoot/})).not.toBeInTheDocument()})
 })
@@ -44,10 +70,10 @@ describe('Booking flow',()=>{
  it('creates a booking with persistent equipment IDs and a request ID',async()=>{const user=userEvent.setup();render(<LiveReservations create/>);await next(user);await user.click(await screen.findByRole('checkbox',{name:/Live camera/}));await next(user);await user.type(screen.getByLabelText('Reservation name'),'Campaign shoot');const submit=screen.getByRole('button',{name:'Create reservation'});await waitFor(()=>expect(submit).toBeEnabled());await user.click(submit);await waitFor(()=>expect(m.create).toHaveBeenCalledWith('org',expect.objectContaining({name:'Campaign shoot',equipmentIds:['camera'],requestId:expect.any(String)})));expect(await screen.findByText('Reservation created.')).toBeInTheDocument()})
  it('needs equipment before the details step',async()=>{const user=userEvent.setup();render(<LiveReservations create/>);await next(user);await screen.findByRole('checkbox',{name:/Live camera/});expect(screen.getByRole('button',{name:'Continue'})).toBeDisabled();expect(screen.getByText('Pick at least one item')).toBeInTheDocument()})
  it('edits a real booking using its current version',async()=>{const user=userEvent.setup();render(<LiveReservations/>);await openBooking(user);await user.click(screen.getByRole('button',{name:'Edit reservation'}));await next(user);await next(user);await user.clear(screen.getByLabelText('Reservation name'));await user.type(screen.getByLabelText('Reservation name'),'Updated shoot');const submit=screen.getByRole('button',{name:'Save reservation'});await waitFor(()=>expect(submit).toBeEnabled());await user.click(submit);await waitFor(()=>expect(m.edit).toHaveBeenCalledWith('booking',expect.objectContaining({name:'Updated shoot',version:1,requestId:expect.any(String)})))})
+ // The browser's own min/required checks would block saving a booking whose saved pickup has already passed, which the form allows; our inline date error covers the real mistakes.
+ it('checks dates itself instead of with browser validation bubbles',async()=>{const user=userEvent.setup();render(<LiveReservations/>);await openBooking(user);await user.click(screen.getByRole('button',{name:'Edit reservation'}));expect(screen.getByRole('form',{name:'Edit reservation'})).toHaveAttribute('novalidate')})
  it('moves the return with the pickup so a later pickup stays bookable',async()=>{render(<LiveReservations create/>);const starts=await screen.findByLabelText('Pick up') as HTMLInputElement,ends=screen.getByLabelText('Return') as HTMLInputElement,length=Date.parse(ends.value)-Date.parse(starts.value),later=new Date(Date.parse(starts.value)+86400000),text=new Date(later.getTime()-later.getTimezoneOffset()*60000).toISOString().slice(0,16);fireEvent.change(starts,{target:{value:text}});expect(Date.parse(ends.value)-Date.parse(text)).toBe(length);expect(screen.queryByText(/Choose a return time after pickup/)).not.toBeInTheDocument()})
  it('sets the return from a quick length',async()=>{const user=userEvent.setup();render(<LiveReservations create/>);const starts=await screen.findByLabelText('Pick up') as HTMLInputElement,ends=screen.getByLabelText('Return') as HTMLInputElement;await user.click(screen.getByRole('button',{name:'Full day'}));expect(Date.parse(ends.value)-Date.parse(starts.value)).toBe(86400000);expect(screen.getByRole('button',{name:'Full day'})).toHaveAttribute('aria-pressed','true')})
- it('lets a member add equipment in a category of their own',async()=>{const user=userEvent.setup();render(<LiveReservations create/>);await next(user);await screen.findByRole('checkbox',{name:/Live camera/});await user.click(screen.getByRole('button',{name:'Can’t find it? Add equipment'}));await user.type(screen.getByLabelText('Equipment name'),'Mavic 3');await user.selectOptions(screen.getByLabelText('Category'),'+ Add a new category…');await user.click(screen.getByRole('button',{name:'Add and select'}));expect(screen.getByRole('alert')).toHaveTextContent('Enter a category');expect(m.createEquipment).not.toHaveBeenCalled();await user.type(screen.getByLabelText('New category'),'Drones');await user.click(screen.getByRole('button',{name:'Add and select'}));await waitFor(()=>expect(m.createEquipment).toHaveBeenCalledWith('org',{equipmentCode:expect.stringMatching(/^DRO-/),name:'Mavic 3',category:'Drones'}))})
- it('offers categories the organization already uses',async()=>{m.inventory.mockResolvedValue({items:[item,{...item,id:'drone',name:'Drone',category:'Drones'}],nextCursor:null});const user=userEvent.setup();render(<LiveReservations create/>);await next(user);await screen.findByRole('checkbox',{name:/Drone/});await user.click(screen.getByRole('button',{name:'Can’t find it? Add equipment'}));expect(screen.getByRole('option',{name:'Drones'})).toBeInTheDocument()})
  it('lets an admin add equipment inside the booking and reserve it',async()=>{m.admin=true;m.inventory.mockResolvedValue({items:[],nextCursor:null});const user=userEvent.setup();render(<LiveReservations create/>);await next(user);await user.type(await screen.findByLabelText('Equipment name'),'Tripod{Enter}');await waitFor(()=>expect(m.createEquipment).toHaveBeenCalledWith('org',{equipmentCode:expect.stringMatching(/^CAM-[A-HJ-NP-Z2-9]{4}$/),name:'Tripod',category:'Camera & Accessories'}));expect(m.create).not.toHaveBeenCalled();expect(await screen.findByRole('checkbox',{name:/Tripod/})).toBeChecked();await next(user);await user.type(screen.getByLabelText('Reservation name'),'Campaign shoot');const submit=screen.getByRole('button',{name:'Create reservation'});await waitFor(()=>expect(submit).toBeEnabled());await user.click(submit);await waitFor(()=>expect(m.create).toHaveBeenCalledWith('org',expect.objectContaining({equipmentIds:['tripod']})))})
  it('keeps quick add behind a link once equipment exists',async()=>{m.admin=true;const user=userEvent.setup();render(<LiveReservations create/>);await next(user);await screen.findByRole('checkbox',{name:/Live camera/});expect(screen.queryByLabelText('Equipment name')).not.toBeInTheDocument();await user.click(screen.getByRole('button',{name:'Can’t find it? Add equipment'}));expect(screen.getByLabelText('Equipment name')).toBeInTheDocument()})
  it('shows a failed equipment add without losing the booking',async()=>{m.admin=true;m.inventory.mockResolvedValue({items:[],nextCursor:null});m.createEquipment.mockRejectedValue(new Error('private'));const user=userEvent.setup();render(<LiveReservations create/>);const starts=await screen.findByLabelText('Pick up') as HTMLInputElement,picked=starts.value;await next(user);await user.type(screen.getByLabelText('Equipment name'),'Tripod');await user.click(screen.getByRole('button',{name:'Add and select'}));expect(await screen.findByRole('alert')).toHaveTextContent(/temporarily unavailable|couldn’t load|couldn’t be saved|didn’t respond/);expect(screen.getByLabelText('Equipment name')).toHaveValue('Tripod');await user.click(screen.getByRole('button',{name:'Back'}));expect(screen.getByLabelText('Pick up')).toHaveValue(picked)})
@@ -72,6 +98,7 @@ describe('Booking flow',()=>{
   expect(screen.getByText('50 of 50 items selected')).toBeInTheDocument()
   expect(screen.getByRole('checkbox',{name:/^Item 51\b/})).toBeDisabled()
  })
+ it('keeps gear unpickable while availability is being checked',async()=>{let finish:(v:unknown)=>void=()=>undefined;m.availability.mockReturnValue(new Promise(r=>{finish=r}));const user=userEvent.setup();render(<LiveReservations create/>);await next(user);expect(await screen.findByRole('status')).toHaveTextContent('Checking availability');const list=document.querySelector('.rsv-items');expect(list).toHaveAttribute('aria-busy','true');expect(screen.queryByText(/Nothing is free/)).not.toBeInTheDocument();finish({items:[],nextCursor:null});await waitFor(()=>expect(document.querySelector('.rsv-items')).not.toHaveAttribute('aria-busy'))})
  it('folds conflicting gear away and keeps it unselectable',async()=>{m.availability.mockResolvedValue({items:[{id:'other',equipmentIds:['camera'],startsAt:start,endsAt:end}],nextCursor:null});const user=userEvent.setup();render(<LiveReservations create/>);await next(user);const fold=await screen.findByRole('button',{name:/Not available for these dates \(1\)/});expect(screen.queryByRole('checkbox',{name:/Live camera/})).not.toBeInTheDocument();await user.click(fold);expect(screen.getByRole('checkbox',{name:/Live camera/})).toBeDisabled();expect(m.create).not.toHaveBeenCalled()})
 })
 
@@ -84,7 +111,23 @@ describe('Client accounts in the booking flow',()=>{
 
 describe('Optimistic reservation cancel',()=>{
  function deferred(){let resolve!:(v:unknown)=>void,reject!:(e:unknown)=>void;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}}
- it('shows the booking as cancelled before the server confirms it',async()=>{const d=deferred();m.cancel.mockReturnValue(d.promise);const user=userEvent.setup();render(<LiveReservations/>);await openBooking(user);await user.click(screen.getByRole('button',{name:'Cancel reservation'}));await user.click(within(screen.getByRole('dialog',{name:'Cancel this reservation?'})).getByRole('button',{name:'Cancel reservation'}));expect(m.cancel).toHaveBeenCalledWith('org','booking');expect(screen.getByText('Cancelled')).toBeInTheDocument();expect(screen.queryByRole('button',{name:'Cancel reservation'})).not.toBeInTheDocument();m.reservations.mockResolvedValue({items:[{...reservation,status:'cancelled',version:2}],nextCursor:null});d.resolve({...reservation,status:'cancelled',version:2});expect(await screen.findByText('Reservation cancelled.')).toBeInTheDocument();expect(screen.getByText('Cancelled')).toBeInTheDocument()})
+ it('shows the booking as cancelled before the server confirms it',async()=>{const d=deferred();m.cancel.mockReturnValue(d.promise);const user=userEvent.setup();render(<LiveReservations/>);await openBooking(user);await user.click(screen.getByRole('button',{name:'Cancel reservation'}));await user.click(within(screen.getByRole('dialog',{name:'Cancel this reservation?'})).getByRole('button',{name:'Cancel reservation'}));expect(m.cancel).toHaveBeenCalledWith('org','booking',1);expect(screen.getByText('Cancelled')).toBeInTheDocument();expect(screen.queryByRole('button',{name:'Cancel reservation'})).not.toBeInTheDocument();m.reservations.mockResolvedValue({items:[{...reservation,status:'cancelled',version:2}],nextCursor:null});d.resolve({...reservation,status:'cancelled',version:2});expect(await screen.findByText('Reservation cancelled.')).toBeInTheDocument();expect(screen.getByText('Cancelled')).toBeInTheDocument()})
  it('asks before cancelling, names the booking and keeps it when declined',async()=>{const user=userEvent.setup();render(<LiveReservations/>);await openBooking(user);await user.click(screen.getByRole('button',{name:'Cancel reservation'}));const dialog=screen.getByRole('dialog',{name:'Cancel this reservation?'});expect(dialog).toHaveAccessibleDescription(/can’t be undone/);await user.click(within(dialog).getByRole('button',{name:'Keep reservation'}));expect(m.cancel).not.toHaveBeenCalled();await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());expect(screen.getByRole('button',{name:'Cancel reservation'})).toBeEnabled()})
  it('restores the booking and explains the failure when cancelling fails',async()=>{const d=deferred();m.cancel.mockReturnValue(d.promise);const user=userEvent.setup();render(<LiveReservations/>);await openBooking(user);await user.click(screen.getByRole('button',{name:'Cancel reservation'}));await user.click(within(screen.getByRole('dialog',{name:'Cancel this reservation?'})).getByRole('button',{name:'Cancel reservation'}));expect(screen.getByText('Cancelled')).toBeInTheDocument();d.reject(new Error('private detail'));expect(await screen.findByRole('alert')).toHaveTextContent(/temporarily unavailable|couldn’t load|couldn’t be saved|didn’t respond/);expect(screen.queryByText('Cancelled')).not.toBeInTheDocument();expect(screen.getAllByText('Reserved').length).toBeGreaterThan(0);expect(screen.getByRole('button',{name:'Cancel reservation'})).toBeEnabled();expect(screen.queryByText('Reservation cancelled.')).not.toBeInTheDocument()})
+})
+
+it('LOGIC-020: keeps the exact saved timestamps during a name-only edit',async()=>{
+ const saved={...reservation,startsAt:new Date(Date.now()+86400000).toISOString().replace(/:\d{2}\.\d{3}Z$/,':25.123Z'),endsAt:new Date(Date.now()+90000000).toISOString().replace(/:\d{2}\.\d{3}Z$/,':27.456Z')}
+ m.reservations.mockResolvedValue({items:[saved],nextCursor:null})
+ const user=userEvent.setup()
+ render(<LiveReservations/>)
+ await openBooking(user)
+ await user.click(screen.getByRole('button',{name:'Edit reservation'}))
+ await next(user)
+ await next(user)
+ const name=screen.getByLabelText('Reservation name')
+ await user.clear(name)
+ await user.type(name,'Updated shoot')
+ await user.click(screen.getByRole('button',{name:'Save reservation'}))
+ await waitFor(()=>expect(m.edit).toHaveBeenCalledWith(saved.id,expect.objectContaining({startsAt:saved.startsAt,endsAt:saved.endsAt})))
 })

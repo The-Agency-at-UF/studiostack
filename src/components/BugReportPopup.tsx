@@ -8,6 +8,7 @@ import {errorText} from '../api/errorText';
 import {authConfiguration} from '../auth/cognito';
 import type {ApiBugReport,FeedbackKind} from '../types/database-api';
 import { HiOutlineBugAnt, HiOutlineLightBulb, HiOutlineXMark, HiOutlineCheckCircle, HiOutlineExclamationCircle } from "react-icons/hi2";
+import {createPreviewDatabaseApi} from '../preview/database';
 import { db, collection, addDoc, serverTimestamp } from '../data/localStore';
 import { dateLabel } from '../format'
 import { Button } from './workspace/WorkspaceUI'
@@ -59,12 +60,12 @@ function BugReportPopup({ userEmail, open, onOpenChange, kind = 'bug', showTrigg
         status: "Open",
       };
 
-      if(session.mode==='authenticated'){
+      if(session.mode==='authenticated'||session.mode==='preview'){
         const organizationId=session.selectedOrganizationId??session.organizations?.[0]?.id
-        if(!organizationId||!session.getAccessToken)throw new Error('Choose an organization in your account before sending feedback.')
+        if(!organizationId||session.mode!=='preview'&&!session.getAccessToken)throw new Error('Choose an organization in your account before sending feedback.')
         const payload={kind,title:title.trim(),description:description.trim(),pagePath:pathname||'/'},key=JSON.stringify(payload)
         if(request.current?.key!==key)request.current={key,id:crypto.randomUUID()}
-        await createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:session.getAccessToken}).submitBugReport(organizationId,{...payload,requestId:request.current.id})
+        await (session.mode==='preview'?createPreviewDatabaseApi(session.previewPersonId):createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:session.getAccessToken!})).submitBugReport(organizationId,{...payload,requestId:request.current.id})
         request.current=null
       }else await addDoc(collection(db, text.collection), reportData);
       setSubmitted(true);
@@ -83,9 +84,9 @@ function BugReportPopup({ userEmail, open, onOpenChange, kind = 'bug', showTrigg
 
   async function loadHistory(){
     const organizationId=session.selectedOrganizationId??session.organizations?.[0]?.id
-    if(!organizationId||!session.getAccessToken)return
+    if(!organizationId||session.mode!=='preview'&&!session.getAccessToken)return
     const generation=historyGeneration.current;setHistoryLoading(true);setHistoryError('')
-    try{const api=createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:session.getAccessToken}),items:ApiBugReport[]=[];let after:string|undefined;do{const result=await api.bugReports(organizationId,{limit:100,after},kind);items.push(...result.items);after=result.nextCursor??undefined}while(after);if(generation===historyGeneration.current)setHistory(items)}catch{if(generation===historyGeneration.current)setHistoryError('Could not load your reports. Try again.')}finally{if(generation===historyGeneration.current)setHistoryLoading(false)}
+    try{const api=session.mode==='preview'?createPreviewDatabaseApi(session.previewPersonId):createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:session.getAccessToken!}),items:ApiBugReport[]=[];let after:string|undefined;do{const result=await api.bugReports(organizationId,{limit:100,after},kind);items.push(...result.items);after=result.nextCursor??undefined}while(after);if(generation===historyGeneration.current)setHistory(items)}catch{if(generation===historyGeneration.current)setHistoryError('Could not load your reports. Try again.')}finally{if(generation===historyGeneration.current)setHistoryLoading(false)}
   }
 
   // Closing (Escape, the backdrop, Close or the X) keeps an unsent draft for next time; only a sent report or Discard clears it.
@@ -105,7 +106,7 @@ function BugReportPopup({ userEmail, open, onOpenChange, kind = 'bug', showTrigg
       <button type="button" aria-label="Close dialog" className="ws-feedback-close" onClick={close}><HiOutlineXMark aria-hidden="true" /></button>
       {!submitted && !error ? <form className="ws-feedback-form" noValidate onSubmit={e => { e.preventDefault(); if (!isSubmitting) void handleSubmit() }}>
         <h2 id={`${fieldId}-heading`}>{text.heading}</h2>
-        {session.mode==='authenticated'&&<details className="ws-feedback-history" onToggle={e=>{if(e.currentTarget.open)void loadHistory()}}><summary>{text.history}</summary>{historyLoading&&<p className="ws-shimmer-text" role="status">Loading reports…</p>}{historyError&&<p role="alert">{historyError} <Button variant="link" onClick={()=>void loadHistory()}>Try again</Button></p>}{!historyLoading&&!historyError&&!history.length&&<p>{text.empty}</p>}<ul>{history.map(report=><li key={report.id}><strong>{report.title}</strong><p>{report.description}</p><small>{dateLabel(report.createdAt)} · {report.pagePath}</small></li>)}</ul></details>}
+        {(session.mode==='authenticated'||session.mode==='preview')&&<details className="ws-feedback-history" onToggle={e=>{if(e.currentTarget.open)void loadHistory()}}><summary>{text.history}</summary>{historyLoading&&<p role="status">Loading reports…</p>}{historyError&&<p role="alert">{historyError} <Button variant="link" onClick={()=>void loadHistory()}>Try again</Button></p>}{!historyLoading&&!historyError&&!history.length&&<p>{text.empty}</p>}<ul>{history.map(report=><li key={report.id}><strong>{report.title}</strong><p>{report.description}</p><small>{dateLabel(report.createdAt)} on {report.pagePath}</small></li>)}</ul></details>}
         <label className="ws-field" htmlFor={`${fieldId}-title`}>Title<span className="ws-sr-only"> (required)</span>
           <input id={`${fieldId}-title`} type="text" placeholder={text.titlePlaceholder} maxLength={160} required aria-invalid={missing.includes('title') || undefined} aria-describedby={missing.includes('title') ? `${fieldId}-missing` : undefined} value={title} onChange={(e) => { setTitle(e.target.value); setMissing(''); }} />
         </label>

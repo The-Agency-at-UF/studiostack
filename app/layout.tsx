@@ -16,7 +16,8 @@ import '../src/views/Production/Production.css'
 import '../src/views/Account/Account.css'
 import '../src/views/Organization/OrganizationDirectory.css'
 import '../src/views/Organization/OrganizationHeader.css'
-import AppShell from '../src/components/AppShell'
+import '../src/views/About/About.css'
+import RootShell from '../src/components/RootShell'
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
 
@@ -25,8 +26,8 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, view
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://main.dxs0q7vrz4oko.amplifyapp.com'),
-  // Pages set their own title; the template adds the product name ("Reservations · StudioStack").
-  title: { default: 'Home · StudioStack', template: '%s · StudioStack' },
+  // Each page names itself in a sibling layout.tsx so open browser tabs can be told apart.
+  title: { default: 'Home | StudioStack', template: '%s | StudioStack' },
   description: 'Production equipment operations for The Agency at UF',
   icons: { icon: { url: '/favicon.svg', type: 'image/svg+xml' } },
   openGraph: { siteName: 'StudioStack', type: 'website' },
@@ -36,7 +37,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" data-scroll-behavior="smooth">
-      <body><AppShell>{children}</AppShell></body>
+      <body><RootShell>{children}</RootShell></body>
     </html>
   )
 }

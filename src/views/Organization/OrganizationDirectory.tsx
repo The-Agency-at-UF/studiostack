@@ -3,12 +3,15 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { HiOutlineMagnifyingGlass, HiOutlinePlus, HiOutlineXMark } from 'react-icons/hi2'
+import {canChangeMemberAccess} from '../../accounts/member-permissions'
+import {createPreviewDatabaseApi} from '../../preview/database'
 import { createDatabaseApiClient, DatabaseApiClientError } from '../../api/database'
 import { authConfiguration } from '../../auth/cognito'
 import { useAppSession } from '../../context/AppSessionContext'
-import { Button, DetailPanel, EmptyState, Field, FieldError, Notice, Select, ShowMore, Skeleton, StatusLabel, TableRegion } from '../../components/workspace/WorkspaceUI'
-import { usePaged } from '../../components/workspace/usePaged'
+import { DetailPanel, EmptyState, Notice, Select, Skeleton, StatusLabel, TableRegion, Button, Field, FieldError } from '../../components/workspace/WorkspaceUI'
 import { isBlank, notEmail } from '../../components/workspace/fieldCheck'
+import { Pagination } from '../../components/workspace/Pagination'
+import { usePagination } from '../../components/workspace/usePagination'
 import { useToast } from '../../components/workspace/Toast'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import type { AccountClient } from '../../api/accounts'
@@ -40,8 +43,8 @@ const roleLabel: Record<Role, string> = { owner: 'Owner', admin: 'Admin', member
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 export default function OrganizationDirectory() {
-  const session = useAppSession(), org = session.selectedOrganizationId ?? session.organizations?.[0]?.id
-  const api = useMemo(() => org && session.getAccessToken ? createDatabaseApiClient({ baseUrl: authConfiguration().apiUrl, getAccessToken: session.getAccessToken }).accounts(org) : null, [org, session.getAccessToken])
+  const session = useAppSession(), org = session.selectedOrganizationId ?? session.organizations?.[0]?.id ?? (session.mode==='preview'?'preview':undefined)
+  const api = useMemo(() => session.mode==='preview'?createPreviewDatabaseApi(session.previewPersonId).accounts('preview'):org && session.getAccessToken ? createDatabaseApiClient({ baseUrl: authConfiguration().apiUrl, getAccessToken: session.getAccessToken }).accounts(org) : null, [org, session.getAccessToken,session.mode,session.previewPersonId])
   const [settings, setSettings] = useState<OrganizationSettings | null>(null)
   const [people, setPeople] = useState<Person[]>([])
   const [pendingInvitations, setPendingInvitations] = useState(0)
@@ -115,11 +118,11 @@ export default function OrganizationDirectory() {
   const manager = owner || settings?.role === 'admin'
   const me = session.email?.trim().toLowerCase()
   const sorted = [...people].sort((a, b) => rank[a.role] - rank[b.role] || a.name.localeCompare(b.name))
-  const adminCount = people.filter(p => p.role !== 'member').length
   const query = search.trim().toLowerCase()
   const visible = sorted.filter(p => `${p.name} ${p.email ?? ''}`.toLowerCase().includes(query)
     && (roleFilter === 'all' || (roleFilter === 'admins') === (p.role !== 'member')))
-  const peoplePage = usePaged(visible, 50, `${query}|${roleFilter}`)
+  const { pageRows, pagination } = usePagination(visible, [org, query, roleFilter])
+  const paginated = pagination.hasPrevious || pagination.hasNext
   // Owners manage everyone; admins manage everyone except owners. Nobody changes their own access here.
   // The server marks the caller's own row. An email can sit on an older duplicate account, so it is
   // only a fallback for an API that does not send the mark yet.
@@ -136,7 +139,6 @@ export default function OrganizationDirectory() {
 
   return <main className="org-directory workspace-surface">
     <OrganizationHeader settings={settings} active="people"
-      summary={settings && <>{people.length} {people.length === 1 ? 'person' : 'people'} · {plural(adminCount, 'admin')} · You&apos;re {settings.role === 'member' ? 'a member' : `an ${settings.role}`}</>}
       action={manager && <Button variant="primary" className="org-directory-invite" aria-expanded={inviting} aria-controls="org-invite" onClick={() => setInviting(open => !open)}><HiOutlinePlus aria-hidden="true" />Invite people</Button>} />
     {error && <Notice kind="error" action={!settings && !loading && <Button onClick={() => setAttempt(n => n + 1)}>Retry</Button>}>{error}</Notice>}
     {loading && <Skeleton label="Loading organization…" variant="row" count={4} />}
@@ -152,7 +154,6 @@ export default function OrganizationDirectory() {
       <section className="org-directory-card org-directory-people" aria-labelledby="org-people">
         <div className="org-directory-card-heading">
           <h2 id="org-people" tabIndex={-1}>People</h2>
-          <p>{owner ? 'Change anyone’s role or remove them from Manage.' : manager ? 'Owners and admins manage people. Only owners can change an owner.' : 'Owners and admins manage people and settings.'}</p>
         </div>
         <div className="org-directory-filters">
           <label className="org-directory-search"><HiOutlineMagnifyingGlass aria-hidden="true" /><input aria-label="Search people" placeholder={manager ? 'Search by name or email' : 'Search by name'} value={search} onChange={event => setSearch(event.target.value)} /></label>
@@ -163,7 +164,7 @@ export default function OrganizationDirectory() {
         {visible.length ? <TableRegion label="People in this organization" className="org-directory-table">
           <table>
             <thead><tr><th scope="col">Person</th><th scope="col">Role</th>{manager && <th scope="col"><span className="ws-sr-only">Manage</span></th>}</tr></thead>
-            <tbody>{peoplePage.shown.map(person => {
+            <tbody>{pageRows.map(person => {
               const you = isYou(person), open = selected?.id === person.id
               return <tr key={person.id} className={open ? 'is-selected' : undefined}>
                 <td><div className="org-directory-person">
@@ -178,15 +179,16 @@ export default function OrganizationDirectory() {
               </tr>
             })}</tbody>
           </table>
-        <ShowMore remaining={peoplePage.remaining} next={peoplePage.next} onMore={peoplePage.more} noun="people" /></TableRegion> : <EmptyState title={filtered ? 'No one matches these filters.' : 'No one has joined yet.'} />}
-        <div className="org-directory-footer">
+        </TableRegion> : <EmptyState title={filtered ? 'No one matches these filters.' : 'No one has joined yet.'} />}
+        <Pagination label="People" pagination={pagination} />
+        {(manager || filtered || !paginated) && <div className="org-directory-footer">
           {manager ? (pendingInvitations
             ? <Link href="/organization/settings#invitations">{plural(pendingInvitations, 'pending invitation')}</Link>
             : <span>No pending invitations</span>) : <span />}
-          <span>Showing {visible.length} of {people.length}</span>
-        </div>
+          {(!paginated || filtered) && <span>{paginated ? `${visible.length} of ${people.length} people match` : `Showing ${visible.length} of ${people.length}`}</span>}
+        </div>}
       </section>
-      {selected && <PersonPanel key={selected.id} person={selected} owner={owner} busy={busy} organization={settings.name} change={change} onClose={closePanel} />}
+      {selected && <PersonPanel key={selected.id} person={selected} owner={owner} canRemove={canChangeMemberAccess(settings.role,selected.role)} busy={busy} organization={settings.name} change={change} onClose={closePanel} />}
       </div>
     </>}
   </main>
@@ -227,7 +229,7 @@ const roleDetails: Record<Role, string> = {
   admin: 'Also manages people, equipment and settings.',
   owner: 'Full control, including other owners and the organization’s email domains.',
 }
-function PersonPanel({ person, owner, busy, organization, change, onClose }: { person: Person; owner: boolean; busy: boolean; organization: string; change: Change; onClose: () => void }) {
+function PersonPanel({ person, owner, canRemove, busy, organization, change, onClose }: { person: Person; owner: boolean;canRemove:boolean; busy: boolean; organization: string; change: Change; onClose: () => void }) {
   // The draft belongs to the version it was made against, so a reload after saving shows the confirmed role.
   const [draft, setDraft] = useState<{ version?: number; role: Role } | null>(null)
   const [confirm, setConfirm] = useState<'remove' | 'owner' | null>(null)
@@ -262,17 +264,17 @@ function PersonPanel({ person, owner, busy, organization, change, onClose }: { p
         </fieldset>
         <Button type="submit" variant="primary" disabled={busy || role === person.role}>Save role</Button>
       </form>
-      <section className="org-person-section" aria-labelledby="org-person-remove">
+      {canRemove&&<section className="org-person-section" aria-labelledby="org-person-remove">
         <h3 id="org-person-remove">Remove from {organization}</h3>
         <p className="org-person-note">They lose access to this organization. Their reservations and history are kept, and you can invite them back.</p>
         <Button variant="danger" disabled={busy} onClick={() => setConfirm('remove')}>Remove from organization</Button>
-      </section>
+      </section>}
     </div>
     {confirm === 'remove' && <ConfirmDialog title={`Remove from ${organization}?`} subject={person.name} confirmLabel={`Remove ${person.name}`} cancelLabel="Keep member" returnFocus={() => document.getElementById('org-people')}
       description="They lose access to this organization and its productions right away. Their reservations and history are kept. To bring them back, send a new invitation."
       onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); change(person, 'member', 'suspended', `${person.name} was removed from ${organization}.`) }} />}
     {confirm === 'owner' && <ConfirmDialog title="Make this person an owner?" subject={person.name} confirmLabel="Make owner"
-      description="Owners can change anyone’s role or access, including other owners, and manage the organization’s email domains."
+      description="Owners manage roles, remove members and admins, and manage the organization’s email domains. Another owner must change an owner’s role before removal."
       onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); change(person, 'owner', 'active', `${person.name} is now an owner.`) }} />}
   </DetailPanel>
 }

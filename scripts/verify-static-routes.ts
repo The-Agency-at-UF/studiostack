@@ -36,5 +36,12 @@ export async function verifyStaticRoutes(origin:string,directory='out',send:type
       if(url.endsWith('.txt')&&response.headers.get('content-type')?.includes('text/html'))throw new Error(`Static route data received HTML: ${url}`)
     }))
   }
+  // Hosting serves the app's not-found page for unknown paths through the Amplify rule
+  // `/<*>` -> `/404.html` (404-200). Without it, unknown paths are an empty 404.
+  const notFound=await readFile(join(root,'404.html')).catch(()=>null)
+  if(notFound){
+    const response=await send(new URL('/studiostack-missing-route-check/',origin),{signal:AbortSignal.timeout(15_000),cache:'no-store'})
+    if(response.status!==404||!Buffer.from(await response.arrayBuffer()).equals(notFound))throw new Error('Unknown paths do not serve 404.html: add the hosting rule /<*> -> /404.html (404-200)')
+  }
   return {routes,files:files.size}
 }

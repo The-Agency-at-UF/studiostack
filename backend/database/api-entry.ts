@@ -1,5 +1,6 @@
 import {feedbackRequest,feedbackTask} from '../email/feedback'
 import {alertOutboxRequest,alertOutboxTask} from '../alerts/outbox'
+import {reconcileAlertsTask} from '../alerts/reconciliation'
 import {bugReportOutboxRequest,bugReportOutboxTask} from '../bug-reports/outbox'
 import { outboxTask, parseOutboxRequest } from '../production/outbox'
 import {directoryRequest,directoryTask} from '../accounts/directory'
@@ -13,6 +14,7 @@ import { apiConfiguration, createDatabaseApiHandler } from './api'
 import { createApiRepository } from './api-repository'
 import { createPhotoStorage } from './photo-storage'
 import { retentionTask } from './retention'
+import { deletionRequest, deletionTask } from '../accounts/deletion'
 
 let cachedRuntime: {
   config: ReturnType<typeof databaseConfig>
@@ -36,10 +38,12 @@ function getRuntime() {
 /** IAM-only maintenance tasks, invoked with a `task` name and never through API Gateway. */
 const tasks = new Map<string, (client: DatabaseClient, input: unknown) => Promise<unknown>>([
   ['email-feedback', (client, input) => feedbackTask(client, feedbackRequest(input))],
+  ['app-alert-reconciliation', reconcileAlertsTask],
   ['app-alert-outbox', (client, input) => alertOutboxTask(client, alertOutboxRequest(input))],
   ['bug-report-outbox', (client, input) => bugReportOutboxTask(client, bugReportOutboxRequest(input))],
   ['account-invitation-queue', (client, input) => invitationQueueTask(client, invitationQueueRequest(input))],
   ['account-directory', (client, input) => directoryTask(client, directoryRequest(input, process.env.COGNITO_USER_POOL_ID ?? ''))],
+  ['account-deletion', (client, input) => deletionTask(client, deletionRequest(input, process.env.COGNITO_USER_POOL_ID ?? ''))],
   ['production-outbox', (client, input) => outboxTask(client, parseOutboxRequest(input))],
   ['database-retention', retentionTask],
 ])

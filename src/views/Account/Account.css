@@ -5,7 +5,6 @@
 .account-page h2 { font-size:var(--text-base); }
 
 .account-header { display:flex; align-items:center; gap:var(--space-4); margin-bottom:var(--space-8); }
-.account-header .ws-context { margin:0 0 var(--space-1); }
 .account-avatar { flex:none; display:flex; align-items:center; justify-content:center; width:56px; height:56px; border-radius:50%; background:var(--accent); color:var(--on-frame); font-size:var(--text-lg); font-weight:var(--weight-bold); }
 .account-subtitle { margin:var(--space-1) 0 0; color:var(--muted); }
 
@@ -79,5 +78,5 @@
 .account-toggle input { flex:none; width:1.125rem; height:1.125rem; accent-color:var(--accent); }
 @media (max-width:767px) {
   /* Shadow on the edge with more sections, so the scrolled-off tabs are discoverable. */
-  .account-sections { --scroll-cover:var(--canvas); --scroll-cover-fade:var(--canvas) 30%,color-mix(in srgb,var(--canvas) 62%,transparent) 52%,color-mix(in srgb,var(--canvas) 24%,transparent) 76%,transparent; --scroll-shadow-fade:#19171e2e,#19171e1f 25%,#19171e0f 50%,#19171e05 75%,transparent; background-image:linear-gradient(to right,var(--scroll-cover-fade)),linear-gradient(to left,var(--scroll-cover-fade)),radial-gradient(farthest-side at 0 50%,var(--scroll-shadow-fade)),radial-gradient(farthest-side at 100% 50%,var(--scroll-shadow-fade)); background-position:left center,right center,left center,right center; background-size:32px 100%,32px 100%,12px 100%,12px 100%; background-repeat:no-repeat; background-attachment:local,local,scroll,scroll; }
+  .account-sections { background-image:linear-gradient(to right,var(--canvas) 30%,transparent),linear-gradient(to left,var(--canvas) 30%,transparent),radial-gradient(farthest-side at 0 50%,#19171e2e,transparent),radial-gradient(farthest-side at 100% 50%,#19171e2e,transparent); background-position:left center,right center,left center,right center; background-size:32px 100%,32px 100%,12px 100%,12px 100%; background-repeat:no-repeat; background-attachment:local,local,scroll,scroll; }
 }

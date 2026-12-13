@@ -1,9 +1,6 @@
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 
-// Each page has its own title, so tabs, history and screen readers can tell pages apart.
-export const metadata: Metadata = { title: 'New reservation' }
+export const metadata: Metadata = { title: 'Book gear' }
 
-export default function Layout({ children }: { children: ReactNode }) {
-  return children
-}
+export default function Layout({ children }: { children: ReactNode }) { return children }

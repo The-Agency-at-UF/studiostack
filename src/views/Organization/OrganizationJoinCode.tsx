@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AccountClient } from '../../api/accounts'
 import type { JoinCode } from '../../types/accounts'
-import { Button, Notice } from '../../components/workspace/WorkspaceUI'
+import { Notice, Button } from '../../components/workspace/WorkspaceUI'
 import { useToast } from '../../components/workspace/Toast'
 
 export default function OrganizationJoinCode({ api, name }: { api: AccountClient; name: string }) {
@@ -45,7 +45,7 @@ export default function OrganizationJoinCode({ api, name }: { api: AccountClient
     <div className="org-directory-join-row">
       <div className="org-directory-join-value">
         <h2 id="org-join-code-title">Join code</h2>
-        {loading ? <p className="ws-shimmer-text" role="status">Loading join code…</p> : code?.code && <code aria-label="Organization join code">{code.code}</code>}
+        {loading ? <p role="status">Loading join code…</p> : code?.code && <code aria-label="Organization join code">{code.code}</code>}
       </div>
       {!loading && (code?.code ? <div className="org-directory-code-actions">
         <Button onClick={() => void copy()}>{copied ? 'Copied' : 'Copy code'}</Button>

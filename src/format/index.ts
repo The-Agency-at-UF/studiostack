@@ -20,8 +20,14 @@ export const dateLabel = (value: string | number | Date | null | undefined, { ut
 /** The reader's own calendar day as YYYY-MM-DD, matching what <input type="date"> shows. */
 export const localToday = (now: Date = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 
+/** The short name of the reader's time zone, e.g. "EST". */
+export const timeZoneLabel = (now: Date = new Date()) => new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(now).find(p => p.type === 'timeZoneName')?.value ?? ''
+
 /** Turns stored values such as "high" or "in_progress" into "High" and "In progress". */
 export const titleCase = (value: string | null | undefined) => { if (!value) return ''; const text = value.replace(/_/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1) }
+
+/** 1234567 → "1,234,567". */
+export const countLabel = (value: number) => value.toLocaleString()
 
 /** 20480 → "20 KB"; 21000000 → "21 MB". */
 export const bytesLabel = (bytes: number) => {

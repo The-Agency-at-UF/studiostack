@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react'
 import {allPages,useLiveOrganization} from './live'
 import type {EquipmentReservation} from '../../types/equipment'
 
-/** A confirmed checkout past its return time. Reservations, the sidebar badge and the alert sweep share this rule. */
+/** A confirmed checkout past its return time. Matches the overdue alert sweep in backend/alerts/records.ts. */
 export const isOverdueReservation=(r:EquipmentReservation,now=Date.now())=>r.status==='confirmed'&&r.fulfillmentStatus==='checked_out'&&Date.parse(r.endsAt)<now
 
 const REFRESH_MS=60000
