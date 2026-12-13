@@ -188,15 +188,16 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
           if (requestHash !== fingerprint) throw new ApiError(409, 'Request ID was already used with different reservation details')
           return reservation
         }
-        const overdue = await client.query("SELECT id FROM app.reservations WHERE organization_id=$1 AND user_id=$2 AND status='confirmed' AND fulfillment_status='checked_out' AND ends_at<$3 LIMIT 1", [organizationId,user.id,new Date(now()).toISOString()])
+        const items = await client.query<{ id: string; status: string; condition: string }>('SELECT id, status, condition FROM app.inventory WHERE organization_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE', [organizationId, input.equipmentIds])
+        if (items.rows.length !== input.equipmentIds.length || items.rows.some(item => !isServiceable(item))) throw new ApiError(409, 'Equipment is missing or out of service')
+        const checkedAt = now()
+        const overdue = await client.query("SELECT id FROM app.reservations WHERE organization_id=$1 AND user_id=$2 AND status='confirmed' AND fulfillment_status='checked_out' AND ends_at<$3 LIMIT 1", [organizationId,user.id,new Date(checkedAt).toISOString()])
         if (overdue.rows.length && !['owner','admin'].includes(membership.role)) throw new ApiError(409, 'Return your overdue equipment before making a new reservation')
         const policy=(await client.query('SELECT reservation_days AS days FROM app.organizations WHERE id=$1',[organizationId])).rows[0]
         if(!policy||Date.parse(input.endsAt)-Date.parse(input.startsAt)>policy.days*86400000)throw new ApiError(400,'Reservation exceeds the organization maximum length')
-        if (Date.parse(input.startsAt) < now()) throw new ApiError(400, 'Reservations must start in the future')
-        const items = await client.query<{ id: string; status: string; condition: string }>('SELECT id, status, condition FROM app.inventory WHERE organization_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE', [organizationId, input.equipmentIds])
-        if (items.rows.length !== input.equipmentIds.length || items.rows.some(item => !isServiceable(item))) throw new ApiError(409, 'Equipment is missing or out of service')
+        if (Date.parse(input.startsAt) < checkedAt) throw new ApiError(400, 'Reservations must start in the future')
         const conflicts = await client.query(`SELECT 1 FROM app.reservation_items i JOIN app.reservations r ON r.organization_id = i.organization_id AND r.id = i.reservation_id
-          WHERE i.organization_id = $1 AND i.equipment_id = ANY($2::uuid[]) AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND ((r.starts_at < $4::timestamptz AND r.ends_at > $3::timestamptz) OR (r.fulfillment_status='checked_out' AND r.ends_at<now())) LIMIT 1`, [organizationId, input.equipmentIds, input.startsAt, input.endsAt])
+          WHERE i.organization_id = $1 AND i.equipment_id = ANY($2::uuid[]) AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND ((least(r.starts_at,r.checked_out_at) < $4::timestamptz AND r.ends_at > $3::timestamptz) OR (r.fulfillment_status='checked_out' AND r.ends_at<$5)) LIMIT 1`, [organizationId, input.equipmentIds, input.startsAt, input.endsAt, new Date(checkedAt)])
         if (conflicts.rows.length) throw new ApiError(409, 'Equipment is already reserved for this time')
         if(input.clientAccountId){const c=await client.query('SELECT id FROM app.client_accounts WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL FOR SHARE',[organizationId,input.clientAccountId]);if(!c.rows.length)throw new ApiError(400,'Choose an active client account in this organization')}
         const inserted = await client.query<{ id: string }>('INSERT INTO app.reservations (organization_id, user_id, name, starts_at, ends_at, request_id, request_hash,client_account_id) VALUES ($1, $2, $3, $4, $5, $6, $7,$8) RETURNING id', [organizationId, user.id, input.name, input.startsAt, input.endsAt, input.requestId, fingerprint,input.clientAccountId??null])

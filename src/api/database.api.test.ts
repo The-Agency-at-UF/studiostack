@@ -271,7 +271,8 @@ describe('tenant authorization and atomic repository operations', () => {
     expect(fixture.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK')
   })
   it('leaves permission and unknown driver errors to the redacted unavailable path', () => {
-    for (const error of [{ code: '42501' }, { code: '40001' }, new Error('PRIVATE'), null]) expect(constraintError(error)).toBeUndefined()
+    for (const code of ['40001','40P01','23P01']) expect(constraintError({code})).toMatchObject({status:409})
+    for (const error of [{ code: '42501' }, new Error('PRIVATE'), null]) expect(constraintError(error)).toBeUndefined()
   })
 })
 
