@@ -83,7 +83,18 @@ export function createPreviewDatabaseApi(person=defaultPreviewPerson):PreviewDat
   cancelReservation:async(_org,id,version)=>mutateWorkspace(s=>{memberFor(person,s);const r=s.reservations.find(r=>r.id===id)??missing();if(!previewAdmin(person,s)&&r.userId!==person)return missing();if(r.status==='cancelled'&&r.version===version+1)return r;previewVersion(r,version);if(r.fulfillmentStatus!=='reserved')throw new PreviewError('Return equipment before closing this reservation.');if(r.status!=='cancelled'){r.status='cancelled';r.version++;event(s,person,'reservation_cancelled',{}, {reservationId:id})}return r}),
   equipment:()=>({
    availability:async(startsAt,endsAt)=>page(current().reservations.filter(r=>r.status==='confirmed'&&r.fulfillmentStatus!=='returned'&&(isOverdue(r)||r.startsAt<endsAt&&r.endsAt>startsAt)).map(r=>({id:r.id,equipmentIds:r.equipmentIds,startsAt:r.startsAt,endsAt:r.endsAt,fulfillmentStatus:r.fulfillmentStatus as 'reserved'|'checked_out'}))),
-   activity:async id=>{const s=current();reservation(s,id);return page(previewAdmin(person,s)?s.events.filter(e=>e.reservationId===id):[])},
+   activity:async id=>{
+     const s=current()
+     reservation(s,id)
+     const history=page(previewAdmin(person,s)?s.events.filter(e=>e.reservationId===id):[])
+     for(const event of history.items){
+       if(event.kind!=='returned'||!Array.isArray(event.details.conditions))continue
+       for(const c of event.details.conditions){
+         if(c.returnPhotoId)c.returnPhotoUrl=(await previewFileUrl(previewPhotoKey(c.returnPhotoId))).url
+       }
+     }
+     return history
+   },
    edit:async(id,input)=>mutate({id,input},input.requestId,s=>{const r=reservation(s,id,true);previewVersion(r,input.version);if(r.status!=='confirmed'||r.fulfillmentStatus==='returned')throw new PreviewError('This booking is closed.');if(r.fulfillmentStatus==='checked_out'&&(r.startsAt!==input.startsAt||JSON.stringify([...r.equipmentIds].sort())!==JSON.stringify([...input.equipmentIds].sort())))throw new PreviewError('Checked-out bookings keep their start and equipment.');validateBooking(s,input,r);Object.assign(r,{name:text(input.name,120),startsAt:input.startsAt,endsAt:input.endsAt,equipmentIds:input.equipmentIds,clientAccountId:input.clientAccountId,version:r.version+1});event(s,person,'reservation_edited',{name:r.name},{reservationId:id});return r}),
    checkout:(id,input)=>handoff(id,input,false),return:(id,input)=>handoff(id,input,true),
   }),
