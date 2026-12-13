@@ -178,11 +178,13 @@ describe('production workspace',()=>{
   it('asks in a themed dialog before denying a brief',async()=>{
     const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'})
     await user.selectOptions(screen.getByRole('combobox',{name:/Preview account/}),'preview-reviewer');await screen.findByRole('tab',{name:'Decisions & delivery'})
-    await user.click(screen.getByRole('button',{name:'Campus stories'}));await screen.findByRole('button',{name:'Deny brief'})
+    await user.click(screen.getByRole('button',{name:'Campus stories'}));await user.click(await screen.findByRole('button',{name:'Review & decide'}))
+    await user.click(within(screen.getByRole('group',{name:'Decision'})).getByRole('button',{name:'Deny'}))
+    expect(screen.getByRole('button',{name:'Deny brief'})).toBeDisabled()
     await user.type(screen.getByLabelText('Comment / decision reason'),'Out of scope this term')
     await user.click(screen.getByRole('button',{name:'Deny brief'}))
     await user.click(within(await screen.findByRole('dialog',{name:'Deny this production request?'})).getByRole('button',{name:'Keep reviewing'}))
-    await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());expect(screen.queryByText('Denied',{selector:'.production-status'})).not.toBeInTheDocument()
+    await waitFor(()=>expect(screen.queryByRole('dialog',{name:'Deny this production request?'})).not.toBeInTheDocument());expect(screen.queryByText('Denied',{selector:'.production-status'})).not.toBeInTheDocument()
     await user.click(screen.getByRole('button',{name:'Deny brief'}))
     await user.click(within(await screen.findByRole('dialog',{name:'Deny this production request?'})).getByRole('button',{name:'Deny brief'}))
     expect(await screen.findByText('Denied',{selector:'.production-status'})).toBeInTheDocument()
@@ -190,8 +192,8 @@ describe('production workspace',()=>{
   it('lets configured Production leadership approve and confirms the proposed dates',async()=>{
     const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'})
     await user.selectOptions(screen.getByRole('combobox',{name:/Preview account/}),'preview-reviewer');await screen.findByRole('tab',{name:'Decisions & delivery'})
-    await user.click(screen.getByRole('button',{name:'Campus stories'}));await screen.findByRole('button',{name:'Approve & confirm dates'})
-    expect(screen.getByRole('button',{name:'Deny brief'})).toBeDisabled()
+    await user.click(screen.getByRole('button',{name:'Campus stories'}));await user.click(await screen.findByRole('button',{name:'Review & decide'}))
+    expect(screen.getByRole('dialog',{name:'Review & activity'})).toBeInTheDocument()
     await user.click(screen.getByRole('button',{name:'Approve & confirm dates'}))
     await user.click(within(await screen.findByRole('dialog',{name:'Approve this brief?'})).getByRole('button',{name:'Approve & confirm dates'}));await screen.findByText(/^Confirmed shoot:/,{selector:'.production-review p'})
     expect(screen.getByText('Brief approved. Shoot dates are confirmed.',{selector:'.ws-toast p'})).toBeInTheDocument()
@@ -241,7 +243,7 @@ it('lets a preview Production Lead save confirmed crew on an approved shoot',asy
  const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'});
  await user.selectOptions(screen.getByRole('combobox',{name:'Preview account'}),'preview-reviewer');await user.click(await screen.findByRole('button',{name:'Campus stories'}));
  expect(screen.queryByRole('button',{name:'Save crew assignments'})).not.toBeInTheDocument();
- await user.click(within(screen.getByRole('region',{name:'Production readiness'})).getByRole('button',{name:'Assign crew'}));
+ await user.click(within(screen.getByRole('region',{name:'Brief progress'})).getByRole('button',{name:'Assign crew'}));
  const save=await screen.findByRole('button',{name:'Save crew assignments'});
  expect(save.closest('form')).not.toBeNull();
  expect(save.closest('form')?.parentElement?.closest('form')).toBeNull();
@@ -325,6 +327,7 @@ it('keeps briefs sectioned with a separated Summary step after submission and ac
  expect(screen.getByLabelText('Project summary * (required)')).toHaveValue('Summarize the project.');
 
  // Withdraw and reopen as draft preserves sectioned layout throughout.
+ await user.click(screen.getByRole('button',{name:'Review & activity'}));
  await user.click(screen.getByRole('button',{name:'Withdraw request'}));
  await user.click(within(await screen.findByRole('dialog',{name:'Withdraw this request?'})).getByRole('button',{name:'Withdraw request'}));
  await screen.findByText('Withdrawn',{selector:'.production-status'});
