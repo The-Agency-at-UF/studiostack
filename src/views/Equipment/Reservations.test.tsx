@@ -98,6 +98,7 @@ describe('Booking flow',()=>{
   expect(screen.getByText('50 of 50 items selected')).toBeInTheDocument()
   expect(screen.getByRole('checkbox',{name:/^Item 51\b/})).toBeDisabled()
  })
+ it('keeps gear unpickable while availability is being checked',async()=>{let finish:(v:unknown)=>void=()=>undefined;m.availability.mockReturnValue(new Promise(r=>{finish=r}));const user=userEvent.setup();render(<LiveReservations create/>);await next(user);expect(await screen.findByRole('status')).toHaveTextContent('Checking availability');const list=document.querySelector('.rsv-items');expect(list).toHaveAttribute('aria-busy','true');expect(screen.queryByText(/Nothing is free/)).not.toBeInTheDocument();finish({items:[],nextCursor:null});await waitFor(()=>expect(document.querySelector('.rsv-items')).not.toHaveAttribute('aria-busy'))})
  it('folds conflicting gear away and keeps it unselectable',async()=>{m.availability.mockResolvedValue({items:[{id:'other',equipmentIds:['camera'],startsAt:start,endsAt:end}],nextCursor:null});const user=userEvent.setup();render(<LiveReservations create/>);await next(user);const fold=await screen.findByRole('button',{name:/Not available for these dates \(1\)/});expect(screen.queryByRole('checkbox',{name:/Live camera/})).not.toBeInTheDocument();await user.click(fold);expect(screen.getByRole('checkbox',{name:/Live camera/})).toBeDisabled();expect(m.create).not.toHaveBeenCalled()})
 })
 

@@ -126,7 +126,9 @@
 .rsv-chips { display:flex; flex-wrap:wrap; gap:var(--space-2); margin-top:var(--space-4); }
 .rsv .rsv-chips button { border:1px solid var(--line-strong); background:var(--surface); border-radius:999px; padding:var(--space-2) 14px; color:var(--ink); font:var(--weight-medium) var(--text-sm)/1.2 var(--font-ui); cursor:pointer; }
 .rsv .rsv-chips button:hover:not(:disabled) { border-color:var(--accent); background:var(--surface-hover); }
-.rsv .rsv-chips button[aria-pressed=true] { background:var(--ink); border-color:var(--ink); color:var(--on-frame); }
+.rsv .rsv-chips button[aria-pressed=true],.rsv .rsv-chips button[aria-pressed=true]:is(:hover,:focus-visible):not(:disabled) { background:var(--ink); border-color:var(--ink); color:var(--on-frame); }
+/* Results from the previous dates stay visible but can't be picked until availability is known. */
+.rsv .rsv-items[aria-busy=true] { opacity:.5; pointer-events:none; }
 .rsv-length { display:flex; justify-content:space-between; margin-top:28px; padding-top:var(--space-5); border-top:1px solid var(--line); color:var(--muted); }
 .rsv-length b { color:var(--ink); font-variant-numeric:tabular-nums; }
 .rsv-search { margin-bottom:var(--space-2); }
