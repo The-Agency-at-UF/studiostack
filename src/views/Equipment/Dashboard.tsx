@@ -1,6 +1,6 @@
 'use client'
 import {useCallback,useEffect,useState,type ReactNode} from 'react'
-import { PageHeader, Button, Skeleton, TableRegion, ButtonLink } from '../../components/workspace/WorkspaceUI'
+import { PageHeader, Button, MoreLink, Skeleton, TableRegion, ButtonLink } from '../../components/workspace/WorkspaceUI'
 import Link from 'next/link'
 import {HiOutlinePlus} from 'react-icons/hi2'
 import {allPages,equipmentError,useLiveOrganization,type DatabaseApi} from './live'
@@ -87,15 +87,15 @@ function DashboardWorkspace({api,org,admin,statistics,production}:{api:DatabaseA
     </>:<>
       <div className="ws-tray" role="group" aria-labelledby="home-tray-equipment"><p className="ws-tray-label" id="home-tray-equipment">Equipment</p>
         {summary}
-        <section><div className="equipment-section-heading"><h2>Pickup & return</h2><Link href="/reservations/">All reservations</Link></div>
+        <section><div className="equipment-section-heading"><h2>Pickup & return</h2><MoreLink href="/reservations/">All reservations</MoreLink></div>
           {errors.bookings?<div className="section-inline-error"><p role="alert">{errors.bookings}</p><button disabled={retrying==='bookings'} onClick={()=>retrySection('bookings')}>{retrying==='bookings'?'Retrying…':'Retry reservations'}</button></div>:bookings===null&&loading?<Skeleton label="Loading reservations…" variant="row" count={4}/>:<><TableRegion label="Pickups and returns" className="equipment-handoff-table"><table><thead><tr><th>Reservation</th><th>When</th><th>Status</th><th>Action</th></tr></thead><tbody className="ws-stagger">{upcoming.slice(0,8).map(r=><tr key={r.id}><td><Link href={`/reservations/?reservation=${r.id}`}>{r.name}</Link></td><td>{dateTimeLabel(r.startsAt)}<small>Return {dateTimeLabel(r.endsAt)}</small></td><td>{reservationLabel(r)}{overdue.some(o=>o.id===r.id)&&<small className="equipment-overdue">Overdue</small>}</td><td><Link href={`/check-in-out/?reservation=${r.id}`}>{r.fulfillmentStatus==='checked_out'?'Return':'Check out'}<span className="ws-sr-only"> for {r.name}</span></Link></td></tr>)}</tbody></table></TableRegion>{!upcoming.length&&<p className="equipment-empty">No upcoming pickups or returns.</p>}</>}
         </section>
-        <section><div className="equipment-section-heading"><h2>Equipment needing attention</h2><Link href="/reports/">All reports</Link></div>
+        <section><div className="equipment-section-heading"><h2>Equipment needing attention</h2><MoreLink href="/reports/">All reports</MoreLink></div>
           {errors.reports?<div className="section-inline-error"><p role="alert">{errors.reports}</p><button disabled={retrying==='reports'} onClick={()=>retrySection('reports')}>{retrying==='reports'?'Retrying…':'Retry reports'}</button></div>:reports===null&&loading?<Skeleton label="Loading reports…"/>:<>
           <ul className="administration-list">{openReports.slice(0,5).map(r=><li key={r.id}><Link href={`/report-summary/?report=${r.id}`}>{r.title}</Link><span>{sentenceCase(r.severity)} severity, {sentenceCase(r.status.replaceAll('_',' '))}</span></li>)}</ul>{!openReports.length&&<p className="equipment-empty">No open equipment reports.</p>}</>}
         </section>
       </div>
-      <section><div className="equipment-section-heading"><h2>Your unread alerts</h2><Link href="/alerts/">All alerts / email preferences</Link></div>
+      <section><div className="equipment-section-heading"><h2>Your unread alerts</h2><MoreLink href="/alerts/">All alerts / email preferences</MoreLink></div>
         {errors.alerts?<div className="section-inline-error"><p role="alert">{errors.alerts}</p><button disabled={retrying==='alerts'} onClick={()=>retrySection('alerts')}>{retrying==='alerts'?'Retrying…':'Retry alerts'}</button></div>:alerts===null&&loading?<Skeleton label="Loading alerts…"/>:<>
         <ul className="equipment-dashboard-alerts">{unreadAlerts.slice(0,5).map(a=><li key={a.id}><strong>{a.title}</strong><p>{a.message}</p><Link href="/alerts/">Open in Alerts<span className="ws-sr-only">: {a.title}</span></Link></li>)}</ul>{!unreadAlerts.length&&<p className="equipment-empty">You’re caught up.</p>}</>}
       </section>

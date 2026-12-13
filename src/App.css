@@ -221,7 +221,7 @@
 @media (prefers-reduced-motion: reduce) { .login-lava span { animation: none; } }
 .login-page[data-motion-paused] .login-lava span { animation-play-state: paused; }
 /* A soft dark pool behind the wordmark and tagline keeps white text readable over the brightest blobs. */
-.login-brand-center::before { content: ''; position: absolute; inset: -12% -16%; z-index: -1; background: radial-gradient(closest-side, color-mix(in srgb, var(--frame) 72%, transparent), transparent); pointer-events: none; }
+.login-brand-center::before { content: ''; position: absolute; inset: -12% -16%; z-index: -1; background: radial-gradient(closest-side, color-mix(in srgb, var(--frame) 72%, transparent), color-mix(in srgb, var(--frame) 50%, transparent) 40%, color-mix(in srgb, var(--frame) 22%, transparent) 70%, color-mix(in srgb, var(--frame) 6%, transparent) 88%, transparent); pointer-events: none; }
 .login-motion-toggle { position: relative; z-index: 1; align-self: flex-start; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); padding: 0 var(--space-4); border: 1px solid var(--frame-line); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--frame) 70%, transparent); color: var(--on-frame); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .login-motion-toggle:hover { background: var(--frame-raised); }
 .login-motion-toggle svg { width: var(--icon-sm); height: var(--icon-sm); }

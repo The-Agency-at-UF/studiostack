@@ -6,6 +6,7 @@ import { dateErrors, sectionId, statusLabels, visibleSections, type BriefData, t
 
 import { RequestFields, type FieldHandlers, type Section } from './BriefFields'
 import BriefSummary from './BriefSummary'
+import { SwapText } from '../../components/workspace/WorkspaceUI'
 
 type Step = { id: string; title: string; intro: string; missing: string[]; section?: Section; filled?: number; total?: number }
 function briefSteps(form: BriefData, editable: boolean): Step[] {
@@ -273,7 +274,7 @@ export default function BriefSteps({
       <div className="production-savebar">
         {editable ? saveStatus : <span className="production-savebar-status">{readOnlyStatus}</span>}
         <div className="production-savebar-actions">
-          {editable && <button type="submit" form={formId} disabled={disabled || !dirty}>{saving ? 'Saving…' : 'Save draft'}</button>}
+          {editable && <button type="submit" form={formId} disabled={disabled || !dirty}><SwapText>{saving ? 'Saving…' : 'Save draft'}</SwapText></button>}
           <button type="button" disabled={disabled || !previous} onClick={() => previous && go(previous.id)}>Back</button>
           {next ? (
             <button type="button" className="production-primary" disabled={disabled} onClick={() => go(next.id)}>Next: {next.title}</button>

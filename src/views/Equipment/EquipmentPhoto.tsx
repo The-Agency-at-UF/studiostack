@@ -54,5 +54,5 @@ export function PrivatePhoto({api,organizationId,item}:{api:DatabaseApi;organiza
     void load();
     return()=>{active=false;clearTimeout(timer)}
   },[api,organizationId,item.id,validCachedUrl,cacheKey,attempt])
-  return error&&!url?<p role="status">The private photo couldn’t load. <Button variant="link" onClick={()=>{setError(false);setAttempt(n=>n+1)}}>Try again</Button></p>:url?<img className="equipment-photo" src={url} alt={item.name} referrerPolicy="no-referrer" onError={()=>{invalidateCache(cacheKey);setUrl('');setError(true)}}/>:<p role="status">Loading private photo…</p>
+  return error&&!url?<p role="status">The private photo couldn’t load. <Button variant="link" onClick={()=>{setError(false);setAttempt(n=>n+1)}}>Try again</Button></p>:url?<img className="equipment-photo" src={url} alt={item.name} referrerPolicy="no-referrer" onError={()=>{invalidateCache(cacheKey);setUrl('');setError(true)}}/>:<p className="ws-shimmer-text" role="status">Loading private photo…</p>
 }

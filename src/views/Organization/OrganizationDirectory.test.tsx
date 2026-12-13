@@ -151,6 +151,13 @@ describe('Organization directory',()=>{
     expect(await screen.findByText('Invitation sent to new@example.test.')).toBeInTheDocument()
     expect(screen.queryByRole('button',{name:'Send invitation'})).not.toBeInTheDocument()
   })
+  it('explains a malformed invitation email under the form',async()=>{
+    const user=userEvent.setup();view();await screen.findByRole('table')
+    await user.click(screen.getByRole('button',{name:'Invite people'}));await user.type(screen.getByLabelText('Email'),'new@example')
+    await user.click(screen.getByRole('button',{name:'Send invitation'}))
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid','true');expect(screen.getByLabelText('Email')).toHaveAccessibleDescription('Enter a full email address, like name@school.edu.');expect(screen.getByLabelText('Email')).toHaveFocus()
+    expect(m.invite).not.toHaveBeenCalled()
+  })
   it('shows members a read-only, names-only directory',async()=>{
     m.settings.mockResolvedValue({...settings,role:'member'});view()
     await waitFor(()=>expect(names()).toEqual(['Morgan Lee','Alex Rivera']))

@@ -36,7 +36,7 @@ export default function Welcome({getAccessToken,onFinished,onSignOut,previewClie
     <h1 id="login-title">{title}</h1>
     {step==='verify'?<p className="login-description" id="welcome-verify-desc">We sent a 6-digit code to <strong>{account?.email}</strong>.</p>:title===titles[step]&&<p className="login-description">{descriptions[step]}</p>}
     {error&&<p className="login-error" role="alert">{error}{!account&&<> <button type="button" className="login-text-action" onClick={()=>setAttempt(n=>n+1)}>Try again</button></>}</p>}
-    {!account?!error&&<p className="login-security-note" role="status">Loading your account…</p>
+    {!account?!error&&<p className="login-security-note ws-shimmer-text" role="status">Loading your account…</p>
       :step==='name'?<NameStep initialName={account.name} email={account.email} onSignOut={onSignOut} onSave={async name=>{await api.register(name);setAccount({...account,name});go(account.verified?'organization':'verify')}}/>
       :step==='verify'?<VerifyEmailStep email={account.email} getAccessToken={getAccessToken!} onBack={()=>go('name')} onVerified={()=>{setAccount({...account,verified:true});go('organization')}}/>
       :<OrganizationStep api={api} onJoined={finish} onTitle={onTitle} onBack={()=>go('name')}/>}

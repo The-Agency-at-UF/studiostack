@@ -5,7 +5,7 @@ import {uploadOrganizationPhoto} from '../../api/privatePhotos'
 import type {ClientAccount} from '../../types/production'
 import type {ProductionClient} from '../../api/production'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
-import {StatusLabel} from '../../components/workspace/WorkspaceUI'
+import {StatusLabel,SwapText} from '../../components/workspace/WorkspaceUI'
 import { Pagination } from '../../components/workspace/Pagination'
 import { usePagination } from '../../components/workspace/usePagination'
 import {useToast} from '../../components/workspace/Toast'
@@ -54,7 +54,7 @@ export default function ClientAccounts({clients,api,canManage,canDelete,onRefres
    {canManage&&<button type="button" className="production-primary" onClick={()=>setAdding(v=>!v)}>+ Add client account</button>}
   </div>
   {error&&<p role="alert" className="production-error">{error}</p>}
-  {canManage&&adding&&<form className="production-inline-form" noValidate onSubmit={e=>{e.preventDefault();if(!name.trim()){setNameError('Enter a client account name.');nameField.current?.focus();return}void add()}}><fieldset disabled={busy}><label>Client account name<input ref={nameField} value={name} required maxLength={160} aria-invalid={nameError?true:undefined} aria-describedby={nameError?'client-name-error':undefined} onChange={e=>{setName(e.target.value);setNameError('')}}/></label><button className="production-primary">{busy?'Saving…':'Add client account'}</button>{nameError&&<span className="production-field-error" id="client-name-error">{nameError}</span>}</fieldset></form>}
+  {canManage&&adding&&<form className="production-inline-form" noValidate onSubmit={e=>{e.preventDefault();if(!name.trim()){setNameError('Enter a client account name.');nameField.current?.focus();return}void add()}}><fieldset disabled={busy}><label>Client account name<input ref={nameField} value={name} required maxLength={160} aria-invalid={nameError?true:undefined} aria-describedby={nameError?'client-name-error':undefined} onChange={e=>{setName(e.target.value);setNameError('')}}/></label><button className="production-primary"><SwapText>{busy?'Saving…':'Add client account'}</SwapText></button>{nameError&&<span className="production-field-error" id="client-name-error">{nameError}</span>}</fieldset></form>}
   {listed.length>0?<ul className="production-client-list">{pageRows.map(c=><li key={c.id} className={temporary(c)?'is-saving':undefined} aria-busy={temporary(c)||undefined}>
    <div className="production-client-identity">
     <span className="production-client-avatar" aria-hidden={!c.logoPhotoId||undefined}>{c.logoPhotoId?<ClientLogo key={`${c.id}:${c.logoPhotoId}`} client={c} api={api}/>:c.name.trim().charAt(0).toUpperCase()||'?'}</span>
