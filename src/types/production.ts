@@ -68,6 +68,13 @@ export interface BriefCommand { shootAllDay?:boolean; softHolds?:SoftHold[]; sof
 export interface Delivery { id: string; briefId: string; eventId: string; status: 'pending' | 'sending' | 'sent' | 'failed' | 'uncertain' | 'skipped'; attempts: number; createdAt: string; sentAt: string | null }
 export const emptyBrief = (): BriefData => ({ projectName: '', client: '', managers: '', supervisor: '', deliveryDate: '', productionTypes: [], fields: {} })
 export const productionIsOnSite = (data: BriefData) => data.productionTypes.some(t => t === 'Photography' || t === 'Videography')
+// Events and emails use one display string. An empty string means the whole brief.
+export function validBriefSections(section: string) {
+  if (!section) return true
+  const titles = section.split(', ')
+  return new Set(titles).size === titles.length && titles.every(title => briefSections.some(s => s.title === title))
+}
+
 export function visibleSections(data: BriefData) { return briefSections.filter(s => !s.scope || (s.scope === 'onsite' ? productionIsOnSite(data) : data.productionTypes.some(t => t === 'Video Editing' || t === 'Motion Graphics'))) }
 /** The brief without answers from sections its production types no longer show, so a hidden step can't still set dates. */
 export function withoutHiddenFields(data: BriefData): BriefData {

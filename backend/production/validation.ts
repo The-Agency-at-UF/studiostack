@@ -1,5 +1,5 @@
 import { ApiError, object, uuid, date as timestamp } from '../database/api-validation'
-import { briefSections, productionTypes, crewRoles, withoutHiddenFields, type BriefData, type BriefCommand, type ProductionSettings } from '../../src/types/production'
+import { briefSections, validBriefSections, productionTypes, crewRoles, withoutHiddenFields, type BriefData, type BriefCommand, type ProductionSettings } from '../../src/types/production'
 const bad = (message: string): never => { throw new ApiError(400, message) }
 function string(value: unknown, max = 4000): string { if (typeof value !== 'string' || value.length > max || Array.from(value).some(c => c.charCodeAt(0) < 32 && !['\t','\n','\r'].includes(c))) return bad('Invalid text or text too long'); return value.trim() }
 export function version(value: unknown): number { if (!Number.isSafeInteger(value) || Number(value) < 0) return bad('A valid record version is required'); return Number(value) }
@@ -52,8 +52,8 @@ function calendarKind(value:unknown,start?:string,end?:string) {
 export function briefCommand(input: unknown): BriefCommand {
   const v = object(input, ['action', 'version', 'requestId', 'comment', 'section', 'shootAllDay', 'shootStartsAt', 'shootEndsAt', 'softHolds', 'softHoldId'])
   if (!['submit', 'approve', 'request_changes', 'deny', 'comment', 'withdraw', 'reopen', 'schedule', 'propose_dates'].includes(String(v.action))) bad('Invalid action')
-  const result: BriefCommand = { action: v.action as BriefCommand['action'], version: version(v.version), requestId: uuid(v.requestId), comment: v.comment === undefined ? '' : string(v.comment, 6000), section: v.section === undefined ? '' : string(v.section, 120) }
-  if (result.section && !briefSections.some(s => s.title === result.section)) bad('Unknown brief section')
+  const result: BriefCommand = { action: v.action as BriefCommand['action'], version: version(v.version), requestId: uuid(v.requestId), comment: v.comment === undefined ? '' : string(v.comment, 6000), section: v.section === undefined ? '' : string(v.section, briefSections.map(s => s.title).join(', ').length) }
+  if (result.section && !validBriefSections(result.section)) bad('Unknown brief section')
   if (['comment', 'request_changes', 'deny'].includes(result.action) && !result.comment) bad('A comment or reason is required')
   if (v.shootStartsAt !== undefined || v.shootEndsAt !== undefined) {
     if (!['schedule', 'approve'].includes(result.action)) bad('Dates are only accepted for scheduling or approval')

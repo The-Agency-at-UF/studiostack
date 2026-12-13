@@ -1,9 +1,17 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { briefData, briefCommand, productionSettings } from '../../backend/production/validation'
-import { dateErrors, emptyBrief, proposedWindow, submissionErrors, visibleSections } from '../types/production'
+import { briefSections, dateErrors, emptyBrief, proposedWindow, submissionErrors, visibleSections } from '../types/production'
 const requestId = '11111111-1111-4111-8111-111111111111'
 describe('production brief inputs and conditional requirements', () => {
+  it('accepts distinct brief sections and rejects unknown or repeated titles', () => {
+    const command = { action: 'request_changes', version: 1, requestId, comment: 'Please revise' }
+    const section = briefSections.map(s => s.title).join(', ')
+    expect(briefCommand({ ...command, section }).section).toBe(section)
+    for (const invalid of ['Timeline, Unknown', 'Timeline, Timeline', 'Timeline, , Paperwork']) {
+      expect(() => briefCommand({ ...command, section: invalid })).toThrow('Unknown brief section')
+    }
+  })
   it('allows incomplete drafts but identifies required submission fields', () => {
     const draft = briefData(emptyBrief())
     expect(submissionErrors(draft)).toContain('Production type')

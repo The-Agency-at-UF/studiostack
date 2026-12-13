@@ -4,7 +4,7 @@ import {previewFileUrl,previewPhotoKey,previewAttachmentKey,readPreviewFile} fro
 import {attachmentCategories,type Delivery} from '../types/production'
 import {normalizePreviewName} from '../preview/people'
 import {softHoldsFor} from './readiness'
-import { briefSections, dateErrors, emptyBrief, normalizedBrief, submissionErrors, type ClientAccount, type ProductionIdea, type BriefCommand, type BriefData, type ProductionAccess, type ProductionBrief, type ProductionSettings } from '../types/production'
+import { validBriefSections, dateErrors, emptyBrief, normalizedBrief, submissionErrors, type ClientAccount, type ProductionIdea, type BriefCommand, type BriefData, type ProductionAccess, type ProductionBrief, type ProductionSettings } from '../types/production'
 import type { ProductionClient } from '../api/production'
 export {previewPeople} from '../preview/people'
 export type PreviewProductionState = { demoVersion?:number; briefs: ProductionBrief[]; settings: ProductionSettings; clients?:ClientAccount[]; ideas?:ProductionIdea[]; deliveries?:(Delivery&{recipientId:string})[] }
@@ -85,6 +85,7 @@ export function createPreviewProductionClient(person: string): ProductionClient 
       if (b.version !== c.version) throw new Error('This brief changed. Reload first.')
       const oldStart=b.shootStartsAt,oldEnd=b.shootEndsAt,previousCrewIds=(b.crew??[]).map(a=>a.userId)
       let kind: string = c.action
+      if (c.section && !validBriefSections(c.section)) throw new Error('Unknown section')
       if (c.action === 'submit') { if (!own || !['draft','changes_requested'].includes(b.status)) throw new Error('Only the author can submit a draft'); const errors = submissionErrors(b.data); if (errors.length) throw new Error(`Complete: ${errors.join(', ')}`); if(b.attachments.some(a=>a.status==='pending'))throw new Error('Finish or remove pending uploads before submitting.');b.status = 'submitted'; b.submission++ }
       else if (['approve','request_changes','deny','schedule'].includes(c.action)) {
         if (!a.canReview) throw new Error('Production leadership access required')
@@ -105,7 +106,7 @@ export function createPreviewProductionClient(person: string): ProductionClient 
       } else if(c.action==='propose_dates'){if(!own&&!a.canReview||['denied','withdrawn'].includes(b.status))throw new Error('Cannot propose dates');b.softHolds=c.softHolds;kind='dates_proposed'
       } else if (c.action === 'withdraw') { if ((!own && !a.canReview) || !['submitted','approved','changes_requested'].includes(b.status)) throw new Error('Cannot withdraw this brief'); b.status = 'withdrawn'; b.shootStartsAt = null; b.shootEndsAt = null; kind = 'withdrawn' }
       else if (c.action === 'reopen') { if (!own || !['denied','withdrawn'].includes(b.status)) throw new Error('Cannot reopen this brief'); b.status = 'draft'; kind = 'reopened' }
-      else if (c.action === 'comment') { if ((!own && !a.canReview) || !c.comment?.trim() || ['denied','withdrawn'].includes(b.status)) throw new Error('Cannot add this comment'); if (c.section && !briefSections.some(s=>s.title === c.section)) throw new Error('Unknown section'); kind = 'commented' }
+      else if (c.action === 'comment') { if ((!own && !a.canReview) || !c.comment?.trim() || ['denied','withdrawn'].includes(b.status)) throw new Error('Cannot add this comment'); kind = 'commented' }
       if(oldStart&&b.shootStartsAt&&(new Date(oldStart).getTime()!==new Date(b.shootStartsAt).getTime()||new Date(oldEnd!).getTime()!==new Date(b.shootEndsAt!).getTime())){const delta=new Date(b.shootStartsAt).getTime()-new Date(oldStart).getTime();b.crew=[];if(b.data.crewRequests)b.data.crewRequests=b.data.crewRequests.map(r=>r.role==='Video Editor'?r:{...r,startsAt:new Date(Date.parse(r.startsAt)+delta).toISOString(),endsAt:new Date(Date.parse(r.endsAt)+delta).toISOString()})}
       if(['request_changes','withdraw','deny'].includes(c.action))b.crew=[]
       b.version++; append(b,kind,c.comment,c.section,['submit','approve','request_changes','deny','schedule'].includes(c.action) ? structuredClone(b.data) : null,state); if(['approved','scheduled','changes_requested','withdrawn','denied'].includes(kind)){for(const recipientId of new Set([...previousCrewIds,...(b.crew??[]).map(a=>a.userId)]))if(workspace.members.some(m=>m.id===recipientId&&m.status==='active'))addPreviewAlert(workspace,recipientId,'production_assignment','Production schedule updated',`Review the latest schedule and crew confirmation for ${b.data.projectName}.`,`/production/?brief=${b.id}`,`schedule:${b.id}:${b.version}`)}
