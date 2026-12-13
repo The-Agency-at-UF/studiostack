@@ -52,7 +52,7 @@ export function databaseApiGrants(environment: DatabaseEnvironment) {
     GRANT DELETE ON app.reservation_items TO ${role};
     GRANT SELECT,INSERT ON app.equipment_checkouts,app.equipment_reports,app.equipment_events TO ${role};
     GRANT UPDATE(status,resolution,resolved_by,resolved_at,updated_at,version) ON app.equipment_reports TO ${role};
-    GRANT UPDATE(returned_by,returned_at,return_condition,return_notes,missing_components) ON app.equipment_checkouts TO ${role};
+    GRANT UPDATE(returned_by,returned_at,return_condition,return_notes,missing_components,return_photo_id) ON app.equipment_checkouts TO ${role};
     GRANT SELECT, INSERT ON app.production_settings, app.production_briefs, app.production_brief_events, app.production_attachments, app.production_outbox TO ${role};
     GRANT UPDATE (version, reviewer_ids, executive_ids, approval_confirms_dates) ON app.production_settings TO ${role};
     GRANT UPDATE (client_account_id,data, status, version, submission, soft_holds, shoot_starts_at, shoot_ends_at, updated_at, deleted_at) ON app.production_briefs TO ${role};
