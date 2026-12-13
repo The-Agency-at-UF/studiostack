@@ -4,9 +4,9 @@ import {readWorkspace,workspaceKey,availablePreviewPerson,previewIdentity} from 
 import {writePreview} from './storage'
 import {storePreviewFile,previewPhotoKey,previewAttachmentKey,readPreviewFile} from './media'
 import {emptyBrief,type ProductionBrief} from '../types/production'
-import {agencyCampus} from '../types/campus'
+import {agencyCheckInArea} from '../types/campus'
 import {productionReadiness} from '../production/readiness'
-const org='preview',campus={latitude:agencyCampus.latitude,longitude:agencyCampus.longitude,accuracy:25}
+const org='preview',campus={latitude:agencyCheckInArea.latitude,longitude:agencyCheckInArea.longitude,accuracy:25}
 const owner=()=>createPreviewDatabaseApi('preview-admin'),author=()=>createPreviewDatabaseApi('preview-author'),guest=()=>createPreviewDatabaseApi('preview-new-member')
 const id=()=>crypto.randomUUID()
 const booking=(equipmentId:string)=>({name:'Example booking',startsAt:new Date(Date.now()+5*60000).toISOString(),endsAt:new Date(Date.now()+7200000).toISOString(),equipmentIds:[equipmentId],requestId:id()})
@@ -27,7 +27,7 @@ describe('complete isolated preview workflows',()=>{
  })
  it('enforces campus checks, records returns and damage, and restores repaired items',async()=>{
   const i=await item(),r=await owner().createReservation(org,booking(i.id)),input={version:r.version,requestId:id(),location:campus,conditions:[{equipmentId:i.id,condition:'good' as const,notes:''}]}
-  await expect(owner().equipment(org).checkout(r.id,{...input,location:{...campus,latitude:0}})).rejects.toThrow(/campus/)
+  await expect(owner().equipment(org).checkout(r.id,{...input,location:{...campus,latitude:0}})).rejects.toThrow(/within 1\.0 miles of Weimer Hall/)
   const out=await owner().equipment(org).checkout(r.id,input)
   const returned=await owner().equipment(org).return(r.id,{...input,version:out.version,requestId:id(),conditions:[{equipmentId:i.id,condition:'damaged',notes:'Example: damaged mount'}]})
   expect(returned.fulfillmentStatus).toBe('returned')
@@ -121,4 +121,26 @@ it('restores removed people only by invitation and recovers after deleting a pre
  await expect(author().joinByCode('INVALID')).rejects.toThrow(/invitation/);await expect(author().joinByDomain(org)).rejects.toThrow(/invitation/);
  await author().acceptInvitation(invite.id,org);expect((await author().organizations()).items).toHaveLength(1);
  await author().deleteAccount();expect(availablePreviewPerson(alex.id)).toBe('preview-admin');expect((await createPreviewDatabaseApi(availablePreviewPerson(alex.id)).organizations()).items).toHaveLength(1);
+})
+
+it('LOGIC-031: a failed preview write leaves both the decision and crew alerts unchanged',async()=>{
+ let b=await action(owner(),await action(author(),await brief(),'submit'),'approve')
+ const production=owner().production(org)
+ b=await production.assign(b.id,{version:b.version,requestId:id(),assignments:[{userId:'preview-reviewer',role:'Videographer'}]})
+ const command={action:'request_changes' as const,comment:'Review crew plan',version:b.version,requestId:id()}
+ const storage=globalThis.localStorage
+ vi.stubGlobal('localStorage',{
+  getItem:storage.getItem.bind(storage),
+  setItem(key:string,value:string){
+   if(key===workspaceKey)throw new DOMException('Fixture storage full','QuotaExceededError')
+   storage.setItem(key,value)
+  },
+ })
+ await expect(production.action(b.id,command)).rejects.toThrow()
+ vi.unstubAllGlobals()
+ expect(await production.get(b.id)).toMatchObject({status:'approved',version:b.version})
+ const changed=await production.action(b.id,command)
+ expect(changed).toMatchObject({status:'changes_requested',version:b.version+1})
+ await expect(production.action(b.id,command)).resolves.toMatchObject({version:changed.version})
+ expect(readWorkspace().alerts.filter(a=>a.dedupeKey===`schedule:${b.id}:${changed.version}`)).toHaveLength(1)
 })

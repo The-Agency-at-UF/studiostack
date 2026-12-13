@@ -1,3 +1,4 @@
+import {isApplicationPagePath} from '../bug-reports/page-path'
 import {alertRoutes,alertRequest} from '../alerts/routes'
 import {reportRoutes,reportRequest} from '../equipment/report-routes'
 import {equipmentRoutes,equipmentRequest} from '../equipment/routes'
@@ -5,7 +6,7 @@ import { productionRoutes, productionRequest } from '../production/routes'
 import {accountRoutes,accountRequest,joinMethodRoutes} from '../accounts/routes'
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from 'aws-lambda'
 import type { createApiRepository, ApiRequest, Identity } from './api-repository'
-import { ApiError, jsonResponse, createEquipment, updateEquipment, createReservation, createPhotoUpload, pagination, uuid, object, text, feedbackKind } from './api-validation'
+import { ApiError, jsonResponse, createEquipment, updateEquipment, createReservation, createPhotoUpload, pagination, uuid, object, text, feedbackKind, expectedVersion } from './api-validation'
 import { DatabaseUnavailableError } from './client'
 import { emailPattern, userPoolPattern } from '../../src/types/patterns'
 
@@ -54,7 +55,9 @@ export function trustedIdentity(event: APIGatewayProxyEventV2WithJWTAuthorizer, 
 function json(event: APIGatewayProxyEventV2WithJWTAuthorizer): unknown {
   if (typeof event.body !== 'string' || event.body.length > 90_000) throw new ApiError(400, 'A JSON body up to 64 KiB is required')
   const body = event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body
-  if (Buffer.byteLength(body) > 65_536) throw new ApiError(400, 'Request body is too large')
+  // Up to 50 labels and multiline condition notes in one atomic handoff.
+  const limit = equipmentRoutes.includes(event.routeKey) && /\/(checkout|return)$/.test(event.routeKey) ? 384 * 1024 : 65_536
+  if (Buffer.byteLength(body) > limit) throw new ApiError(400, 'Request body is too large')
   try { return JSON.parse(body) } catch { throw new ApiError(400, 'Invalid JSON') }
 }
 function request(event: APIGatewayProxyEventV2WithJWTAuthorizer): ApiRequest {
@@ -92,14 +95,15 @@ function request(event: APIGatewayProxyEventV2WithJWTAuthorizer): ApiRequest {
   if (event.routeKey === 'GET /organizations/{organizationId}/reservations') return { operation: 'reservations', organizationId, page: pagination(params) }
   object(params, [])
   switch (event.routeKey) {
-    case 'POST /organizations/{organizationId}/bug-reports': { const body=object(json(event),['kind','title','description','pagePath','requestId']); if(typeof body.description!=='string'||!body.description.trim()||body.description.trim().length>4000||[...body.description].some(c=>{const n=c.charCodeAt(0);return n===127||n<32&&![9,10,13].includes(n)}))throw new ApiError(400,'Invalid report description');const pagePath=text(body.pagePath,255);if(!/^\/[A-Za-z0-9/_-]*$/.test(pagePath))throw new ApiError(400,'Invalid page path');return {operation:'bugReport',organizationId,kind:feedbackKind(body.kind),title:text(body.title,160),description:body.description.trim(),pagePath,requestId:uuid(body.requestId)} }
+    case 'POST /organizations/{organizationId}/bug-reports': { const body=object(json(event),['kind','title','description','pagePath','requestId']); if(typeof body.description!=='string'||!body.description.trim()||body.description.trim().length>4000||[...body.description].some(c=>{const n=c.charCodeAt(0);return n===127||n<32&&![9,10,13].includes(n)}))throw new ApiError(400,'Invalid report description');const pagePath=text(body.pagePath,255);if(!isApplicationPagePath(pagePath))throw new ApiError(400,'Invalid page path');return {operation:'bugReport',organizationId,kind:feedbackKind(body.kind),title:text(body.title,160),description:body.description.trim(),pagePath,requestId:uuid(body.requestId)} }
     case 'POST /organizations/{organizationId}/inventory': return { operation: 'createEquipment', organizationId, input: createEquipment(json(event)) }
     case 'PATCH /organizations/{organizationId}/inventory/{itemId}': return { operation: 'updateEquipment', organizationId, itemId: uuid(event.pathParameters?.itemId), input: updateEquipment(json(event)) }
     case 'POST /organizations/{organizationId}/reservations': return { operation: 'createReservation', organizationId, input: createReservation(json(event)) }
     case 'GET /organizations/{organizationId}/reservations/{reservationId}': return { operation: 'reservation', organizationId, reservationId: uuid(event.pathParameters?.reservationId) }
-    case 'POST /organizations/{organizationId}/reservations/{reservationId}/cancel':
-      object(json(event), [])
-      return { operation: 'cancelReservation', organizationId, reservationId: uuid(event.pathParameters?.reservationId) }
+    case 'POST /organizations/{organizationId}/reservations/{reservationId}/cancel': {
+      const body = object(json(event), ['version'])
+      return { operation: 'cancelReservation', organizationId, reservationId: uuid(event.pathParameters?.reservationId), version: expectedVersion(body.version) }
+    }
     case 'POST /organizations/{organizationId}/photos/{photoId}/complete':
       object(json(event), [])
       return { operation: 'completePhoto', organizationId, photoId: uuid(event.pathParameters?.photoId) }
@@ -113,7 +117,7 @@ export function createDatabaseApiHandler(repository: Pick<ReturnType<typeof crea
       const identity = trustedIdentity(event, config, now())
       const parsed = request(event)
       const value = await repository.execute(identity, parsed)
-      if(parsed.operation==='reports'&&parsed.method!=='GET'||parsed.operation==='equipment'&&parsed.method!=='GET'||parsed.operation==='updateEquipment'||parsed.operation==='alerts'&&parsed.resource==='list')console.log(JSON.stringify({type:'app-alert-queued'}))
+      if(parsed.operation==='reports'&&parsed.method!=='GET'||parsed.operation==='equipment'&&parsed.method!=='GET'||parsed.operation==='updateEquipment')console.log(JSON.stringify({type:'app-alert-queued'}))
       if(parsed.operation==='bugReport')console.log(JSON.stringify({type:'bug-report-queued'}))
       if(parsed.operation==='accounts'&&parsed.resource==='invitations'&&parsed.method==='POST'&&(!parsed.invitationId||parsed.action==='retry'))console.log(JSON.stringify({type:'account-invitation-queued'}))
       if (parsed.operation === 'production' && (

@@ -1,5 +1,6 @@
 import QRCode from "react-qr-code";
 import { useToast } from "./workspace/Toast";
+import { Button } from "./workspace/WorkspaceUI";
 
 const QRCodeGenerator = ({ equipmentID }: { equipmentID: string }) => {
   const toast = useToast();
@@ -57,12 +58,10 @@ const QRCodeGenerator = ({ equipmentID }: { equipmentID: string }) => {
       <div id={`qr-container-${equipmentID}`} style={{ display: "none" }}>
         <QRCode value={equipmentID} size={256} />
       </div>
-      <button
-        className="bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs lg:text-sm cursor-pointer rounded-full text-white w-full"
-        onClick={downloadAction}
-      >
-        {equipmentID}
-      </button>
+      {/* System button classes, not Tailwind utilities: unlayered workspace CSS outranks @layer utilities. */}
+      <Button className="ws-qr-download" onClick={downloadAction}>
+        Download QR label<span className="ws-sr-only"> for {equipmentID}</span>
+      </Button>
     </>
   );
 };

@@ -1,5 +1,5 @@
 import { ApiError, object, uuid, date as timestamp } from '../database/api-validation'
-import { briefSections, productionTypes, crewRoles, type BriefData, type BriefCommand, type ProductionSettings } from '../../src/types/production'
+import { briefSections, productionTypes, crewRoles, withoutHiddenFields, type BriefData, type BriefCommand, type ProductionSettings } from '../../src/types/production'
 const bad = (message: string): never => { throw new ApiError(400, message) }
 function string(value: unknown, max = 4000): string { if (typeof value !== 'string' || value.length > max || Array.from(value).some(c => c.charCodeAt(0) < 32 && !['\t','\n','\r'].includes(c))) return bad('Invalid text or text too long'); return value.trim() }
 export function version(value: unknown): number { if (!Number.isSafeInteger(value) || Number(value) < 0) return bad('A valid record version is required'); return Number(value) }
@@ -30,12 +30,18 @@ export function briefData(input: unknown): BriefData {
     })
     if (new Set(result.crewRequests.map(r=>r.id)).size !== result.crewRequests.length) bad('Crew request IDs must be unique')
   }
+  // Answers from a step the production types no longer show are not part of the brief.
+  result.fields = withoutHiddenFields(result).fields
   const start = result.fields.proposedStart, end = result.fields.proposedEnd
   if (Boolean(start) !== Boolean(end) || (start && end < start)) bad('Provide a valid start and end for the projected shoot window')
   if (end && result.deliveryDate && end > result.deliveryDate) bad('Projected shoot must finish by the target delivery date')
   for (const f of briefSections.find(s => s.title === 'Timeline')!.fields) if (result.fields[f.key] && result.deliveryDate && result.fields[f.key] > result.deliveryDate) bad('Timeline milestones must be on or before delivery')
   if (Buffer.byteLength(JSON.stringify(result)) > 48_000) bad('Brief exceeds 48 KiB')
   return result
+}
+export function validateShootWindow(start:string,end:string) {
+  const duration=Date.parse(end)-Date.parse(start)
+  if(!Number.isFinite(duration)||duration<=0||duration>31*86400_000)bad('Shoot end must follow start within 31 days')
 }
 export function briefCommand(input: unknown): BriefCommand {
   const v = object(input, ['action', 'version', 'requestId', 'comment', 'section', 'shootStartsAt', 'shootEndsAt', 'softHolds', 'softHoldId'])
@@ -49,12 +55,12 @@ export function briefCommand(input: unknown): BriefCommand {
       if (typeof v[key] !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(v[key]) || !Number.isFinite(Date.parse(v[key]))) bad('Shoot times require valid timestamps and a timezone')
       result[key] = timestamp(v[key])
     }
-    if (Date.parse(result.shootEndsAt!) <= Date.parse(result.shootStartsAt!) || Date.parse(result.shootEndsAt!) - Date.parse(result.shootStartsAt!) > 31 * 86400_000) bad('Shoot end must follow start within 31 days')
+    validateShootWindow(result.shootStartsAt!,result.shootEndsAt!)
   }
   if (v.softHoldId !== undefined) { if (!['approve','schedule'].includes(result.action) || v.shootStartsAt !== undefined) bad('Choose a soft hold or enter dates'); result.softHoldId = v.softHoldId === 'projected' ? 'projected' : uuid(v.softHoldId) }
   if (result.action === 'propose_dates') {
     if (!Array.isArray(v.softHolds) || v.softHolds.length > 10) bad('Choose up to 10 soft holds')
-    result.softHolds = (v.softHolds as unknown[]).map(value => { const hold = object(value,['id','startsAt','endsAt']); const startsAt=timestamp(hold.startsAt), endsAt=timestamp(hold.endsAt); if (Date.parse(endsAt)<=Date.parse(startsAt)||Date.parse(endsAt)-Date.parse(startsAt)>31*86400000) bad('Soft hold end must follow start within 31 days'); return {id:uuid(hold.id),startsAt,endsAt} })
+    result.softHolds = (v.softHolds as unknown[]).map(value => { const hold = object(value,['id','startsAt','endsAt']); const startsAt=timestamp(hold.startsAt), endsAt=timestamp(hold.endsAt); validateShootWindow(startsAt,endsAt); return {id:uuid(hold.id),startsAt,endsAt} })
     if (new Set(result.softHolds.map(h=>h.id)).size !== result.softHolds.length) bad('Soft hold IDs must be unique')
   } else if (v.softHolds !== undefined) bad('Soft holds are only accepted when proposing dates')
   if (result.action === 'schedule' && !result.shootStartsAt && !result.softHoldId) bad('Confirmed shoot times are required')

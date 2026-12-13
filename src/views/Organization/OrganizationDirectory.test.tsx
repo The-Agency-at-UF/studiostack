@@ -24,6 +24,7 @@ beforeEach(()=>{vi.clearAllMocks();m.settings.mockResolvedValue(settings);m.join
   m.directory.mockResolvedValue({items:[{id:'o',displayName:'Morgan Lee',role:'owner'},{id:'m1',displayName:'Alex Rivera',role:'member'}],nextCursor:null})})
 afterEach(cleanup)
 function deferred(){let resolve!:(v:unknown)=>void,reject!:(e:unknown)=>void;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}}
+const roleOf=(name:string)=>within(screen.getByRole('table')).getByText(name).closest('tr')?.cells[1]?.textContent
 const names=()=>within(screen.getByRole('table')).getAllByRole('row').slice(1).map(row=>row.querySelector('strong')?.firstChild?.textContent)
 describe('Organization directory',()=>{
   it('lists everyone in one table, owners then admins then members, with management details for admins',async()=>{
@@ -38,7 +39,7 @@ describe('Organization directory',()=>{
     expect(within(table).getByText('No display name yet')).toBeInTheDocument()
     expect(within(table).getByText('(you)')).toBeInTheDocument()
     expect(within(table).queryByText('Taylor Chen')).not.toBeInTheDocument()
-    expect(screen.getByText("5 people · 3 admins · You're an owner")).toBeInTheDocument()
+    expect(screen.queryByText(/people,|You're an owner/)).not.toBeInTheDocument()
     expect(screen.getByRole('link',{name:'1 pending invitation'})).toHaveAttribute('href','/organization/settings#invitations')
     expect(screen.getByRole('link',{name:'People'})).toHaveAttribute('aria-current','page')
     expect(screen.getByRole('link',{name:'Access & settings'})).toHaveAttribute('href','/organization/settings')
@@ -89,9 +90,9 @@ describe('Organization directory',()=>{
     await user.click(screen.getByRole('button',{name:'Remove from organization'}))
     expect(screen.getByRole('dialog')).toHaveTextContent('Remove from The Agency at UF?')
     expect(screen.getByRole('dialog')).toHaveTextContent('history are kept')
-    await user.click(screen.getByRole('button',{name:'Cancel'}));expect(m.updateMember).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button',{name:'Keep member'}));expect(m.updateMember).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button',{name:'Remove from organization'}))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Remove'}))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:/^Remove /}))
     // An admin is removed as a member, so an invitation back starts from the role it offers.
     await waitFor(()=>expect(m.updateMember).toHaveBeenCalledWith('a',{role:'member',status:'suspended',version:1,requestId:expect.any(String)}))
     expect(await screen.findByText('Sam Ellis was removed from The Agency at UF.')).toBeInTheDocument()
@@ -133,6 +134,13 @@ describe('Organization directory',()=>{
     expect(await screen.findByRole('alert')).toHaveTextContent('has not been confirmed')
     expect(screen.getByRole('table')).toBeInTheDocument();expect(screen.queryByText('private details')).not.toBeInTheDocument()
   })
+  it('explains a malformed invitation email under the form',async()=>{
+    const user=userEvent.setup();view();await screen.findByRole('table')
+    await user.click(screen.getByRole('button',{name:'Invite people'}));await user.type(screen.getByLabelText('Email'),'new@example')
+    await user.click(screen.getByRole('button',{name:'Send invitation'}))
+    expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid','true');expect(screen.getByLabelText('Email')).toHaveAccessibleDescription('Enter a full email address, like name@school.edu.');expect(screen.getByLabelText('Email')).toHaveFocus()
+    expect(m.invite).not.toHaveBeenCalled()
+  })
   it('invites people from the People page',async()=>{
     const user=userEvent.setup();view();await screen.findByRole('table')
     await user.click(screen.getByRole('button',{name:'Invite people'}))
@@ -145,8 +153,8 @@ describe('Organization directory',()=>{
   })
   it('shows members a read-only, names-only directory',async()=>{
     m.settings.mockResolvedValue({...settings,role:'member'});view()
-    expect(await screen.findByText(/You're a member/)).toBeInTheDocument()
-    expect(names()).toEqual(['Morgan Lee','Alex Rivera'])
+    await waitFor(()=>expect(names()).toEqual(['Morgan Lee','Alex Rivera']))
+    expect(screen.queryByText(/You're a member/)).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader',{name:'Status'})).not.toBeInTheDocument()
     expect(screen.queryByRole('button',{name:/manage|invite/i})).not.toBeInTheDocument()
     expect(m.joinCodes).not.toHaveBeenCalled();expect(m.members).not.toHaveBeenCalled();expect(m.invitations).not.toHaveBeenCalled()
@@ -169,7 +177,7 @@ describe('Optimistic people controls',()=>{
     await user.click(screen.getByRole('button',{name:'Manage Alex Rivera'}))
     await user.click(screen.getByRole('radio',{name:/^Admin/}))
     await user.click(screen.getByRole('button',{name:'Save role'}))
-    expect(screen.getByText("5 people · 4 admins · You're an owner")).toBeInTheDocument()
+    expect(roleOf('Alex Rivera')).toBe('Admin')
     expect(m.members).toHaveBeenCalledTimes(1)
     d.resolve({})
     expect(await screen.findByText('Alex Rivera is now an admin.')).toBeInTheDocument()
@@ -179,7 +187,7 @@ describe('Optimistic people controls',()=>{
     const d=deferred();m.updateMember.mockReturnValue(d.promise);const user=userEvent.setup();view();await screen.findByRole('table')
     await user.click(screen.getByRole('button',{name:'Manage Alex Rivera'}))
     await user.click(screen.getByRole('button',{name:'Remove from organization'}))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Remove'}))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:/^Remove /}))
     expect(names()).not.toContain('Alex Rivera')
     expect(screen.queryByRole('complementary',{name:'Manage Alex Rivera'})).not.toBeInTheDocument()
     d.reject(new DatabaseApiClientError(409))
@@ -192,10 +200,10 @@ describe('Optimistic people controls',()=>{
     await user.click(screen.getByRole('button',{name:'Manage Alex Rivera'}))
     await user.click(screen.getByRole('radio',{name:/^Admin/}))
     await user.click(screen.getByRole('button',{name:'Save role'}))
-    expect(screen.getByText("5 people · 4 admins · You're an owner")).toBeInTheDocument()
+    expect(roleOf('Alex Rivera')).toBe('Admin')
     d.reject(new Error('private details'))
     expect(await screen.findByRole('alert')).toHaveTextContent('has not been confirmed')
-    expect(screen.getByText("5 people · 3 admins · You're an owner")).toBeInTheDocument()
+    expect(roleOf('Alex Rivera')).toBe('Member')
   })
 })
 

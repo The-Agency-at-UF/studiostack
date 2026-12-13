@@ -9,3 +9,5 @@ export function pageOf<T extends { id: string }>(rows: T[], size: number): ApiPa
 export const isAdmin = (role: string) => role === 'owner' || role === 'admin'
 /** Fingerprint of an idempotent request body, compared when a request ID is reused. */
 export const requestHash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+/** An organization's check-in area as one JSON value, or null when it has none. `o` is the organizations alias. */
+export const checkInAreaColumn=(o='o')=>`CASE WHEN ${o}.check_in_label IS NULL THEN NULL ELSE json_build_object('label',${o}.check_in_label,'latitude',${o}.check_in_latitude,'longitude',${o}.check_in_longitude,'radiusMeters',${o}.check_in_radius_meters) END`

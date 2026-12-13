@@ -27,12 +27,15 @@ export async function dispatchClients(client:DatabaseClient,r:ProductionRequest,
  const v=object(r.body,['name','deleted','archived','version','logoPhotoId']),name=text(v.name,160),expected=version(v.version),deleted=v.deleted??v.archived
  if(typeof deleted!=='boolean'||v.deleted!==undefined&&v.archived!==undefined)throw new ApiError(400,'Invalid client account status')
  if(v.logoPhotoId!==undefined&&!p.admin)throw new ApiError(403,'Only administrators manage client logos')
- if(v.logoPhotoId!==undefined&&v.logoPhotoId!==null){const photo=await client.query("SELECT id FROM app.photo_uploads WHERE organization_id=$1 AND id=$2 AND status='ready' FOR SHARE",[org,uuid(v.logoPhotoId)]);if(!photo.rows.length)throw new ApiError(400,'Upload a ready logo in this organization first')}
+ if(v.logoPhotoId!==undefined&&v.logoPhotoId!==null){const photo=await client.query("SELECT id FROM app.photo_uploads WHERE organization_id=$1 AND id=$2 AND status='ready' FOR SHARE",[org,uuid(v.logoPhotoId)]);if(!photo.rows.length)throw new ApiError(400,'Upload a ready logo in this organization first')
+   if((await client.query('SELECT 1 FROM app.equipment_checkouts WHERE organization_id=$1 AND return_photo_id=$2',[org,v.logoPhotoId])).rows.length)
+     throw new ApiError(409,'Return evidence cannot be used as a client logo')
+ }
  const row=(await client.query('SELECT name,version,logo_photo_id AS "logoPhotoId",created_by AS "createdBy",deleted_at AS "deletedAt" FROM app.client_accounts WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,uuid(r.clientId)])).rows[0]
  if(!row)throw new ApiError(404,'Client account not found')
  const changesStatus=deleted!==Boolean(row.deletedAt)
  if(changesStatus&&!canDeleteClient(p,row.createdBy))throw new ApiError(403,'Only owners, administrators or the person who added this client account can delete or restore it')
- if(!changesStatus&&!p.canManage)throw new ApiError(403,'Production leadership or an administrator renames client accounts')
+ if(!p.canManage&&(!changesStatus||name!==row.name))throw new ApiError(403,'Production leadership or an administrator renames client accounts')
  if(row.version!==expected)throw new ApiError(409,'Client account changed. Reload before saving')
  if(row.deletedAt&&deleted&&name!==row.name)throw new ApiError(409,'Restore this client account before renaming it')
  const duplicate=await client.query('SELECT id FROM app.client_accounts WHERE organization_id=$1 AND lower(btrim(name))=lower($2) AND id<>$3',[org,name,r.clientId]);if(duplicate.rows.length)throw new ApiError(409,'A client account with this name already exists')

@@ -1,11 +1,12 @@
 import {softHoldsFor} from '../../src/production/readiness'
 import {dispatchIdeas} from './ideas'
 import {dispatchClients} from './clients'
+import {decisionRecipientEligible} from './outbox'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseClient } from '../database/client'
-import { ApiError, object, uuid } from '../database/api-validation'
+import { ApiError, expectedVersion, object, uuid } from '../database/api-validation'
 import type { Page } from '../database/api-repository'
-import { briefData, briefCommand, productionSettings, version } from './validation'
+import { briefData, briefCommand, productionSettings, validateShootWindow, version } from './validation'
 import { attachmentCategories, submissionErrors, type BriefCommand, type BriefData, type ProductionBrief, type ProductionSettings } from '../../src/types/production'
 import type { PhotoStorage } from '../database/photo-storage'
 import type { BriefStorage } from './storage'
@@ -26,9 +27,9 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
   // Owners and administrators may edit or delete any brief the author could; submitting stays with the author.
   const manageable = (brief: ProductionBrief) => (admin || brief.ownerId === user.id) && ['draft', 'changes_requested'].includes(brief.status)
   const readable = (brief: ProductionBrief) => admin || brief.ownerId === user.id || brief.status !== 'draft'
-  async function getBrief(lock = false): Promise<ProductionBrief> {
-    const result = await client.query(`SELECT ${columns} FROM app.production_briefs b JOIN app.users u ON u.id = b.owner_id WHERE b.organization_id = $1 AND b.id = $2 AND b.deleted_at IS NULL ${lock ? 'FOR UPDATE OF b' : ''}`, [organizationId, request.briefId])
-    const brief = result.rows[0] as ProductionBrief | undefined
+  async function getBrief(lock = false, includeDeleted = false): Promise<ProductionBrief & {deletedAt?:Date|null}> {
+    const result = await client.query(`SELECT ${columns}${includeDeleted?' ,b.deleted_at AS "deletedAt"':''} FROM app.production_briefs b JOIN app.users u ON u.id = b.owner_id WHERE b.organization_id = $1 AND b.id = $2 ${includeDeleted?'':'AND b.deleted_at IS NULL'} ${lock ? 'FOR UPDATE OF b' : ''}`, [organizationId, request.briefId])
+    const brief = result.rows[0] as (ProductionBrief & {deletedAt?:Date|null}) | undefined
     if (!brief || !readable(brief)) throw new ApiError(404, 'Brief not found')
     return brief
   }
@@ -64,7 +65,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     const result = await client.query('INSERT INTO app.production_brief_events (organization_id, brief_id, actor_id, kind, version, request_id, request_hash, comment, section, snapshot, shoot_starts_at, shoot_ends_at, attachment_snapshot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id', [organizationId, brief.id, user.id, kind, brief.version, requestId, requestHash, comment, section, snapshot, brief.shootStartsAt, brief.shootEndsAt, JSON.stringify(files)])
     if (['approved', 'changes_requested', 'denied', 'withdrawn', 'scheduled'].includes(kind)) {
       // Committed with the decision; a failed transport cannot lose or roll back it.
-      const payload = { reviewer: user.displayName || 'Production leadership', projectName: brief.data.projectName, client: brief.data.client, decision: kind, comment, section, version: brief.version, deliveryDate: brief.data.deliveryDate, shootStartsAt: brief.shootStartsAt, shootEndsAt: brief.shootEndsAt }
+      const payload = { reviewer: user.displayName || 'Production leadership', projectName: brief.data.projectName, client: brief.data.client, decision: kind, version: brief.version, deliveryDate: brief.data.deliveryDate, shootStartsAt: brief.shootStartsAt, shootEndsAt: brief.shootEndsAt }
       const recipients = [...new Set([...settings.executiveIds, brief.ownerId])]
       const activeRecipients = await client.query('SELECT user_id FROM app.organization_memberships WHERE organization_id = $1 AND status = $2 AND user_id = ANY($3::uuid[])', [organizationId, 'active', recipients])
       for (const recipient of activeRecipients.rows) await client.query('INSERT INTO app.production_outbox (organization_id, brief_id, event_id, recipient_id, payload) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (event_id, recipient_id) DO NOTHING', [organizationId, brief.id, result.rows[0].id, recipient.user_id, payload])
@@ -131,17 +132,20 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     }
     if (!admin) deny('Only an administrator can retry delivery')
     object(request.body, [])
-    const result = await client.query("UPDATE app.production_outbox SET status = 'pending', attempts = 0, next_attempt_at = now(), lease_token = NULL, lease_until = NULL WHERE organization_id = $1 AND id = $2 AND status IN ('failed','uncertain') RETURNING id", [organizationId, request.deliveryId])
-    if (!result.rows.length) conflict('Only failed or uncertain deliveries can be retried')
+    const result = await client.query(`UPDATE app.production_outbox o SET status = 'pending', attempts = 0, next_attempt_at = now(), lease_token = NULL, lease_until = NULL WHERE organization_id = $1 AND id = $2 AND status IN ('failed','uncertain') AND ${decisionRecipientEligible} RETURNING id`, [organizationId, request.deliveryId])
+    if (!result.rows.length) conflict('Only failed or uncertain deliveries with an eligible recipient can be retried')
     return { id: result.rows[0].id }
   }
-  const brief = await getBrief(request.method !== 'GET')
+  const brief = await getBrief(request.method !== 'GET',request.resource==='briefs'&&request.method==='DELETE')
   if (request.resource === 'briefs' && request.method === 'GET') return detail(brief)
   if (request.resource === 'briefs' && request.method === 'DELETE') {
     // The author, owners and administrators may delete; the row is hidden, not removed, so its history remains.
     if (!admin && brief.ownerId !== user.id) deny('Only the author or an administrator can delete this brief')
     if (!['draft', 'denied', 'withdrawn'].includes(brief.status)) conflict('Withdraw this brief before deleting it')
-    await client.query('UPDATE app.production_briefs SET deleted_at = now(), updated_at = now() WHERE organization_id = $1 AND id = $2', [organizationId, brief.id])
+    const expected = expectedVersion(object(request.body,['version']).version)
+    if(brief.deletedAt&&brief.version===expected+1)return {id:brief.id}
+    if(brief.deletedAt||brief.version!==expected)conflict('Brief changed. Refresh before deleting')
+    await client.query('UPDATE app.production_briefs SET deleted_at = now(), updated_at = now(), version=version+1 WHERE organization_id = $1 AND id = $2', [organizationId, brief.id])
     return { id: brief.id }
   }
   if (request.resource === 'briefs' && request.method === 'PATCH') {
@@ -271,7 +275,9 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
       }
       return storage.signDownload(attachment.object_key, attachment.name)
     }
-    if (!manageable(brief) || (!admin && attachment.uploaded_by !== user.id)) deny()
+    if (request.method==='DELETE' && attachment.status==='discarded' && manageable(brief)) return {id:attachment.id}
+    const abandonedUpload = request.method==='DELETE' && attachment.status==='pending' && brief.ownerId===user.id
+    if (!manageable(brief) || (!admin && attachment.uploaded_by !== user.id && !abandonedUpload)) deny()
     if (request.method === 'DELETE') {
       await client.query("UPDATE app.production_attachments SET status = 'discarded' WHERE organization_id = $1 AND id = $2", [organizationId, attachment.id])
       brief.version++
@@ -300,7 +306,8 @@ function confirmSchedule(brief: ProductionBrief, command: BriefCommand) {
   if(command.softHoldId&&!hold)throw new ApiError(400,'The selected soft hold is unavailable')
   const start = command.shootStartsAt ?? hold?.startsAt
   const end = command.shootEndsAt ?? hold?.endsAt
-  if (!start || !end || Date.parse(end) <= Date.parse(start)) throw new ApiError(400, 'Choose concrete shoot dates before approving this brief')
+  if (!start || !end) throw new ApiError(400, 'Choose concrete shoot dates before approving this brief')
+  validateShootWindow(start,end)
   if (brief.data.deliveryDate && Date.parse(end) > Date.parse(brief.data.deliveryDate) + 86400_000) throw new ApiError(400, 'Confirmed shoot must finish by delivery')
   brief.shootStartsAt = start; brief.shootEndsAt = end
 }

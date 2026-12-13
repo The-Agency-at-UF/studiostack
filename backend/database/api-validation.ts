@@ -40,18 +40,30 @@ function colorTag(value: unknown) {
   if (!equipmentColors.includes(value as typeof equipmentColors[number])) throw new ApiError(400, 'Choose a valid equipment color')
   return value as typeof equipmentColors[number]
 }
+export function componentList(value:unknown):string[]{
+  if(!Array.isArray(value)||value.length>30)throw new ApiError(400,'Specify up to 30 kit components')
+  const names=value.map(name=>text(name,60))
+  if(new Set(names.map(name=>name.toUpperCase())).size!==names.length)
+    throw new ApiError(400,'Give each kit unit a distinct name, such as Battery 1 and Battery 2')
+  return names
+}
 export function createEquipment(value: unknown): CreateEquipment {
-  const body = object(value, ['equipmentCode', 'name', 'category', 'photoId', 'colorTag'])
+  const body = object(value, ['equipmentCode', 'name', 'category', 'photoId', 'colorTag','kitComponents'])
   const equipmentCode = text(body.equipmentCode, 128)
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(equipmentCode)) throw new ApiError(400, 'Invalid equipment code')
-  return { ...(body.colorTag !== undefined ? {colorTag: colorTag(body.colorTag)} : {}), equipmentCode, name: text(body.name, 120), category: category(body.category), ...(body.photoId !== undefined ? { photoId: uuid(body.photoId) } : {}) }
+  return { ...(body.kitComponents!==undefined?{kitComponents:componentList(body.kitComponents)}:{}),...(body.colorTag !== undefined ? {colorTag: colorTag(body.colorTag)} : {}), equipmentCode:equipmentCode.toUpperCase(), name: text(body.name, 120), category: category(body.category), ...(body.photoId !== undefined ? { photoId: uuid(body.photoId) } : {}) }
+}
+export function expectedVersion(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 2147483647) throw new ApiError(400,'A valid expected version is required')
+  return value
 }
 export function updateEquipment(value: unknown): UpdateEquipment {
-  const body = object(value, ['name', 'category', 'status', 'photoId', 'colorTag'])
-  if (!Object.keys(body).length) throw new ApiError(400, 'At least one field is required')
+  const body = object(value, ['version', 'name', 'category', 'status', 'photoId', 'colorTag','kitComponents'])
+  if (!Object.keys(body).some(key=>key!=='version')) throw new ApiError(400, 'At least one field is required')
   if (body.status !== undefined && !['available', 'maintenance', 'retired'].includes(String(body.status))) throw new ApiError(400, 'Invalid equipment status')
   return {
-    ...(body.colorTag !== undefined ? {colorTag: colorTag(body.colorTag)} : {}),
+    version: expectedVersion(body.version),
+    ...(body.kitComponents!==undefined?{kitComponents:componentList(body.kitComponents)}:{}),...(body.colorTag !== undefined ? {colorTag: colorTag(body.colorTag)} : {}),
     ...(body.name !== undefined ? { name: text(body.name, 120) } : {}),
     ...(body.category !== undefined ? { category: category(body.category) } : {}),
     ...(body.status !== undefined ? { status: body.status as UpdateEquipment['status'] } : {}),

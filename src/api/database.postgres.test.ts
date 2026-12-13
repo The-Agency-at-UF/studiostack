@@ -1,5 +1,6 @@
 import {feedbackTask,emailHash,type FeedbackRequest} from '../../backend/email/feedback'
 import {alertOutboxTask,type AlertOutboxRequest} from '../../backend/alerts/outbox'
+import {reconcileAlertsTask} from '../../backend/alerts/reconciliation'
 import {bugReportOutboxTask,type BugReportOutboxRequest} from '../../backend/bug-reports/outbox'
 import type {AlertRequest} from '../../backend/alerts/routes'
 import type {AppAlert,AlertPreferences} from '../types/alerts'
@@ -8,6 +9,9 @@ import type {EquipmentRequest} from '../../backend/equipment/routes'
 import type {EquipmentReservation,EquipmentReport,EquipmentAvailability} from '../types/equipment'
 // @vitest-environment node
 import { outboxTask } from '../../backend/production/outbox'
+import { deliverNotifications } from '../../backend/production/notifications'
+import { dispatchAccounts } from '../../backend/accounts/repository'
+import { deletionTask } from '../../backend/accounts/deletion'
 import {directoryTask,type DirectoryRequest} from '../../backend/accounts/directory'
 import {joinCodeAlphabet,joinCodeHash} from '../../backend/accounts/join-codes'
 import {invitationQueueRequest,invitationQueueTask,type InvitationQueueRequest} from '../../backend/accounts/queue'
@@ -75,6 +79,8 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     profiles = {}
     for (const identity of [owner, member, secondMember, outsider, suspended]) profiles[identity.subject] = await repository.execute(identity, { operation: 'register', displayName: identity.subject }) as ApiUser
     await operator.query('INSERT INTO app.organizations (id, slug, name) VALUES ($1, $2, $3), ($4, $5, $6)', [organizationId, 'test-org', 'Test Org', otherOrganizationId, 'other-org', 'Other Org'])
+    // Handoff tests run inside a check-in area around Weimer Hall, like the Agency's.
+    await operator.query("UPDATE app.organizations SET check_in_label='Weimer Hall',check_in_latitude=29.6478,check_in_longitude=-82.3473,check_in_radius_meters=1600 WHERE id=$1",[organizationId])
     for (const identity of [owner, member, secondMember, suspended]) await operator.query('INSERT INTO app.organization_memberships (organization_id, user_id, role, status) VALUES ($1, $2, $3, $4)', [organizationId, profiles[identity.subject].id, identity === owner ? 'owner' : 'member', identity === suspended ? 'suspended' : 'active'])
     await operator.query('INSERT INTO app.organization_memberships (organization_id, user_id, role, status) VALUES ($1, $2, $3, $4)', [otherOrganizationId, profiles.outsider.id, 'owner', 'active'])
   }, 30_000)
@@ -100,8 +106,8 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   })
   it('persists admin inventory changes and refuses member writes', async () => {
     const item = await equipment()
-    expect(await repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { name: 'Updated camera' } })).toMatchObject({ id: item.id, name: 'Updated camera' })
-    await expect(repository.execute(member, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { status: 'retired' } })).rejects.toMatchObject({ status: 403 })
+    expect(await repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { name: 'Updated camera', version: 1 } })).toMatchObject({ id: item.id, name: 'Updated camera' })
+    await expect(repository.execute(member, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { status: 'retired', version: 1 } })).rejects.toMatchObject({ status: 403 })
     const list = await repository.execute(member, { operation: 'inventory', organizationId, page: { limit: 1, after: null } }) as ApiPage<ApiEquipment>
     expect(list.items).toHaveLength(1)
     if (list.nextCursor) expect((await repository.execute(member, { operation: 'inventory', organizationId, page: { limit: 1, after: list.nextCursor } }) as ApiPage<ApiEquipment>).items[0].id).not.toBe(list.items[0].id)
@@ -116,14 +122,14 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const uploaded = await repository.execute(owner, { operation: 'photoUpload', organizationId, input }) as { photoId: string }
     expect(await repository.execute(owner, { operation: 'photoUpload', organizationId, input })).toMatchObject({ photoId: uploaded.photoId })
     const item = await equipment()
-    await expect(repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { photoId: uploaded.photoId } })).rejects.toMatchObject({ status: 409 })
+    await expect(repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { photoId: uploaded.photoId, version: 1 } })).rejects.toMatchObject({ status: 409 })
     expect(await repository.execute(owner, { operation: 'completePhoto', organizationId, photoId: uploaded.photoId })).toMatchObject({ photoId: uploaded.photoId, width: 80 })
-    expect(await repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { photoId: uploaded.photoId } })).toMatchObject({ photoId: uploaded.photoId })
+    expect(await repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { photoId: uploaded.photoId, version: 1 } })).toMatchObject({ photoId: uploaded.photoId })
     expect(await repository.execute(member, { operation: 'downloadPhoto', organizationId, itemId: item.id })).toMatchObject({ photoId: uploaded.photoId, expiresIn: 60 })
     await expect(repository.execute(outsider, { operation: 'downloadPhoto', organizationId, itemId: item.id })).rejects.toMatchObject({ status: 403 })
     const second = await equipment()
-    await expect(repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: second.id, input: { photoId: uploaded.photoId } })).rejects.toMatchObject({ status: 409 })
-    await repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { photoId: null } })
+    await expect(repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: second.id, input: { photoId: uploaded.photoId, version: 1 } })).rejects.toMatchObject({ status: 409 })
+    await repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { photoId: null, version: 2 } })
     await expect(repository.execute(member, { operation: 'downloadPhoto', organizationId, itemId: item.id })).rejects.toMatchObject({ status: 404 })
   })
   it.each([outsider, suspended])('rejects unauthorized membership $subject', async identity => {
@@ -156,7 +162,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await expect(repository.execute(secondMember, { operation: 'reservation', organizationId, reservationId: result.id })).rejects.toMatchObject({ status: 404 })
     const ownList = await repository.execute(secondMember, { operation: 'reservations', organizationId, page: listPage }) as ApiPage<ApiReservation>
     expect(ownList.items.every(reservation => reservation.userId === profiles[secondMember.subject].id)).toBe(true)
-    expect(await repository.execute(owner, { operation: 'cancelReservation', organizationId, reservationId: result.id })).toMatchObject({ status: 'cancelled' })
+    expect(await repository.execute(owner, { operation: 'cancelReservation', organizationId, reservationId: result.id, version: 1 })).toMatchObject({ status: 'cancelled' })
     await expect(repository.execute(member, { operation: 'reservation', organizationId, reservationId: result.id })).rejects.toMatchObject({status:404})
     expect(await repository.execute(owner, { operation: 'reservation', organizationId, reservationId: result.id })).toMatchObject({ status: 'cancelled' })
     expect(await repository.execute(secondMember, { operation: 'createReservation', organizationId, input: booking(item) })).toMatchObject({ status: 'confirmed' })
@@ -164,7 +170,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   it('refuses to retire an item with a future confirmed reservation', async () => {
     const item = await equipment()
     await repository.execute(member, { operation: 'createReservation', organizationId, input: booking(item) })
-    await expect(repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { status: 'retired' } })).rejects.toMatchObject({ status: 409 })
+    await expect(repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { status: 'retired', version: 1 } })).rejects.toMatchObject({ status: 409 })
   })
   it('enforces RLS without context and excludes other organizations with context', async () => {
     await equipment()
@@ -357,15 +363,15 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   })
   it('production: authors and administrators delete inactive briefs, which are hidden rather than removed',async()=>{
     const b=await draft()
-    await expect(production(secondMember,{resource:'briefs',method:'DELETE',briefId:b.id})).rejects.toMatchObject({status:404})
-    expect(await production(member,{resource:'briefs',method:'DELETE',briefId:b.id})).toEqual({id:b.id})
+    await expect(production(secondMember,{resource:'briefs',method:'DELETE',briefId:b.id,body:{version:b.version}})).rejects.toMatchObject({status:404})
+    expect(await production(member,{resource:'briefs',method:'DELETE',briefId:b.id,body:{version:b.version}})).toEqual({id:b.id})
     await expect(production(member,{resource:'briefs',method:'GET',briefId:b.id})).rejects.toMatchObject({status:404})
     expect((await production(member,{resource:'briefs',method:'GET'}) as {items:ProductionBrief[]}).items.some(x=>x.id===b.id)).toBe(false)
     const submitted=await command(member,await draft(),'submit')
-    await expect(production(member,{resource:'briefs',method:'DELETE',briefId:submitted.id})).rejects.toMatchObject({status:409})
-    await expect(production(secondMember,{resource:'briefs',method:'DELETE',briefId:submitted.id})).rejects.toMatchObject({status:403})
+    await expect(production(member,{resource:'briefs',method:'DELETE',briefId:submitted.id,body:{version:submitted.version}})).rejects.toMatchObject({status:409})
+    await expect(production(secondMember,{resource:'briefs',method:'DELETE',briefId:submitted.id,body:{version:submitted.version}})).rejects.toMatchObject({status:403})
     const withdrawn=await command(member,submitted,'withdraw')
-    expect(await production(owner,{resource:'briefs',method:'DELETE',briefId:withdrawn.id})).toEqual({id:withdrawn.id})
+    expect(await production(owner,{resource:'briefs',method:'DELETE',briefId:withdrawn.id,body:{version:withdrawn.version}})).toEqual({id:withdrawn.id})
     await expect(production(member,{resource:'briefs',method:'GET',briefId:withdrawn.id})).rejects.toMatchObject({status:404})
   })
   it('production: administrators edit another author’s draft, other members cannot',async()=>{
@@ -428,6 +434,24 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const kept=await account<OrganizationSettings>(owner,{resource:'settings',method:'PATCH',body:{name:current.name,reservationDays:current.reservationDays,version:saved.version,requestId:randomUUID()}})
     expect(kept).toMatchObject({location:'Gainesville'})
     expect(await account<OrganizationSettings>(owner,{resource:'settings',method:'PATCH',body:{name:current.name,reservationDays:current.reservationDays,location:'',version:kept.version,requestId:randomUUID()}})).toMatchObject({location:null})
+  })
+  it('accounts: owners set, keep and lift the equipment check-in area, and members see it',async()=>{
+    const save=(body:Record<string,unknown>,version:number)=>account<OrganizationSettings>(owner,{resource:'settings',method:'PATCH',body:{name:'Test Org',reservationDays:7,...body,version,requestId:randomUUID()}})
+    const current=await account<OrganizationSettings>(owner,{resource:'settings',method:'GET'}),original=current.checkInArea
+    expect(original).toEqual({label:'Weimer Hall',latitude:29.6478,longitude:-82.3473,radiusMeters:1600})
+    await expect(save({checkInArea:{label:'Studio',latitude:29.6,longitude:-82.3,radiusMeters:10}},current.version)).rejects.toMatchObject({status:400})
+    const studio={label:'Studio B',latitude:29.65,longitude:-82.34,radiusMeters:250},set=await save({checkInArea:{...studio,label:' Studio B '}},current.version)
+    expect(set).toMatchObject({checkInArea:studio,version:current.version+1})
+    const kept=await save({},set.version);expect(kept.checkInArea).toEqual(studio)
+    const organizations=await repository.execute(member,{operation:'organizations',page:listPage}) as ApiPage<ApiOrganization>
+    expect(organizations.items.find(o=>o.id===organizationId)?.checkInArea).toEqual(studio)
+    const lifted=await save({checkInArea:null},kept.version);expect(lifted.checkInArea).toBeNull()
+    expect((await operator.query("SELECT details->'checkInArea' AS area FROM app.organization_audit_events WHERE organization_id=$1 AND kind='organization_updated' ORDER BY created_at DESC LIMIT 1",[organizationId])).rows[0].area).toBeNull()
+    await save({checkInArea:original},lifted.version)
+  })
+  it('accounts schema: a check-in area is all set or all empty',async()=>{
+    await expect(operator.query('UPDATE app.organizations SET check_in_radius_meters=NULL WHERE id=$1',[organizationId])).rejects.toMatchObject({code:'23514'})
+    await expect(operator.query('UPDATE app.organizations SET check_in_label=NULL,check_in_latitude=NULL,check_in_longitude=NULL,check_in_radius_meters=50 WHERE id=$1',[otherOrganizationId])).rejects.toMatchObject({code:'23514'})
   })
   it('accounts: active members see a names-only directory of active members in their organization',async()=>{
     const directory=await account<ApiPage<Record<string,unknown>>>(member,{resource:'directory',method:'GET'})
@@ -580,7 +604,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect((await operator.query('SELECT email,display_name FROM app.users WHERE id=$1',[user.id])).rows[0]).toEqual({email:null,display_name:null})
     expect((await operator.query('SELECT status FROM app.organization_memberships WHERE organization_id=$1 AND user_id=$2',[organizationId,user.id])).rows[0]).toEqual({status:'suspended'})
     expect((await operator.query("SELECT id FROM app.organization_audit_events WHERE organization_id=$1 AND actor_id=$2 AND kind='account_deleted'",[organizationId,user.id])).rows).toHaveLength(1)
-    expect(await repository.execute(identity,{operation:'organizations',page:listPage})).toMatchObject({items:[]})
+    await expect(repository.execute(identity,{operation:'organizations',page:listPage})).rejects.toMatchObject({status:403})
     expect(await directory(request)).toEqual({deleted:true})
     expect((await operator.query("SELECT id FROM app.organization_audit_events WHERE actor_id=$1 AND kind='account_deleted'",[user.id])).rows).toHaveLength(1)
     // Signing up again with the same email starts a new account instead of claiming the deleted one.
@@ -643,6 +667,12 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect(await queue({action:'revoke-email',email,apply:true})).toEqual({pending:0,revoked:0})
     for(const bad of [{action:'revoke-email',email:'not-an-email',apply:true},{action:'revoke-email',email,apply:'yes'},{action:'revoke-email',email,apply:true,organizationId:randomUUID()}])expect(()=>invitationQueueRequest(bad)).toThrow()
   })
+  it('enforces case-insensitive label identity per organization', async () => {
+    const item = await equipment()
+    const input = {equipmentCode:item.equipmentCode.toLowerCase(),name:'Duplicate',category:item.category}
+    await expect(repository.execute(owner,{operation:'createEquipment',organizationId,input})).rejects.toMatchObject({status:409})
+    await operator.query('INSERT INTO app.inventory (organization_id,equipment_code,name,category) VALUES ($1,$2,$3,$4)',[otherOrganizationId,input.equipmentCode,input.name,input.category])
+  })
   it('equipment schema: a returned reservation must have a real return timestamp',async()=>{
     const item=await equipment(),reservation=await repository.execute(member,{operation:'createReservation',organizationId,input:booking(item)}) as ApiReservation
     await expect(operator.query("UPDATE app.reservations SET fulfillment_status='returned',checked_out_at=now(),returned_at=NULL WHERE id=$1",[reservation.id])).rejects.toMatchObject({code:'23514'})
@@ -651,21 +681,90 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   const onCampus={latitude:29.6478,longitude:-82.3473,accuracy:25}
   function workflow<T=EquipmentReservation>(actor:Identity,reservationId:string,resource:string,body?:unknown,method='POST',query:Record<string,string>={}){return repository.execute(actor,{operation:'equipment',organizationId,reservationId,resource,method,body,query} as EquipmentRequest) as Promise<T>}
   async function nearBooking(item:ApiEquipment,actor=member){const start=new Date(Date.now()+5*60000).toISOString();return await repository.execute(actor,{operation:'createReservation',organizationId,input:{...booking(item),startsAt:start,endsAt:new Date(Date.parse(start)+3600000).toISOString()}}) as EquipmentReservation}
+  it('requires the kit manifest and quarantines a kit with a missing unit',async()=>{
+    const item=await repository.execute(owner,{operation:'createEquipment',organizationId,input:{name:'Kit',equipmentCode:randomUUID(),category:'Audio',kitComponents:['Mic','Cable']}}) as ApiEquipment
+    const r=await nearBooking(item)
+    const c={equipmentId:item.id,label:item.equipmentCode,condition:'good'}
+    const body={version:r.version,location:onCampus,requestId:randomUUID(),conditions:[c]}
+    await expect(workflow(member,r.id,'checkout',body)).rejects.toMatchObject({status:400})
+    const out=await workflow(member,r.id,'checkout',{...body,conditions:[{...c,present:['Mic','Cable']}]})
+    const next=await repository.execute(owner,{operation:'createReservation',organizationId,input:booking(item)}) as EquipmentReservation
+    await workflow(member,r.id,'return',{...body,version:out.version,requestId:randomUUID(),conditions:[{...c,present:['Mic'],missing:['Cable']}]})
+    expect((await operator.query('SELECT status FROM app.inventory WHERE id=$1',[item.id])).rows[0].status).toBe('maintenance')
+    expect((await operator.query('SELECT missing_components FROM app.equipment_checkouts WHERE reservation_id=$1',[r.id])).rows[0].missing_components).toEqual(['Cable'])
+    await expect(nearBooking(item)).rejects.toMatchObject({status:409})
+    await sweepAlerts()
+    expect((await operator.query("SELECT 1 FROM app.user_alerts WHERE kind='reservation_conflict' AND target_path LIKE $1",['%'+next.id])).rows.length).toBeGreaterThan(0)
+  })
+  it('closes only scanned items, permits rebooking and replays a partial return once',async()=>{
+    const items=await Promise.all(Array.from({length:5},()=>equipment()))
+    const start=new Date(Date.now()+60000).toISOString()
+    const input={...booking(items[0]),startsAt:start,endsAt:new Date(Date.parse(start)+3600000).toISOString(),equipmentIds:items.map(i=>i.id)}
+    const r=await repository.execute(member,{operation:'createReservation',organizationId,input}) as EquipmentReservation
+    const conditions=items.map(i=>({equipmentId:i.id,label:i.equipmentCode,condition:'good'}))
+    const out=await workflow(member,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions})
+    const body={version:out.version,requestId:randomUUID(),location:onCampus,conditions:conditions.slice(0,4),partial:true}
+    await expect(workflow(member,r.id,'return',{...body,partial:undefined})).rejects.toMatchObject({status:400})
+    const partial=await workflow(member,r.id,'return',body)
+    expect(partial).toMatchObject({equipmentIds:[items[4].id],fulfillmentStatus:'checked_out',returnedAt:null})
+    expect(await workflow(member,r.id,'return',body)).toEqual(partial)
+    await nearBooking(items[0],owner)
+    await expect(nearBooking(items[4],owner)).rejects.toMatchObject({status:409})
+    const done=await workflow(member,r.id,'return',{version:partial.version,requestId:randomUUID(),location:onCampus,conditions:conditions.slice(4)})
+    expect(done.fulfillmentStatus).toBe('returned')
+    expect(done.equipmentIds).toHaveLength(5)
+  })
+  it('limits private return photos to the admin history and keeps them separate from catalog images',async()=>{
+    const item=await equipment(),r=await nearBooking(item)
+    const c={equipmentId:item.id,label:item.equipmentCode,condition:'good'}
+    const out=await workflow(member,r.id,'checkout',{version:r.version,location:onCampus,requestId:randomUUID(),conditions:[c]})
+    const input={organizationId,contentType:'image/jpeg' as const,size:500,requestId:randomUUID()}
+    const {photoId}=await repository.execute(owner,{operation:'photoUpload',organizationId,input}) as {photoId:string}
+    const body={version:out.version,location:onCampus,requestId:randomUUID(),conditions:[{...c,returnPhotoId:photoId}]}
+    await expect(workflow(owner,r.id,'return',body)).rejects.toMatchObject({status:409})
+    await repository.execute(owner,{operation:'completePhoto',organizationId,photoId})
+    await expect(workflow(member,r.id,'return',body)).rejects.toMatchObject({status:403})
+    await workflow(owner,r.id,'return',body)
+    await expect(repository.execute(owner,{operation:'updateEquipment',organizationId,itemId:item.id,input:{version:3,photoId}})).rejects.toMatchObject({status:409})
+    const history=await workflow<ApiPage<{kind:string;details:unknown}>>(owner,r.id,'activity',undefined,'GET')
+    expect(history.items.find(e=>e.kind==='returned')?.details).toMatchObject({conditions:[{returnPhotoUrl:'https://private.test/signed'}]})
+    expect(JSON.stringify(history.items.find(e=>e.kind==='checked_out'))).not.toContain('private.test')
+    const client=await production(owner,{resource:'clients',method:'POST',body:{name:'Private return test'}}) as import('../types/production').ClientAccount
+    await expect(production(owner,{resource:'clients',method:'PATCH',clientId:client.id,body:{name:client.name,archived:false,version:client.version,logoPhotoId:photoId}})).rejects.toMatchObject({status:409})
+  })
   it('equipment: checkout is owner-scoped, durable, idempotent and prevents cancellation',async()=>{
-    const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good',notes:'Ready'}]}
+    const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good',notes:'Ready'}]}
+    for(const label of [undefined,'WRONG']){
+      await expect(workflow(member,r.id,'checkout',{...body,conditions:[{...body.conditions[0],label}]})).rejects.toMatchObject({status:400})
+    }
     await expect(workflow(secondMember,r.id,'checkout',body)).rejects.toMatchObject({status:404})
     await expect(workflow(member,r.id,'checkout',{...body,location:{latitude:28.5384,longitude:-81.3789,accuracy:25}})).rejects.toMatchObject({status:403})
     const out=await workflow(member,r.id,'checkout',body);expect(out).toMatchObject({fulfillmentStatus:'checked_out',version:r.version+1});expect(out.checkedOutAt).toBeTruthy()
     expect(await workflow(member,r.id,'checkout',{...body,location:{...onCampus,latitude:29.6482}})).toMatchObject({version:out.version})
-    expect((await operator.query("SELECT details->>'campusDistanceMeters' AS distance FROM app.equipment_events WHERE reservation_id=$1 AND kind='checked_out'",[r.id])).rows[0].distance).toBe('0')
+    expect((await operator.query("SELECT details->>'checkInDistanceMeters' AS distance FROM app.equipment_events WHERE reservation_id=$1 AND kind='checked_out'",[r.id])).rows[0].distance).toBe('0')
     expect((await operator.query('SELECT id FROM app.equipment_checkouts WHERE reservation_id=$1',[r.id])).rows).toHaveLength(1)
-    await expect(repository.execute(member,{operation:'cancelReservation',organizationId,reservationId:r.id})).rejects.toMatchObject({status:409})
+    await expect(repository.execute(member,{operation:'cancelReservation',organizationId,reservationId:r.id,version:out.version})).rejects.toMatchObject({status:409})
     await expect(workflow(outsider,r.id,'checkout',body)).rejects.toMatchObject({status:403})
   })
+  it('equipment: handoffs need a location only when the organization has a check-in area',async()=>{
+    const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]}
+    await expect(workflow(member,r.id,'checkout',body)).rejects.toMatchObject({status:400,message:'Share your location to check equipment out or in'})
+    await expect(workflow(member,r.id,'checkout',{...body,location:{latitude:28.5384,longitude:-81.3789,accuracy:25}})).rejects.toMatchObject({status:403,message:expect.stringMatching(/within 1\.0 miles of Weimer Hall\. You appear to be \d+\.\d miles away/)})
+    const area=(await operator.query('SELECT check_in_label,check_in_latitude,check_in_longitude,check_in_radius_meters FROM app.organizations WHERE id=$1',[organizationId])).rows[0]
+    await operator.query('UPDATE app.organizations SET check_in_label=NULL,check_in_latitude=NULL,check_in_longitude=NULL,check_in_radius_meters=NULL WHERE id=$1',[organizationId])
+    try{
+      const out=await workflow(member,r.id,'checkout',body);expect(out).toMatchObject({fulfillmentStatus:'checked_out'})
+      expect((await operator.query("SELECT details->'checkInDistanceMeters' AS distance FROM app.equipment_events WHERE reservation_id=$1 AND kind='checked_out'",[r.id])).rows[0].distance).toBeNull()
+      expect(await workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:{latitude:28.5384,longitude:-81.3789,accuracy:25},conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})).toMatchObject({fulfillmentStatus:'returned'})
+    }finally{await operator.query('UPDATE app.organizations SET check_in_label=$2,check_in_latitude=$3,check_in_longitude=$4,check_in_radius_meters=$5 WHERE id=$1',[organizationId,area.check_in_label,area.check_in_latitude,area.check_in_longitude,area.check_in_radius_meters])}
+  })
   it('equipment: a damaged return creates one report and takes the item out of service atomically',async()=>{
-    const item=await equipment(),r=await nearBooking(item),out=await workflow(member,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
+    const item=await equipment(),r=await nearBooking(item),out=await workflow(member,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
     await expect(workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:randomUUID(),condition:'damaged'}]})).rejects.toMatchObject({status:400})
-    const body={version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'damaged',notes:'Broken mount during shoot.'}]},returned=await workflow(member,r.id,'return',body)
+    for(const notes of [undefined,'   ']){
+      await expect(workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'damaged',notes}]})).rejects.toMatchObject({status:400})
+    }
+    const body={version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'damaged',notes:'Broken mount during shoot.'}]},returned=await workflow(member,r.id,'return',body)
     expect(returned).toMatchObject({fulfillmentStatus:'returned',version:out.version+1});expect(returned.returnedAt).toBeTruthy()
     expect(await workflow(member,r.id,'return',body)).toMatchObject({version:returned.version})
     expect((await operator.query('SELECT status,condition FROM app.inventory WHERE id=$1',[item.id])).rows[0]).toEqual({status:'maintenance',condition:'damaged'})
@@ -673,12 +772,12 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect((await operator.query('SELECT returned_at FROM app.equipment_checkouts WHERE reservation_id=$1',[r.id])).rows[0].returned_at).toBeTruthy()
   })
   it('equipment: overdue physical checkout prevents another borrower taking the same item',async()=>{
-    const item=await equipment(),r=await nearBooking(item);await workflow(member,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
+    const item=await equipment(),r=await nearBooking(item);await workflow(member,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
     await operator.query("UPDATE app.reservations SET starts_at=now()-interval '1 hour',ends_at=now()-interval '1 second' WHERE id=$1",[r.id])
     await expect(nearBooking(item,secondMember)).rejects.toMatchObject({status:409})
     const fresh=await equipment();await expect(nearBooking(fresh,member)).rejects.toMatchObject({status:409})
     const out=await repository.execute(owner,{operation:'reservation',organizationId,reservationId:r.id}) as EquipmentReservation
-    await workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
+    await workflow(member,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
     expect(await nearBooking(fresh,member)).toMatchObject({status:'confirmed'})
   })
   it('equipment: edits and extensions preserve versions and reject conflicting bookings',async()=>{
@@ -787,6 +886,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const older=await equipment(),old=await repository.execute(member,{operation:'createReservation',organizationId,input:booking(older)}) as EquipmentReservation
     await operator.query("UPDATE app.reservations SET starts_at=now()-interval '3 hours',ends_at=now()-interval '1 hour',fulfillment_status='checked_out',checked_out_at=now()-interval '2 hours' WHERE id=$1",[old.id])
     await issue(item,'high')
+    await sweepAlerts()
     const first=await alerts<ApiPage<AppAlert>>(member),second=await alerts<ApiPage<AppAlert>>(member)
     for(const id of [r.id,old.id])expect(first.items.filter(a=>a.targetPath.endsWith(id))).toHaveLength(1)
     expect(second.items.filter(a=>a.targetPath.endsWith(old.id))).toHaveLength(1)
@@ -796,6 +896,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect((await alerts<ApiPage<AppAlert>>(secondMember)).items.some(a=>a.targetPath.endsWith(old.id))).toBe(false)
   })
 
+  async function sweepAlerts(){const c=new pg.Client({connectionString});try{await c.connect();await c.query('SET ROLE "studiostack_dev_app"');return await reconcileAlertsTask(c,{})}finally{await c.end()}}
   async function alertQueue(r:AlertOutboxRequest){const c=new pg.Client({connectionString});try{await c.connect();await c.query('SET ROLE "studiostack_dev_app"');return await alertOutboxTask(c,r)}finally{await c.end()}}
   it('alerts: delivery claims once, validates current preferences and acknowledges only its lease',async()=>{
     await alerts(secondMember,{resource:'preferences',method:'PATCH',body:{equipmentEmail:true,version:0}})
@@ -821,9 +922,20 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   it('alerts: expired leases become uncertain instead of sending duplicate messages',async()=>{
     await alerts(secondMember,{resource:'preferences',method:'PATCH',body:{equipmentEmail:true,version:2}})
     const item=await equipment(),r=await issue(item,'low');await report(secondMember,{method:'POST',reportId:r.id,activity:true,body:{message:'Tracking.',requestId:randomUUID()}});await report(owner,{method:'POST',reportId:r.id,activity:true,body:{message:'Repair booked.',requestId:randomUUID()}})
-    const claimed=await alertQueue({action:'claim'}),job=claimed.jobs![0];expect(job).toBeDefined();await operator.query("UPDATE app.user_alerts SET lease_until=now()-interval '1 minute' WHERE id=$1",[job.id])
+    const claimed=await alertQueue({action:'claim'}),job=claimed.jobs![0];expect(job).toBeDefined()
+    await alertQueue({action:'authorize',organizationId:job.organizationId,id:job.id,leaseToken:job.leaseToken})
+    await operator.query("UPDATE app.user_alerts SET lease_until=now()-interval '1 minute' WHERE id=$1",[job.id])
     expect((await alertQueue({action:'claim'})).jobs).toHaveLength(0);expect((await operator.query('SELECT email_status FROM app.user_alerts WHERE id=$1',[job.id])).rows[0].email_status).toBe('uncertain')
     await alerts(secondMember,{resource:'preferences',method:'PATCH',body:{equipmentEmail:false,version:3}})
+  })
+  it('LOGIC-015: an expired lease with no provider attempt is reclaimed',async()=>{
+    const report=await repository.execute(member,{operation:'bugReport',organizationId,kind:'bug',title:'Unstarted message',description:'Safe to retry.',pagePath:'/reports/',requestId:randomUUID()}) as {id:string}
+    const first=(await bugReportQueue({action:'claim'})).jobs!.find(job=>job.id===report.id)!
+    await operator.query("UPDATE app.bug_reports SET lease_until=now()-interval '1 minute' WHERE id=$1",[report.id])
+    const next=(await bugReportQueue({action:'claim'})).jobs!.find(job=>job.id===report.id)
+    expect(next?.leaseToken).toBeDefined()
+    expect(next?.leaseToken).not.toBe(first.leaseToken)
+    expect((await operator.query('SELECT attempts FROM app.bug_reports WHERE id=$1',[report.id])).rows[0].attempts).toBe(1)
   })
 
   it('email feedback schema: recipient hashes are constrained and events deduplicated',async()=>{
@@ -1106,16 +1218,16 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const second=await signIn('Second sign-in')
     expect(await directory({action:'list',identity:second.identity})).toMatchObject({statusCode:409,accountClaim:{previousSubject:first.identity.subject}})
     expect(await directory({action:'list',identity:second.identity,previousSignIn:{subject:randomUUID(),state:'deleted'}})).toMatchObject({statusCode:409,accountClaim:{previousSubject:first.identity.subject}})
-    expect(await directory({action:'list',identity:second.identity,previousSignIn:{subject:first.identity.subject,state:'deleted'}})).toEqual({items:[]})
-    expect(await me(second.identity)).toMatchObject({id:first.profile.id,email})
-    expect(await orgs(second.identity)).toMatchObject({items:[expect.objectContaining({id:organizationId})]})
-    expect((await operator.query('SELECT id FROM app.users WHERE id=$1',[second.profile.id])).rows).toEqual([])
-    await expect(me(first.identity)).rejects.toMatchObject({status:404})
+    expect(await directory({action:'list',identity:second.identity,previousSignIn:{subject:first.identity.subject,state:'deleted'}})).toMatchObject({statusCode:409})
+    expect(await me(second.identity)).toMatchObject({id:second.profile.id,email:null})
+    expect(await orgs(second.identity)).toMatchObject({items:[]})
+    expect(await me(first.identity)).toMatchObject({id:first.profile.id,email})
+    expect(await orgs(first.identity)).toMatchObject({items:[expect.objectContaining({id:organizationId})]})
     // That sign-in moved to another email, and a different person now verifies this one.
     const third=await signIn('Third sign-in')
-    expect(await directory({action:'list',identity:third.identity,previousSignIn:{subject:second.identity.subject,state:'active'}})).toEqual({items:[]})
+    expect(await directory({action:'list',identity:third.identity,previousSignIn:{subject:first.identity.subject,state:'active'}})).toEqual({items:[]})
     expect(await me(third.identity)).toMatchObject({id:third.profile.id,email})
-    expect(await me(second.identity)).toMatchObject({id:first.profile.id,email:null})
+    expect(await me(first.identity)).toMatchObject({id:first.profile.id,email:null})
     expect(await orgs(third.identity)).toMatchObject({items:[]})
     // A sign-in that already holds memberships is never folded into another account.
     const fourth=await signIn('Fourth sign-in')
@@ -1255,25 +1367,317 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const late={issuer,subject:randomUUID(),email:null},profile=await repository.execute(late,{operation:'register',displayName:'Late borrower'}) as ApiUser
     await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'member','active')",[organizationId,profile.id])
     const item=await equipment(),fresh=await equipment(),r=await nearBooking(item,late)
-    const out=await workflow(late,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
+    const out=await workflow(late,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
     await operator.query("UPDATE app.reservations SET starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' WHERE id=$1",[r.id])
     await expect(nearBooking(fresh,late)).rejects.toMatchObject({status:409})
     const adminItem=await equipment(),adminOld=await nearBooking(adminItem,owner)
-    const adminOut=await workflow(owner,adminOld.id,'checkout',{version:adminOld.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:adminItem.id,condition:'good'}]})
+    const adminOut=await workflow(owner,adminOld.id,'checkout',{version:adminOld.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:adminItem.id,label:adminItem.equipmentCode,condition:'good'}]})
     await operator.query("UPDATE app.reservations SET starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' WHERE id=$1",[adminOld.id])
     expect(await nearBooking(fresh,owner)).toMatchObject({status:'confirmed'})
-    await workflow(late,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]})
-    await workflow(owner,adminOld.id,'return',{version:adminOut.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:adminItem.id,condition:'good'}]})
+    await workflow(late,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
+    await workflow(owner,adminOld.id,'return',{version:adminOut.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:adminItem.id,label:adminItem.equipmentCode,condition:'good'}]})
     expect(await nearBooking(await equipment(),late)).toMatchObject({status:'confirmed'})
   })
   it('planning: readiness flags reach submitters and admins, retain denial reasons and hide member activity',async()=>{
     let b=await command(member,await draft(),'submit');const hold={id:randomUUID(),startsAt:new Date(Date.now()+86400000).toISOString(),endsAt:new Date(Date.now()+90000000).toISOString()}
     b=await production(member,{resource:'actions',method:'POST',briefId:b.id,body:{action:'propose_dates',version:b.version,requestId:randomUUID(),softHolds:[hold]}}) as ProductionBrief
+    await sweepAlerts()
     for(const identity of [member,owner])expect((await alerts<ApiPage<AppAlert>>(identity)).items.some(a=>a.kind==='production_readiness'&&a.targetPath.endsWith(b.id))).toBe(true)
     const denied=await command(owner,b,'deny','Please provide location permission before resubmitting.')
     const own=await production(member,{resource:'briefs',method:'GET',briefId:b.id}) as ProductionBrief
     expect(own.events).toEqual([expect.objectContaining({kind:'denied',comment:'Please provide location permission before resubmitting.',snapshot:null})])
-    expect((await operator.query("SELECT payload FROM app.production_outbox WHERE brief_id=$1 AND recipient_id=$2",[denied.id,profiles.member.id])).rows).toEqual([expect.objectContaining({payload:expect.objectContaining({decision:'denied',comment:'Please provide location permission before resubmitting.'})})])
+    const queued = await operator.query(`SELECT o.payload,e.comment FROM app.production_outbox o
+      JOIN app.production_brief_events e ON e.id=o.event_id WHERE o.brief_id=$1 AND o.recipient_id=$2`,[denied.id,profiles.member.id])
+    expect(queued.rows).toEqual([{payload:expect.objectContaining({decision:'denied'}),comment:'Please provide location permission before resubmitting.'}])
+    expect(queued.rows[0].payload).not.toHaveProperty('comment')
+  })
+
+  it('LOGIC-002: concurrent promotion and retirement preserve an active owner', async () => {
+    const org = randomUUID()
+    const outgoing = {issuer, subject:randomUUID(), email:''}
+    const incoming = {issuer, subject:randomUUID(), email:''}
+    const outgoingProfile = await repository.execute(outgoing,{operation:'register',displayName:'Outgoing owner'}) as ApiUser
+    const incomingProfile = await repository.execute(incoming,{operation:'register',displayName:'Incoming owner'}) as ApiUser
+    await operator.query('INSERT INTO app.organizations (id,slug,name) VALUES ($1,$2,$3)',[org,org,'Owner transition'])
+    await operator.query("INSERT INTO app.organization_memberships (organization_id,user_id,role,status) VALUES ($1,$2,'owner','active'),($1,$3,'member','active')",[org,outgoingProfile.id,incomingProfile.id])
+    const transition = new pg.Client({connectionString})
+    const deletion = new pg.Client({connectionString})
+    const lock = `organization-admin:${org}`
+    await Promise.all([transition.connect(),deletion.connect()])
+    let retiring: Promise<unknown> | undefined
+    try {
+      const {rows:[{pid}]} = await deletion.query('SELECT pg_backend_pid() AS pid')
+      await Promise.all([transition.query('SET ROLE "studiostack_dev_app"'),deletion.query('SET ROLE "studiostack_dev_app"')])
+      await transition.query('SELECT pg_advisory_lock(hashtextextended($1,0))',[lock])
+      retiring = directoryTask(deletion,{action:'delete-account',identity:incoming})
+      for (let attempt = 0; ; attempt++) {
+        const {rows:[{blocked}]} = await operator.query('SELECT cardinality(pg_blocking_pids($1)) > 0 AS blocked',[pid])
+        if (blocked) break
+        if (attempt === 100) throw new Error('Account retirement did not reach the organization lock')
+        await new Promise(resolve => setTimeout(resolve,10))
+      }
+      await transition.query("UPDATE app.organization_memberships SET role='owner',version=version+1 WHERE organization_id=$1 AND user_id=$2",[org,incomingProfile.id])
+      expect(await directoryTask(transition,{action:'delete-account',identity:outgoing})).toEqual({deleted:true})
+      await transition.query('SELECT pg_advisory_unlock(hashtextextended($1,0))',[lock])
+      expect(await retiring).toMatchObject({statusCode:409})
+      const active = await operator.query("SELECT user_id FROM app.organization_memberships WHERE organization_id=$1 AND role='owner' AND status='active'",[org])
+      expect(active.rows).toEqual([{user_id:incomingProfile.id}])
+    } finally {
+      await transition.end()
+      await retiring?.catch(() => undefined)
+      await deletion.end()
+    }
+  })
+  it('LOGIC-003: revoked recipients are skipped before claim and after leasing', async () => {
+    const org = '00000000-0000-4000-8000-000000000061'
+    const first = {issuer,subject:randomUUID(),email:null}
+    const second = {issuer,subject:randomUUID(),email:null}
+    const one = await repository.execute(first,{operation:'register',displayName:'Executive one'}) as ApiUser
+    const two = await repository.execute(second,{operation:'register',displayName:'Executive two'}) as ApiUser
+    const ownerId = profiles.owner.id
+    await operator.query("INSERT INTO app.organizations (id,slug,name) VALUES ($1,'decision-authorization','Decision authorization')",[org])
+    await operator.query("INSERT INTO app.organization_memberships (organization_id,user_id,role,status) VALUES ($1,$2,'owner','active'),($1,$3,'member','active'),($1,$4,'member','active')",[org,ownerId,one.id,two.id])
+    await operator.query('INSERT INTO app.production_settings (organization_id,executive_ids) VALUES ($1,$2)',[org,[one.id,two.id]])
+    const draftData = (await draft()).data
+    const brief = await production(owner,{organizationId:org,resource:'briefs',method:'POST',body:{data:draftData,requestId:randomUUID()}}) as ProductionBrief
+    const submitted = await production(owner,{organizationId:org,resource:'actions',method:'POST',briefId:brief.id,body:{action:'submit',version:brief.version,requestId:randomUUID()}}) as ProductionBrief
+    await production(owner,{organizationId:org,resource:'actions',method:'POST',briefId:brief.id,body:{action:'approve',version:submitted.version,requestId:randomUUID()}})
+    await operator.query('UPDATE app.production_settings SET executive_ids=ARRAY[$2]::uuid[] WHERE organization_id=$1',[org,two.id])
+    const worker = new pg.Client({connectionString})
+    await worker.connect()
+    try {
+      await worker.query('SET ROLE "studiostack_dev_app"')
+      const claim = await outboxTask(worker,{action:'claim'})
+      const testJobs = claim.jobs!.filter(job => job.organizationId===org)
+      expect(testJobs.map(job=>job.recipientSubject)).toEqual(expect.arrayContaining([owner.subject,second.subject]))
+      expect(testJobs).toHaveLength(2)
+      expect(testJobs[0]).not.toHaveProperty('payload')
+      await operator.query("UPDATE app.organization_memberships SET status='suspended' WHERE organization_id=$1 AND user_id=$2",[org,two.id])
+      const recipients: string[] = []
+      await deliverNotifications({
+        store: input => input.action==='claim' ? Promise.resolve({jobs:testJobs}) : outboxTask(worker,input),
+        resolveRecipient: async job => job.recipientSubject,
+        send: async (_, recipient) => { recipients.push(recipient) },
+      })
+      expect(recipients).toEqual([owner.subject])
+      const rows = (await operator.query('SELECT recipient_id,status FROM app.production_outbox WHERE brief_id=$1',[brief.id])).rows
+      expect(rows).toEqual(expect.arrayContaining([{recipient_id:one.id,status:'skipped'},{recipient_id:two.id,status:'skipped'},{recipient_id:ownerId,status:'sent'}]))
+    } finally { await worker.end() }
+  })
+
+  it('LOGIC-010: damage resolution preserves retirement and requires repair before restoring service', async () => {
+    const retired = await equipment()
+    await operator.query("UPDATE app.inventory SET status='retired' WHERE id=$1",[retired.id])
+    const record = await issue(retired,'high')
+    await report(owner,{method:'PATCH',reportId:record.id,body:{version:record.version,status:'resolved',resolution:'Repaired',restoreService:true,condition:'good',requestId:randomUUID()}})
+    expect((await operator.query('SELECT status FROM app.inventory WHERE id=$1',[retired.id])).rows[0].status).toBe('retired')
+    const damaged = await equipment()
+    await operator.query("UPDATE app.inventory SET status='maintenance',condition='damaged' WHERE id=$1",[damaged.id])
+    await expect(repository.execute(owner,{operation:'updateEquipment',organizationId,itemId:damaged.id,input:{status:'available',version:1}})).rejects.toMatchObject({status:409})
+  })
+  it('LOGIC-011: adjacent booking cannot check out during the current borrower’s slot', async () => {
+    const item = await equipment()
+    const later = await nearBooking(item,secondMember)
+    const start = new Date(Date.now()+1000).toISOString()
+    await repository.execute(owner,{operation:'createReservation',organizationId,input:{...booking(item),startsAt:start,endsAt:new Date(later.startsAt).toISOString()}})
+    await operator.query("UPDATE app.reservations SET starts_at=now()-interval '1 minute' WHERE organization_id=$1 AND id<>$2 AND id IN (SELECT reservation_id FROM app.reservation_items WHERE equipment_id=$3)",[organizationId,later.id,item.id])
+    await expect(workflow(secondMember,later.id,'checkout',{version:later.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})).rejects.toMatchObject({status:409})
+  })
+  it('LOGIC-012: a stale inventory edit cannot overwrite a newer revision', async () => {
+    const item = await equipment()
+    await repository.execute(owner,{operation:'updateEquipment',organizationId,itemId:item.id,input:{version:1,name:'New name'}})
+    await expect(repository.execute(owner,{operation:'updateEquipment',organizationId,itemId:item.id,input:{version:1,name:'Old revision'}})).rejects.toMatchObject({status:409})
+    expect((await operator.query('SELECT name FROM app.inventory WHERE id=$1',[item.id])).rows[0].name).toBe('New name')
+  })
+  it('LOGIC-013: an author can discard an administrator’s abandoned pending upload', async () => {
+    const brief = await draft()
+    const id = randomUUID()
+    await production(owner,{resource:'attachments',method:'POST',briefId:brief.id,body:{id,name:'Reference.pdf',contentType:'application/pdf',size:120}})
+    await expect(production(member,{resource:'attachments',method:'POST',briefId:brief.id,attachmentId:id,body:{}})).rejects.toMatchObject({status:403})
+    await expect(production(member,{resource:'attachments',method:'DELETE',briefId:brief.id,attachmentId:id})).resolves.toEqual({id})
+    const updated = await production(member,{resource:'briefs',method:'GET',briefId:brief.id}) as ProductionBrief
+    await expect(command(member,updated,'submit')).resolves.toMatchObject({status:'submitted'})
+  })
+  it('LOGIC-014: maximum-size multiline returns fit the activity event and keep history notes', async () => {
+    const items = await Promise.all(Array.from({length:50},() => equipment()))
+    const start = new Date(Date.now()+60_000).toISOString()
+    const r = await repository.execute(owner,{operation:'createReservation',organizationId,input:{name:'Large return',startsAt:start,endsAt:new Date(Date.parse(start)+3600000).toISOString(),equipmentIds:items.map(i=>i.id),requestId:randomUUID()}}) as EquipmentReservation
+    const checkedOut = await workflow(owner,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:items.map(i=>({equipmentId:i.id,label:i.equipmentCode,condition:'good'}))})
+    const notes = 'a'.repeat(790)+'\n'.repeat(209)+'a'
+    const payload = {version:checkedOut.version,requestId:randomUUID(),location:onCampus,conditions:items.map(i=>({equipmentId:i.id,label:i.equipmentCode,condition:'damaged',notes}))}
+    expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThanOrEqual(384*1024)
+    await expect(workflow(owner,r.id,'return',payload)).resolves.toMatchObject({fulfillmentStatus:'returned'})
+    const history = await workflow<ApiPage<{kind:string;details:{conditions?:{notes:string}[]}}>>(owner,r.id,'activity',undefined,'GET')
+    expect(history.items.find(event=>event.kind==='returned')?.details.conditions).toEqual(items.map(()=>expect.objectContaining({notes})))
+  })
+  it('LOGIC-006 and LOGIC-007: a pending provider deletion blocks profile reuse and prunes former Production roles', async () => {
+    const identity={issuer,subject:randomUUID(),email:`${randomUUID()}@example.org`}
+    const user=await repository.execute(identity,{operation:'register',displayName:'Retiring reviewer'}) as ApiUser
+    const org=randomUUID()
+    await operator.query('INSERT INTO app.organizations (id,slug,name) VALUES ($1,$2,$3)',[org,org,'Retirement workspace'])
+    await operator.query("INSERT INTO app.organization_memberships (organization_id,user_id,role,status) VALUES ($1,$2,'owner','active'),($1,$3,'member','active')",[org,profiles.owner.id,user.id])
+    await operator.query("INSERT INTO app.production_settings (organization_id,reviewer_ids,executive_ids) VALUES ($1,ARRAY[$2]::uuid[],ARRAY[$2]::uuid[])",[org,user.id])
+    await directory({action:'delete-account',identity:{...identity,email:''}})
+    const result=await Promise.allSettled([
+      operator.query('SELECT reviewer_ids,executive_ids FROM app.production_settings WHERE organization_id=$1',[org]),
+      repository.execute(identity,{operation:'register',displayName:'Changed after retirement'}),
+    ])
+    expect(result).toEqual([
+      expect.objectContaining({status:'fulfilled',value:expect.objectContaining({rows:[{reviewer_ids:[],executive_ids:[]}]})}),
+      expect.objectContaining({status:'rejected',reason:expect.objectContaining({status:403})}),
+    ])
+    expect(await directory({action:'list',identity})).toMatchObject({statusCode:403})
+    const worker=new pg.Client({connectionString})
+    try {
+      await worker.connect()
+      await worker.query('SET ROLE "studiostack_dev_app"')
+      const claimed=await deletionTask(worker,{action:'claim'})
+      const job='jobs'in claimed?claimed.jobs.find(job=>job.subject===identity.subject):undefined
+      expect(job).toMatchObject({issuer,subject:identity.subject})
+      expect(await deletionTask(worker,{action:'complete',issuer,subject:identity.subject})).toEqual({completed:true})
+      expect(await deletionTask(worker,{action:'complete',issuer,subject:identity.subject})).toEqual({completed:true})
+      const receipt=(await operator.query('SELECT deletion_completed_at,deletion_username FROM app.users WHERE id=$1',[user.id])).rows[0]
+      expect(receipt).toEqual({deletion_completed_at:expect.any(Date),deletion_username:null})
+    } finally { await worker.end() }
+  })
+  it('LOGIC-005: a committed applicant withdrawal wins over a pending administrator decision', async () => {
+    const applicant={issuer,subject:randomUUID(),email:null}
+    const user=await repository.execute(applicant,{operation:'register',displayName:'Applicant'}) as ApiUser
+    const request=(await operator.query('INSERT INTO app.organization_access_requests (organization_id,user_id) VALUES ($1,$2) RETURNING id',[organizationId,user.id])).rows[0]
+    const withdrawal=new pg.Client({connectionString}),decision=new pg.Client({connectionString})
+    await Promise.all([withdrawal.connect(),decision.connect()])
+    let deciding:Promise<unknown>|undefined
+    try {
+      const {rows:[{pid}]}=await decision.query('SELECT pg_backend_pid() AS pid')
+      for(const client of [withdrawal,decision]){
+        await client.query('SET ROLE "studiostack_dev_app"')
+        await client.query('BEGIN')
+        await client.query("SELECT set_config('app.organization_id',$1,true)",[organizationId])
+      }
+      await withdrawal.query("UPDATE app.organization_access_requests SET status='withdrawn',version=version+1 WHERE id=$1",[request.id])
+      deciding=dispatchAccounts(decision,{operation:'accounts',organizationId,resource:'access-requests',method:'POST',accessRequestId:request.id,action:'approve',page:listPage,body:{version:1,requestId:randomUUID()}},{organizationId,user:{id:profiles.owner.id},membership:{role:'owner'}})
+        .then(async value=>{await decision.query('COMMIT');return value},async error=>{await decision.query('ROLLBACK');return {status:error.status}})
+      for(let attempt=0;;attempt++){
+        if((await operator.query('SELECT cardinality(pg_blocking_pids($1))>0 AS blocked',[pid])).rows[0].blocked)break
+        if(attempt===100)throw new Error('Decision did not wait for the withdrawal')
+        await new Promise(resolve=>setTimeout(resolve,10))
+      }
+      await withdrawal.query('COMMIT')
+      expect(await deciding).toEqual({status:409})
+      expect((await operator.query('SELECT status FROM app.organization_access_requests WHERE id=$1',[request.id])).rows[0].status).toBe('withdrawn')
+      expect((await operator.query('SELECT id FROM app.users WHERE id=$1 AND EXISTS (SELECT 1 FROM app.organization_memberships WHERE organization_id=$2 AND user_id=$1)',[user.id,organizationId])).rows).toEqual([])
+    } finally {
+      await withdrawal.end()
+      await deciding?.catch(()=>undefined)
+      await decision.end()
+    }
+  })
+  it('LOGIC-012: cancellation and deletion reject stale revisions and replay a completed command', async () => {
+    const item=await equipment(),reservation=await nearBooking(item,owner)
+    const next=await workflow(owner,reservation.id,'{reservationId}',{name:'Updated reservation',startsAt:new Date(reservation.startsAt).toISOString(),endsAt:new Date(reservation.endsAt).toISOString(),equipmentIds:[item.id],version:reservation.version,requestId:randomUUID()},'PATCH')
+    const cancel=(version:number)=>repository.execute(owner,{operation:'cancelReservation',organizationId,reservationId:reservation.id,version})
+    await expect(cancel(reservation.version)).rejects.toMatchObject({status:409})
+    await expect(cancel(next.version)).resolves.toMatchObject({status:'cancelled'})
+    await expect(cancel(next.version)).resolves.toMatchObject({status:'cancelled',version:next.version+1})
+
+    const brief=await draft()
+    const edited=await production(member,{resource:'briefs',method:'PATCH',briefId:brief.id,body:{version:brief.version,data:{...brief.data,projectName:'Updated brief'},requestId:randomUUID()}}) as ProductionBrief
+    const remove=(version:number)=>production(member,{resource:'briefs',method:'DELETE',briefId:brief.id,body:{version}})
+    await expect(remove(brief.version)).rejects.toMatchObject({status:409})
+    await expect(remove(edited.version)).resolves.toEqual({id:brief.id})
+    await expect(remove(edited.version)).resolves.toEqual({id:brief.id})
+  })
+  it('LOGIC-018: finalization intent survives a failed commit and retains an expired upload for recovery',async()=>{
+    const input={organizationId,contentType:'image/jpeg' as const,size:500,requestId:randomUUID()}
+    const upload=await repository.execute(owner,{operation:'photoUpload',organizationId,input}) as {photoId:string}
+    await operator.query(`CREATE FUNCTION app.fixture_fail_photo_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'Fixture simulates a commit failure after the private object write'; END $$;
+      CREATE CONSTRAINT TRIGGER fixture_fail_photo_commit AFTER UPDATE ON app.photo_uploads
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.status='ready') EXECUTE FUNCTION app.fixture_fail_photo_commit()`)
+    const request={operation:'completePhoto' as const,organizationId,photoId:upload.photoId}
+    try {
+      await expect(repository.execute(owner,request)).rejects.toThrow('Fixture simulates a commit failure')
+    } finally {
+      await operator.query('DROP TRIGGER fixture_fail_photo_commit ON app.photo_uploads; DROP FUNCTION app.fixture_fail_photo_commit()')
+    }
+    await operator.query("UPDATE app.photo_uploads SET expires_at=now()-interval '8 days' WHERE id=$1",[upload.photoId])
+    await retentionTask(operator,{})
+    expect((await operator.query('SELECT status,finalization_started_at FROM app.photo_uploads WHERE id=$1',[upload.photoId])).rows).toEqual([
+      {status:'pending',finalization_started_at:expect.any(Date)}
+    ])
+    await expect(repository.execute(owner,request)).resolves.toMatchObject({photoId:upload.photoId,width:80})
+  })
+  it('LOGIC-019: replayed attachment discard keeps the original revision and event',async()=>{
+    const b=await draft(),id=randomUUID()
+    await production(member,{resource:'attachments',method:'POST',briefId:b.id,body:{id,name:'Reference.pdf',contentType:'application/pdf',size:120}})
+    const discard=()=>production(member,{resource:'attachments',method:'DELETE',briefId:b.id,attachmentId:id})
+    await discard();await discard()
+    const stored=(await operator.query('SELECT version FROM app.production_briefs WHERE id=$1',[b.id])).rows[0]
+    expect(stored.version).toBe(b.version+1)
+    expect((await operator.query("SELECT id FROM app.production_brief_events WHERE brief_id=$1 AND kind='attachment_removed'",[b.id])).rows).toHaveLength(1)
+  })
+  it('LOGIC-021: a projected window uses the same 31-day cap at confirmation',async()=>{
+    let b=await draft()
+    const now=Date.now(), day=(offset:number)=>new Date(now+offset*86400000).toISOString().slice(0,10)
+    const data={...b.data,deliveryDate:day(75),fields:{...b.data.fields,proposedStart:day(4),proposedEnd:day(48)}}
+    b=await production(member,{resource:'briefs',method:'PATCH',briefId:b.id,body:{data,version:b.version,requestId:randomUUID()}}) as ProductionBrief
+    b=await command(member,b,'submit')
+    await expect(command(owner,b,'approve')).rejects.toMatchObject({status:400})
+  })
+  it('LOGIC-022: archived client history survives idea edits and creation replay',async()=>{
+    const c=await production(owner,{resource:'clients',method:'POST',body:{name:'Historical idea client'}}) as {id:string;name:string;version:number}
+    const input={id:randomUUID(),title:'Pitch',pitch:'Make a short film',clientAccountId:c.id}
+    await production(member,{resource:'ideas',method:'POST',body:input})
+    await production(owner,{resource:'clients',method:'PATCH',clientId:c.id,body:{name:c.name,deleted:true,version:c.version}})
+    await expect(production(member,{resource:'ideas',method:'POST',body:input})).resolves.toMatchObject({id:input.id})
+    await expect(production(member,{resource:'ideas',method:'PATCH',ideaId:input.id,body:{title:'Revised pitch',pitch:input.pitch,clientAccountId:c.id,status:'pitched',version:1}})).resolves.toMatchObject({title:'Revised pitch',clientAccountId:c.id})
+  })
+  it('LOGIC-023: feedback only updates the corresponding delivery attempt',async()=>{
+    const row=await repository.execute(member,{operation:'bugReport',organizationId,kind:'bug',title:'Attempt fixture',description:'Delivery test.',pagePath:'/reports/',requestId:randomUUID()}) as {id:string}
+    const job=(await bugReportQueue({action:'claim'})).jobs!.find(candidate=>candidate.id===row.id)!
+    await bugReportQueue({action:'begin',organizationId,id:row.id,leaseToken:job.leaseToken})
+    const evidence={action:'record' as const,kind:'bounce' as const,deliveryId:row.id,hashes:[emailHash('old-attempt@example.org')],attemptId:randomUUID()}
+    await feedback({...evidence,id:randomUUID()})
+    await bugReportQueue({action:'ack',organizationId,id:row.id,leaseToken:job.leaseToken,outcome:'sent'})
+    await feedback({...evidence,id:randomUUID()})
+    expect((await operator.query('SELECT email_status FROM app.bug_reports WHERE id=$1',[row.id])).rows[0].email_status).toBe('sent')
+    await feedback({...evidence,id:randomUUID(),attemptId:job.leaseToken})
+    expect((await operator.query('SELECT email_status FROM app.bug_reports WHERE id=$1',[row.id])).rows[0].email_status).toBe('suppressed')
+  })
+  it('LOGIC-024: a revoked invitation cannot begin a provider send',async()=>{
+    const i=await invitation(),leaseToken=randomUUID()
+    await operator.query("UPDATE app.organization_invitations SET delivery_status='sending',lease_token=$2,lease_until=now()+interval '5 minutes' WHERE id=$1",[i.id,leaseToken])
+    await account(owner,{resource:'invitations',method:'POST',invitationId:i.id,action:'revoke',body:{version:i.version,requestId:randomUUID()}})
+    const worker=new pg.Client({connectionString})
+    try {
+      await worker.connect();await worker.query('SET ROLE "studiostack_dev_app"')
+      expect(await invitationQueueTask(worker,{action:'begin',organizationId,id:i.id,leaseToken})).toEqual({updated:false})
+    } finally { await worker.end() }
+  })
+  it('LOGIC-027: retention clears expired workspace-search attempts only',async()=>{
+    const id=profiles.outsider.id
+    const {rows:[expired,recent]}=await operator.query("INSERT INTO app.organization_search_attempts(user_id,attempted_at) VALUES($1,now()-interval '8 days'),($1,now()) RETURNING id",[id])
+    const worker=new pg.Client({connectionString})
+    try {
+      await worker.connect();await worker.query('SET ROLE "studiostack_dev_app"')
+      await retentionTask(worker,{})
+      expect((await operator.query('SELECT id FROM app.organization_search_attempts WHERE id=ANY($1::uuid[])',[[expired.id,recent.id]])).rows).toEqual([recent])
+    } finally { await worker.end() }
+  })
+  it('LOGIC-028: reading an alert page never creates overdue alerts',async()=>{
+    const item=await equipment(),r=await nearBooking(item,owner)
+    await workflow(owner,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
+    await operator.query("UPDATE app.reservations SET starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' WHERE id=$1",[r.id])
+    await alerts(owner)
+    expect((await operator.query('SELECT id FROM app.user_alerts WHERE target_path=$1',['/check-in-out/?reservation='+r.id])).rows).toEqual([])
+    expect((await sweepAlerts()).created).toBeGreaterThan(0)
+    expect((await alerts<ApiPage<AppAlert>>(owner)).items.some(a=>a.targetPath.endsWith(r.id))).toBe(true)
+    expect(await sweepAlerts()).toEqual({created:0})
+  })
+  it('LOGIC-029: status-only client authority leaves the client name protected',async()=>{
+    const {rows:[c]}=await operator.query("INSERT INTO app.client_accounts(organization_id,name,created_by) VALUES($1,'Original title',$2) RETURNING id,version",[organizationId,profiles.member.id])
+    await expect(production(member,{resource:'clients',method:'PATCH',clientId:c.id,body:{name:'Updated title',deleted:true,version:c.version}})).rejects.toMatchObject({status:403})
+    await expect(production(member,{resource:'clients',method:'PATCH',clientId:c.id,body:{name:'Original title',deleted:true,version:c.version}})).resolves.toMatchObject({name:'Original title',deletedAt:expect.any(Date)})
   })
 
 })
