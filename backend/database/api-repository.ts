@@ -5,7 +5,7 @@ import {dispatchReports} from '../equipment/reports'
 import type {ReportRequest} from '../equipment/report-routes'
 import {dispatchEquipment} from '../equipment/repository'
 import type {EquipmentRequest} from '../equipment/routes'
-import {reservationColumns} from '../equipment/columns'
+import {outstandingItem,reservationColumns} from '../equipment/columns'
 import { dispatchProduction, type ProductionRequest } from '../production/repository'
 import {dispatchAccounts} from '../accounts/repository'
 import type {AccountRequest} from '../accounts/routes'
@@ -145,7 +145,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         }
         if (request.input.status && request.input.status !== 'available') {
           const booked = await client.query(`SELECT 1 FROM app.reservation_items i JOIN app.reservations r ON r.organization_id = i.organization_id AND r.id = i.reservation_id
-            WHERE i.organization_id = $1 AND i.equipment_id = $2 AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND (r.ends_at > now() OR r.fulfillment_status='checked_out') LIMIT 1`, [organizationId, request.itemId])
+            WHERE i.organization_id = $1 AND i.equipment_id = $2 AND ${outstandingItem} AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND (r.ends_at > now() OR r.fulfillment_status='checked_out') LIMIT 1`, [organizationId, request.itemId])
           if (booked.rows.length) throw new ApiError(409, 'Cancel active or future reservations before taking equipment out of service')
         }
         if(request.input.status==='available'){
@@ -200,7 +200,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         const items = await client.query<{ id: string; status: string; condition: string }>('SELECT id, status, condition FROM app.inventory WHERE organization_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE', [organizationId, input.equipmentIds])
         if (items.rows.length !== input.equipmentIds.length || items.rows.some(item => !isServiceable(item))) throw new ApiError(409, 'Equipment is missing or out of service')
         const conflicts = await client.query(`SELECT 1 FROM app.reservation_items i JOIN app.reservations r ON r.organization_id = i.organization_id AND r.id = i.reservation_id
-          WHERE i.organization_id = $1 AND i.equipment_id = ANY($2::uuid[]) AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND ((r.starts_at < $4::timestamptz AND r.ends_at > $3::timestamptz) OR (r.fulfillment_status='checked_out' AND r.ends_at<now())) LIMIT 1`, [organizationId, input.equipmentIds, input.startsAt, input.endsAt])
+          WHERE i.organization_id = $1 AND i.equipment_id = ANY($2::uuid[]) AND ${outstandingItem} AND r.status = 'confirmed' AND r.fulfillment_status<>'returned' AND ((r.starts_at < $4::timestamptz AND r.ends_at > $3::timestamptz) OR (r.fulfillment_status='checked_out' AND r.ends_at<now())) LIMIT 1`, [organizationId, input.equipmentIds, input.startsAt, input.endsAt])
         if (conflicts.rows.length) throw new ApiError(409, 'Equipment is already reserved for this time')
         if(input.clientAccountId){const c=await client.query('SELECT id FROM app.client_accounts WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL FOR SHARE',[organizationId,input.clientAccountId]);if(!c.rows.length)throw new ApiError(400,'Choose an active client account in this organization')}
         const inserted = await client.query<{ id: string }>('INSERT INTO app.reservations (organization_id, user_id, name, starts_at, ends_at, request_id, request_hash,client_account_id) VALUES ($1, $2, $3, $4, $5, $6, $7,$8) RETURNING id', [organizationId, user.id, input.name, input.startsAt, input.endsAt, input.requestId, fingerprint,input.clientAccountId??null])

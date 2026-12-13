@@ -696,6 +696,24 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await sweepAlerts()
     expect((await operator.query("SELECT 1 FROM app.user_alerts WHERE kind='reservation_conflict' AND target_path LIKE $1",['%'+next.id])).rows.length).toBeGreaterThan(0)
   })
+  it('closes only scanned items, permits rebooking and replays a partial return once',async()=>{
+    const items=await Promise.all(Array.from({length:5},()=>equipment()))
+    const start=new Date(Date.now()+60000).toISOString()
+    const input={...booking(items[0]),startsAt:start,endsAt:new Date(Date.parse(start)+3600000).toISOString(),equipmentIds:items.map(i=>i.id)}
+    const r=await repository.execute(member,{operation:'createReservation',organizationId,input}) as EquipmentReservation
+    const conditions=items.map(i=>({equipmentId:i.id,label:i.equipmentCode,condition:'good'}))
+    const out=await workflow(member,r.id,'checkout',{version:r.version,requestId:randomUUID(),location:onCampus,conditions})
+    const body={version:out.version,requestId:randomUUID(),location:onCampus,conditions:conditions.slice(0,4),partial:true}
+    await expect(workflow(member,r.id,'return',{...body,partial:undefined})).rejects.toMatchObject({status:400})
+    const partial=await workflow(member,r.id,'return',body)
+    expect(partial).toMatchObject({equipmentIds:[items[4].id],fulfillmentStatus:'checked_out',returnedAt:null})
+    expect(await workflow(member,r.id,'return',body)).toEqual(partial)
+    await nearBooking(items[0],owner)
+    await expect(nearBooking(items[4],owner)).rejects.toMatchObject({status:409})
+    const done=await workflow(member,r.id,'return',{version:partial.version,requestId:randomUUID(),location:onCampus,conditions:conditions.slice(4)})
+    expect(done.fulfillmentStatus).toBe('returned')
+    expect(done.equipmentIds).toHaveLength(5)
+  })
   it('equipment: checkout is owner-scoped, durable, idempotent and prevents cancellation',async()=>{
     const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good',notes:'Ready'}]}
     for(const label of [undefined,'WRONG']){
