@@ -1,4 +1,5 @@
 'use client'
+import {applyReceipt} from './handoffResult'
 import { DetailPanel, Select, Skeleton, StatusLabel, LoadError, Notice, Button, WorkspaceTabs, FieldError } from '../../components/workspace/WorkspaceUI'
 import { Pagination } from '../../components/workspace/Pagination'
 import { usePagination } from '../../components/workspace/usePagination'
@@ -103,7 +104,7 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
     </header>
     {error&&<p role="alert" className="inventory-error">{error}</p>}
     {loadFailed&&items.length>0&&<Notice kind="warning" action={<Button onClick={()=>void refresh()} disabled={refreshing}>{refreshing?'Retrying…':'Retry'}</Button>}>Showing the equipment list saved on this device; it may be out of date. {loadFailed}</Notice>}
-    {scanning&&<ScanHandoff subject={subject} operator={operator} ready={verified} api={api} organizationId={organizationId} checkInArea={checkInArea} items={items} admin={admin} onClose={()=>setScanning(false)} onAdd={code=>{setScanning(false);setAddCode(code);setAdded('');setAdding(true);setSelected(null)}} onSaved={async row=>{setItems(items=>items.map(item=>row.equipmentIds.includes(item.id)?{...item,checkedOut:row.fulfillmentStatus==='checked_out'}:item));for(const key of ['fulfillment','reservations','inventory','dashboard','reports'])invalidateCache(`${key}:${organizationId}`);await load().catch(e=>setError(equipmentError(e)))}}/>}
+    {scanning&&<ScanHandoff subject={subject} operator={operator} ready={verified} api={api} organizationId={organizationId} checkInArea={checkInArea} items={items} admin={admin} onClose={()=>setScanning(false)} onAdd={code=>{setScanning(false);setAddCode(code);setAdded('');setAdding(true);setSelected(null)}} onSaved={async (_,receipt)=>{setItems(items=>applyReceipt(items,receipt));for(const key of ['fulfillment','reservations','inventory','dashboard','reports'])invalidateCache(`${key}:${organizationId}`);await load().catch(e=>setError(equipmentError(e)))}}/>}
     <WorkspaceTabs className="inventory-tabs" label="Equipment views" active={view} onChange={value=>setView(value as InventoryView)} items={inventoryViews.map(([value,label])=>({value,label}))} counts={!loading&&!unknown?counts:undefined}/>
     <div className="inventory-toolbar">
       <label className="inventory-search"><span className="ws-sr-only">Search equipment</span><HiOutlineMagnifyingGlass aria-hidden="true"/><input type="search" placeholder="Search by name or code" value={query} onChange={e=>setQuery(e.target.value)}/></label>
@@ -150,10 +151,14 @@ const plural=(count:number,noun:string)=>`${count} ${noun}${count===1?'':'s'}`
 /** Suggests a label code for gear that has no QR label yet, such as LIG-7K2Q for a light. */
 function ItemEditor({api,organizationId,items,item:loadedItem,initialCode='',onSaved,onDirtyChange}:{api:DatabaseApi;organizationId:string;items:EquipmentRecord[];item?:EquipmentRecord;initialCode?:string;onSaved:(item:EquipmentRecord)=>Promise<void>;onDirtyChange?:(dirty:boolean)=>void}) {
   const [item]=useState(loadedItem)
+  const original=(item?.kitComponents??[]).join('\n')
+  const [manifest,setManifest]=useState(original)
+  const kitComponents=manifest.split('\n').map(name=>name.trim()).filter(Boolean)
+  const kitChanged=original!==manifest
   const [code,setCode]=useState(item?.equipmentCode??initialCode),[name,setName]=useState(item?.name??''),[category,setCategory]=useState<EquipmentCategory>(item?.category??'Camera & Accessories'),[status,setStatus]=useState<EquipmentStatus>(item?.status??'available'),[colorTag,setColorTag]=useState(item?.colorTag??''),[photo,setPhoto]=useState<File|null>(null),[removePhoto,setRemovePhoto]=useState(false),[scan,setScan]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('')
   const uploaded=useRef<{file:File;photoId:string}|null>(null)
   // Unsaved edits hold row switches and navigation (see the workspace's guard).
-  const dirty=Boolean(photo)||removePhoto||(item?name!==item.name||category!==item.category||status!==item.status||colorTag!==(item.colorTag??''):Boolean(name.trim()))
+  const dirty=kitChanged||Boolean(photo)||removePhoto||(item?name!==item.name||category!==item.category||status!==item.status||colorTag!==(item.colorTag??''):Boolean(name.trim()))
   useEffect(()=>{onDirtyChange?.(dirty)},[dirty,onDirtyChange])
   // Each mistake is shown next to its field and named on it (aria-invalid / aria-describedby), not in a browser bubble.
   const [fieldError,setFieldError]=useState<{field:'code'|'name';message:string}|null>(null)
@@ -164,13 +169,15 @@ function ItemEditor({api,organizationId,items,item:loadedItem,initialCode='',onS
     if(!item&&!codeRule.test(cleanCode)){setFieldError({field:'code',message:'Use letters, numbers, dot, dash or underscore, starting with a letter or number. No spaces.'});return}
     if(!cleanName){setFieldError({field:'name',message:'Enter an item name.'});return}
     if(!item&&items.some(existing=>sameEquipmentCode(existing.equipmentCode,cleanCode))){setFieldError({field:'code',message:'That equipment code already exists.'});return}
-    setBusy(true);setError('');try{let photoId=item?.photoId??undefined;if(photo){if(uploaded.current?.file!==photo){const result=await uploadOrganizationPhoto(photo,organizationId,api);uploaded.current={file:photo,photoId:result.photoId}}photoId=uploaded.current!.photoId}const saved=item?await api.updateEquipment(organizationId,item.id,{version:item.version,
+    setBusy(true);setError('');try{let photoId=item?.photoId??undefined;if(photo){if(uploaded.current?.file!==photo){const result=await uploadOrganizationPhoto(photo,organizationId,api);uploaded.current={file:photo,photoId:result.photoId}}photoId=uploaded.current!.photoId}const saved=item?await api.updateEquipment(organizationId,item.id,{version:item.version,...(kitChanged?{kitComponents}:{}),
     ...(name.trim()!==item.name?{name:cleanName}:{}),...(category!==item.category?{category}:{}),...(status!==item.status?{status}:{}),
     ...(colorTag!==(item.colorTag??'')?{colorTag:colorTag?colorTag as typeof equipmentColors[number]:null}:{}),
-    ...(photo?{photoId}:removePhoto?{photoId:null}:{})}):await api.createEquipment(organizationId,{equipmentCode:cleanCode,name:cleanName,category,...(colorTag?{colorTag:colorTag as typeof equipmentColors[number]}:{}),...(photoId?{photoId}:{})});onDirtyChange?.(false);await onSaved(saved)}catch(e){setError(equipmentError(e))}finally{setBusy(false)}}
-  const unchanged = item && name.trim()===item.name && category===item.category && status===item.status && colorTag===(item.colorTag??'') && !photo && !removePhoto
+    ...(photo?{photoId}:removePhoto?{photoId:null}:{})}):await api.createEquipment(organizationId,{...(kitComponents.length?{kitComponents}:{}),equipmentCode:cleanCode,name:cleanName,category,...(colorTag?{colorTag:colorTag as typeof equipmentColors[number]}:{}),...(photoId?{photoId}:{})});onDirtyChange?.(false);await onSaved(saved)}catch(e){setError(equipmentError(e))}finally{setBusy(false)}}
+  const unchanged = !kitChanged && item && name.trim()===item.name && category===item.category && status===item.status && colorTag===(item.colorTag??'') && !photo && !removePhoto
   const invalid=(field:'code'|'name')=>fieldError?.field===field?{'aria-invalid':true as const,'aria-describedby':`item-${field}-error`}:{}
   return <form className="equipment-editor" noValidate onSubmit={submit}><fieldset disabled={busy}><label>Equipment code<input value={code} onChange={e=>{setCode(e.target.value);setFieldError(null)}} maxLength={128} disabled={Boolean(item)} autoCapitalize="characters" spellCheck={false} required {...invalid('code')}/></label>{fieldError?.field==='code'&&<FieldError id="item-code-error">{fieldError.message}</FieldError>}{!item&&<><button type="button" onClick={()=>setScan(true)}>Scan existing label</button><button type="button" onClick={()=>setCode(generatedEquipmentCode(category))}>Generate new code</button><p className="administration-hint">Scan a label already on the equipment, or generate a code and print its QR label after saving.</p></>}{scan&&<EquipmentQrScanner onCancel={()=>setScan(false)} rejectedMessage="That QR code isn’t an equipment label. Labels use letters, numbers, dot, dash or underscore." onCode={value=>{if(!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value))return false;setCode(value);setScan(false);return true}}/>}
+    <label>Required kit components<textarea disabled={item?.checkedOut} value={manifest} onChange={event=>setManifest(event.target.value)} placeholder="Battery 1&#10;Battery 2&#10;SD card"/></label>
+    <small>Optional. Enter one unique name per unit, up to 30 units and 60 characters each. Return the kit before changing this list.</small>
     <label>Item name<input value={name} maxLength={120} onChange={e=>{setName(e.target.value);setFieldError(null)}} required {...invalid('name')}/></label>{fieldError?.field==='name'&&<FieldError id="item-name-error">{fieldError.message}</FieldError>}<label>Equipment category<Select value={category} onChange={e=>setCategory(e.target.value as EquipmentCategory)}>{equipmentCategories.map(c=><option key={c}>{c}</option>)}</Select></label>
     <label>Color tag<Select value={colorTag} onChange={e=>setColorTag(e.target.value)}><option value="">No color tag</option>{equipmentColors.map(c=><option key={c} value={c}>{c}</option>)}</Select></label>
     {item&&<label>Service status<Select value={status} onChange={e=>setStatus(e.target.value as EquipmentStatus)}><option value="available">Available</option><option value="maintenance">Maintenance</option><option value="retired">Archive</option></Select></label>}

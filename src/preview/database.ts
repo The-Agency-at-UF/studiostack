@@ -43,9 +43,26 @@ export function createPreviewDatabaseApi(person=defaultPreviewPerson):PreviewDat
   if(r.status!=='confirmed'||(returning?r.fulfillmentStatus!=='checked_out':r.fulfillmentStatus!=='reserved'||Date.parse(r.startsAt)>Date.now()+15*60000||Date.parse(r.endsAt)<=Date.now()))throw new PreviewError('This reservation is not ready for pickup or return.')
   const now=Date.now()
   if(!returning&&Date.parse(r.startsAt)>now&&s.reservations.some(other=>other.id!==r.id&&other.status==='confirmed'&&other.fulfillmentStatus==='reserved'&&Date.parse(other.startsAt)<=now&&Date.parse(other.endsAt)>now&&other.equipmentIds.some(i=>r.equipmentIds.includes(i))))throw new PreviewError('Another reservation still has this equipment booked.')
-  if(JSON.stringify(input.conditions.map(c=>c.equipmentId).sort())!==JSON.stringify([...r.equipmentIds].sort()))throw new PreviewError('Record the condition of every reserved item.')
-  for(const c of input.conditions){const item=s.inventory.find(i=>i.id===c.equipmentId)??missing();if(!returning&&(!isServiceable(item)||c.condition==='damaged'||s.reservations.some(other=>other.id!==id&&other.fulfillmentStatus==='checked_out'&&other.equipmentIds.includes(item.id))))throw new PreviewError('Equipment is damaged, unavailable or still checked out.');item.condition=c.condition;item.version++;if(returning&&c.condition==='damaged')reportCreated(s,person,{equipmentId:item.id,reservationId:id,title:`${item.name} returned damaged`.slice(0,120),description:c.notes||'Damage recorded during return.',severity:'high',requestId:crypto.randomUUID()})}
-  r.fulfillmentStatus=returning?'returned':'checked_out';if(returning)r.returnedAt=new Date().toISOString();else r.checkedOutAt=new Date().toISOString();r.version++;event(s,person,returning?'returned':'checked_out',{conditions:input.conditions,simulatedLocation:true},{reservationId:id});return r
+  const selected=new Set(input.conditions.map(c=>c.equipmentId))
+  const partial=returning&&input.partial===true
+  if(!selected.size||selected.size!==input.conditions.length||input.conditions.some(c=>!r.equipmentIds.includes(c.equipmentId))||(partial?selected.size>=r.equipmentIds.length:selected.size!==r.equipmentIds.length))throw new PreviewError('Record the condition of every reserved item.')
+  for(const c of input.conditions){const item=s.inventory.find(i=>i.id===c.equipmentId)??missing()
+    const units=[...c.present??[],...c.missing??[]]
+    const expected=item.kitComponents??[]
+    if(units.length!==expected.length||!expected.every(name=>units.includes(name))||(!returning&&c.missing?.length))throw new PreviewError('Verify all components.')
+    if(!returning&&(!isServiceable(item)||c.condition==='damaged'||s.reservations.some(other=>other.id!==id&&other.fulfillmentStatus==='checked_out'&&other.equipmentIds.includes(item.id))))throw new PreviewError('Equipment is damaged, unavailable or still checked out.');item.condition=c.condition;item.version++;if(returning&&(c.condition==='damaged'||c.missing?.length))reportCreated(s,person,{equipmentId:item.id,reservationId:id,title:`${item.name} returned damaged`.slice(0,120),description:c.missing?.length?'Missing: '+c.missing.join(', '):c.notes||'Damage recorded during return.',severity:'high',requestId:crypto.randomUUID()})}
+  if(partial){
+    r.originalEquipmentIds??=[...r.equipmentIds]
+    r.equipmentIds=r.equipmentIds.filter(id=>!selected.has(id))
+  }else if(returning){
+    r.fulfillmentStatus='returned'
+    r.returnedAt=new Date().toISOString()
+    r.equipmentIds=r.originalEquipmentIds??r.equipmentIds
+  }else{
+    r.fulfillmentStatus='checked_out'
+    r.checkedOutAt=new Date().toISOString()
+  }
+  r.version++;event(s,person,returning?'returned':'checked_out',{conditions:input.conditions,simulatedLocation:true},{reservationId:id});return r
  })
  const organizations=async()=>{const s=readWorkspace(),m=previewIdentity(person,s);const logoUrl=s.settings.logoPhotoId?(await previewFileUrl(previewPhotoKey(s.settings.logoPhotoId))).url:undefined;return page<ApiOrganization>(m.status==='active'?[{id:'preview',name:s.settings.name,slug:'preview',role:m.role,logoUrl,checkInArea:s.settings.checkInArea}]:[])}
  return {

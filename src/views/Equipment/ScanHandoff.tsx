@@ -1,4 +1,5 @@
 'use client'
+import {returnMessage,type Receipt} from './handoffResult'
 import {useLabelInput} from './useLabelInput'
 import {sameEquipmentCode} from './equipmentCode'
 import {useEffect,useRef,useState} from 'react'
@@ -25,7 +26,7 @@ export function handoffFor(item:EquipmentRecord,reservations:EquipmentReservatio
 }
 type Scan={label:string;item:EquipmentRecord;handoff:ScannedHandoff}|{unknown:string}
 /** `checkInArea`: the organization's area for handoffs, or null when they can happen anywhere. */
-export default function ScanHandoff({subject,reservations,ready=true,operator,api,organizationId,checkInArea,items,admin,onAdd,onSaved,onClose}:{subject?:string;reservations?:EquipmentReservation[];ready?:boolean;operator?:string;api:DatabaseApi;organizationId:string;checkInArea:CheckInArea|null;items:EquipmentRecord[];admin:boolean;onAdd:(code:string)=>void;onSaved:(row:EquipmentReservation)=>Promise<void>;onClose:()=>void}){
+export default function ScanHandoff({subject,reservations,ready=true,operator,api,organizationId,checkInArea,items,admin,onAdd,onSaved,onClose}:{subject?:string;reservations?:EquipmentReservation[];ready?:boolean;operator?:string;api:DatabaseApi;organizationId:string;checkInArea:CheckInArea|null;items:EquipmentRecord[];admin:boolean;onAdd:(code:string)=>void;onSaved:(row:EquipmentReservation,receipt:Receipt)=>Promise<void>;onClose:()=>void}){
   const [submitting,setSubmitting]=useState(false),[camera,setCamera]=useState(true),[code,setCode]=useState(''),[scan,setScan]=useState<Scan|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),toast=useToast()
   const [pending,setPending]=useState('')
   const opener=useRef(typeof document==='undefined'?null:document.activeElement)
@@ -65,10 +66,10 @@ export default function ScanHandoff({subject,reservations,ready=true,operator,ap
   const result=useRef<HTMLHeadingElement>(null)
   useEffect(()=>{if(scan&&('unknown' in scan||scan.handoff.kind==='none'))result.current?.focus()},[scan])
   useEffect(()=>{const element=opener.current;return()=>{if(element instanceof HTMLElement&&element.isConnected)element.focus()}},[])
-  async function saved(row:EquipmentReservation,damaged:boolean){
+  async function saved(row:EquipmentReservation,receipt:Receipt){
     const name=scan&&'item' in scan?scan.item.name:'Equipment'
-    toast.success(row.fulfillmentStatus==='returned'?`${name} returned${damaged?'. A damage report was created and damaged items were placed in maintenance':''}.`:`${name} checked out on ${row.name}.`);setScan(null);setCode('');setSubmitting(false)
-    await onSaved(row)
+    toast.success(receipt.returning?returnMessage(row,receipt,name):`${name} checked out on ${row.name}.`);setScan(null);setCode('');setSubmitting(false)
+    await onSaved(row,receipt)
   }
   return <section className="equipment-scan" aria-label="Scan equipment"><div className="equipment-scan-header"><div><h2>Scan equipment</h2></div><button type="button" className="equipment-scan-close" disabled={submitting} onClick={onClose}>Close scanner</button></div>
     {error&&<p role="alert">{error}</p>}{busy&&<p role="status">Finding the reservation…</p>}

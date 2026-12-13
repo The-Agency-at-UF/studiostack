@@ -70,3 +70,17 @@ it('keeps a matched scanner form current after a version conflict',async()=>{
   await user.click(screen.getByText('Check out equipment'))
   expect(m.checkout).toHaveBeenLastCalledWith('booking',expect.objectContaining({version:2}))
 })
+it('requires each kit component and explicit partial return consent',async()=>{
+  const light={...item,id:'light',name:'Light',equipmentCode:'LIGHT',checkedOut:true}
+  const out={...booking,fulfillmentStatus:'checked_out',equipmentIds:['camera','light']}
+  m.reservations.mockResolvedValue({items:[out],nextCursor:null})
+  m.inventory.mockResolvedValue({items:[{...item,checkedOut:true,kitComponents:['SD card']},light],nextCursor:null})
+  m.return.mockResolvedValueOnce({...out,version:2,equipmentIds:['light']})
+  const user=await open()
+  expect(screen.getByText('Return equipment')).toBeDisabled()
+  await user.click(screen.getByLabelText(/Return matched items only/))
+  expect(screen.getByText('Return 1 matched item(s)')).toBeDisabled()
+  await user.selectOptions(screen.getByLabelText('SD card'),'missing')
+  await user.click(screen.getByText('Return 1 matched item(s)'))
+  await waitFor(()=>expect(m.return).toHaveBeenCalledWith('booking',expect.objectContaining({partial:true,conditions:[expect.objectContaining({equipmentId:'camera',missing:['SD card']})]})))
+})
