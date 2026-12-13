@@ -164,3 +164,4 @@
 .equipment-color-white { --equipment-color:var(--gear-white); }
 .equipment-calendar-filters { display:flex; flex-wrap:wrap; gap:var(--space-4); margin-block:var(--space-4); }
 .equipment-calendar-filters label { display:flex; align-items:center; gap:var(--space-2); min-height:var(--control-height); }
+.desk-warning { position: fixed; inset: 1rem 1rem auto; z-index: 9999; padding: 1rem; background: #ffebad; color: #30230a; text-align: center; }

@@ -7,11 +7,11 @@ let configured=''
 function configure(config:AuthConfig){const key=`${config.issuer}:${config.clientId}`;if(configured===key)return;const auth={Cognito:{userPoolId:config.issuer.split('/').at(-1)!,userPoolClientId:config.clientId}};cognitoUserPoolsTokenProvider.setKeyValueStorage(volatileAuthStorage);cognitoUserPoolsTokenProvider.setAuthConfig(auth);Amplify.configure({Auth:auth},{Auth:{tokenProvider:cognitoUserPoolsTokenProvider}});configured=key}
 let restoring:Promise<SignedInUser|null>|undefined
 let signingOut=false
-export async function restorePasswordSession(config=authConfiguration(),forceRefresh=false){
+export async function restorePasswordSession(config=authConfiguration(),forceRefresh=false,expectedSubject?:string){
  if(signingOut)return null
  if(restoring)return restoring
  configure(config)
- restoring=(async()=>{const {tokens}=await fetchAuthSession(forceRefresh?{forceRefresh:true}:undefined);if(!tokens?.accessToken||!tokens.idToken)return null;return acceptPasswordTokens(tokens.accessToken.toString(),tokens.idToken.toString(),config)})()
+ restoring=(async()=>{const {tokens}=await fetchAuthSession(forceRefresh?{forceRefresh:true}:undefined);if(!tokens?.accessToken||!tokens.idToken)return null;return acceptPasswordTokens(tokens.accessToken.toString(),tokens.idToken.toString(),config,...(expectedSubject?[expectedSubject]:[]))})()
  try{return await restoring}finally{restoring=undefined}
 }
 export async function signOutPasswordSession(config=authConfiguration()){

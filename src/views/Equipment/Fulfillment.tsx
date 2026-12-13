@@ -1,4 +1,5 @@
 'use client'
+import {pauseHandoff,pausedHandoff,discardHandoff} from '../../equipment/pausedHandoff'
 import {useLabelInput} from './useLabelInput'
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {sameEquipmentCode} from './equipmentCode'
@@ -17,7 +18,7 @@ import {useRouter} from 'next/navigation'
 import {useToast} from '../../components/workspace/Toast'
 import { dateTimeLabel, statusLabel, titleCase } from '../../format'
 type CachedFulfillment = { rows: EquipmentReservation[]; items: EquipmentRecord[] }
-export default function LiveFulfillment(){const context=useLiveOrganization();return context?<FulfillmentWorkspace operator={context.operator} key={context.organization.id} api={context.api} organizationId={context.organization.id} checkInArea={context.organization.checkInArea??null} admin={context.admin}/>:<main className="administration"><h1>Pickup & return</h1><p>Select an active organization in your account.</p></main>}
+export default function LiveFulfillment(){const context=useLiveOrganization();return context?<FulfillmentWorkspace subject={context.subject} operator={context.operator} key={context.organization.id} api={context.api} organizationId={context.organization.id} checkInArea={context.organization.checkInArea??null} admin={context.admin}/>:<main className="administration"><h1>Pickup & return</h1><p>Select an active organization in your account.</p></main>}
 /** Which reservations the desk can act on right now, in the order they're needed. */
 function handoffGroup(r:EquipmentReservation,now:number):'overdue'|'ready'|'out'|'later'|'closed'{
   if(r.status!=='confirmed'||r.fulfillmentStatus==='returned')return 'closed'
@@ -26,7 +27,7 @@ function handoffGroup(r:EquipmentReservation,now:number):'overdue'|'ready'|'out'
   return Date.parse(r.startsAt)<=now+15*60000?'ready':'later'
 }
 const groupLabels={overdue:'Overdue returns',ready:'Ready for pickup now',out:'Out now',later:'Later pickups',closed:'Closed reservations'} as const
-function FulfillmentWorkspace({operator,api,organizationId,checkInArea,admin=false }:{operator?:string;api:DatabaseApi;organizationId:string;checkInArea:CheckInArea|null;admin?:boolean}){
+function FulfillmentWorkspace({subject,operator,api,organizationId,checkInArea,admin=false }:{subject?:string;operator?:string;api:DatabaseApi;organizationId:string;checkInArea:CheckInArea|null;admin?:boolean}){
   const cacheKey = `fulfillment:${organizationId}`
   const cached = getCached<CachedFulfillment>(cacheKey)
   const cachedReservations = getCached<{ bookings: EquipmentReservation[]; items: EquipmentRecord[] }>(`reservations:${organizationId}`)
@@ -97,7 +98,7 @@ function FulfillmentWorkspace({operator,api,organizationId,checkInArea,admin=fal
   return <main className="administration workspace-surface"><header><div><h1>Pickup & return</h1></div><div className="administration-actions">{!scanning&&<button type="button" className="ws-button-primary" onClick={()=>{setScanning(true);setSelected('')}}>Scan equipment</button>}<button type="button" disabled={loading||refreshing} onClick={()=>void refresh()}>{refreshing?'Refreshing…':'Refresh'}</button></div></header>
     {error&&<Notice kind="error" action={<Button disabled={refreshing} onClick={()=>void refresh()}>{refreshing?'Retrying…':'Retry'}</Button>}>{error}</Notice>}
     {refreshing&&<p className="administration-hint" role="status">Refreshing reservations…</p>}
-    {scanning&&<ScanHandoff operator={operator} ready={verified} reservations={rows} api={api} organizationId={organizationId} checkInArea={checkInArea} items={items} admin={admin} onClose={()=>setScanning(false)} onAdd={code=>router.push(`/inventory/?add=${encodeURIComponent(code)}`)} onSaved={row=>saved(row,true,false)}/>}
+    {scanning&&<ScanHandoff subject={subject} operator={operator} ready={verified} reservations={rows} api={api} organizationId={organizationId} checkInArea={checkInArea} items={items} admin={admin} onClose={()=>setScanning(false)} onAdd={code=>router.push(`/inventory/?add=${encodeURIComponent(code)}`)} onSaved={row=>saved(row,true,false)}/>}
     <div className="equipment-booking-picker">{scanning&&<p className="administration-hint">No label to scan? Choose the reservation instead.</p>}<label className="equipment-booking-select">Reservation<Select value={selected} onChange={e=>{setSelected(e.target.value);if(e.target.value)setScanning(false)}}><option value="">{open?`Choose a reservation (${open} open)`:'Choose a reservation'}</option>{grouped.map(([group,list])=><optgroup key={group} label={groupLabels[group]}>{list.map(r=><option key={r.id} value={r.id}>{r.name}, {group==='overdue'||group==='out'?`due ${dateTimeLabel(r.endsAt)}`:dateTimeLabel(r.startsAt)}{group==='closed'?`, ${reservationLabel(r)}`:''}</option>)}</optgroup>)}</Select></label>
       <label className="administration-checkbox"><input type="checkbox" checked={showClosed} onChange={e=>setShowClosed(e.target.checked)}/>Show closed reservations</label></div>
     {loading&&!rows.length&&<Skeleton label="Loading equipment handoffs…" variant="row" count={3}/>}
@@ -105,7 +106,7 @@ function FulfillmentWorkspace({operator,api,organizationId,checkInArea,admin=fal
     {!loading&&!error&&rows.length>0&&!open&&!showClosed&&<p className="equipment-empty">No reservations are open for pickup or return. Turn on Show closed reservations to see past ones.</p>}
     {current&&<div className="equipment-handoff-layout"><section><h2>{current.name}</h2><p>{reservationLabel(current)}, {dateTimeLabel(current.startsAt)} to {dateTimeLabel(current.endsAt)}</p>
       {current.checkedOutAt&&<p className="administration-hint">Picked up {dateTimeLabel(current.checkedOutAt)}</p>}{current.returnedAt&&<p className="administration-hint">Returned {dateTimeLabel(current.returnedAt)}</p>}
-      {current.readOnly?<p>View only. Ask the borrower or an organization administrator to complete this handoff.</p>:current.status==='confirmed'&&current.fulfillmentStatus!=='returned'?<ConditionForm operator={operator} key={current.id+':'+current.fulfillmentStatus} api={api} organizationId={organizationId} checkInArea={checkInArea} reservation={current} items={items.filter(i=>current.equipmentIds.includes(i.id))} onSaved={saved}/>:<p className="equipment-empty">This reservation is closed. Its condition history remains available.</p>}
+      {current.readOnly?<p>View only. Ask the borrower or an organization administrator to complete this handoff.</p>:current.status==='confirmed'&&current.fulfillmentStatus!=='returned'?<ConditionForm subject={subject} operator={operator} key={current.id+':'+current.fulfillmentStatus} api={api} organizationId={organizationId} checkInArea={checkInArea} reservation={current} items={items.filter(i=>current.equipmentIds.includes(i.id))} onSaved={saved}/>:<p className="equipment-empty">This reservation is closed. Its condition history remains available.</p>}
     </section><section><h2>Condition & activity history</h2>{historyError&&<Notice kind="error" action={<Button onClick={()=>setHistoryAttempt(n=>n+1)}>Retry</Button>}>{historyError}</Notice>}{historyLoading&&!history.length&&<Skeleton label="Loading activity…" variant="row" count={3}/>}<ol className="equipment-history ws-stagger">{[...history].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(event=><li key={event.id}><strong>{statusLabel(event.kind)}</strong><small>{event.actorName} on {dateTimeLabel(event.createdAt)}</small>{Array.isArray(event.details.conditions)&&(event.details.conditions as ItemCondition[]).map(c=><p key={c.equipmentId}>{items.find(i=>i.id===c.equipmentId)?.name??'Equipment'}, {titleCase(c.condition)}{c.notes&&<span>{c.notes}</span>}</p>)}</li>)}</ol>{!history.length&&!historyError&&!historyLoading&&<p>No equipment activity recorded yet.</p>}</section></div>}
   </main>
 }
@@ -122,9 +123,20 @@ function LocationHelp({area,reason,accuracy,onRetry,busy}:{area:CheckInArea;reas
     <Button disabled={busy} onClick={onRetry}>{busy?'Checking location…':'Try location again'}</Button>
   </div>
 }
-export function ConditionForm({operator,api,organizationId,checkInArea,reservation:r,items,onSaved,initialScanned={},onBusyChange}:{operator?:string;api:DatabaseApi;organizationId:string;checkInArea:CheckInArea|null;reservation:EquipmentReservation;items:EquipmentRecord[];onSaved:(row:EquipmentReservation,damaged:boolean)=>Promise<void>;initialScanned?:Record<string,string>;onBusyChange?:(busy:boolean)=>void}){
+export function ConditionForm({subject,operator,api,organizationId,checkInArea,reservation:r,items,onSaved,initialScanned={},onBusyChange}:{subject?:string;operator?:string;api:DatabaseApi;organizationId:string;checkInArea:CheckInArea|null;reservation:EquipmentReservation;items:EquipmentRecord[];onSaved:(row:EquipmentReservation,damaged:boolean)=>Promise<void>;initialScanned?:Record<string,string>;onBusyChange?:(busy:boolean)=>void}){
   const [previewOnCampus,setPreviewOnCampus]=useState(true)
-  const returning=r.fulfillmentStatus==='checked_out',[conditions,setConditions]=useState<ItemCondition[]>(r.equipmentIds.map(id=>({equipmentId:id,condition:items.find(i=>i.id===id)?.condition??'good',notes:''}))),[busy,setBusy]=useState(false),[error,setError]=useState(''),[scan,setScan]=useState(false),[matched,setMatched]=useState(''),[scannerCode,setScannerCode]=useState(''),[scanned,setScanned]=useState(initialScanned),[clock,setClock]=useState(Date.now()),[locating,setLocating]=useState(false),[locationIssue,setLocationIssue]=useState<{reason:'denied'|'unavailable'|'unsupported'|'imprecise';accuracy:number|null}|null>(null)
+  const paused=subject?pausedHandoff(subject,organizationId):undefined
+  const resume=paused?.id===r.id&&paused.version===r.version?paused:undefined
+  const returning=r.fulfillmentStatus==='checked_out',[conditions,setConditions]=useState<ItemCondition[]>(resume?.conditions??r.equipmentIds.map(id=>({equipmentId:id,condition:items.find(i=>i.id===id)?.condition??'good',notes:''}))),[busy,setBusy]=useState(false),[error,setError]=useState(''),[scan,setScan]=useState(false),[matched,setMatched]=useState(''),[scannerCode,setScannerCode]=useState(''),[scanned,setScanned]=useState(resume?.scanned??initialScanned),[clock,setClock]=useState(Date.now()),[locating,setLocating]=useState(false),[locationIssue,setLocationIssue]=useState<{reason:'denied'|'unavailable'|'unsupported'|'imprecise';accuracy:number|null}|null>(null)
+  useEffect(()=>{
+    if(!subject)return
+    if(resume)discardHandoff()
+    function save(){
+      if(subject&&!busy)pauseHandoff({subject,org:organizationId,id:r.id,version:r.version,scanned,conditions})
+    }
+    window.addEventListener('studiostack:pause',save)
+    return ()=>window.removeEventListener('studiostack:pause',save)
+  },[subject,organizationId,r.id,r.version,scanned,conditions,busy,resume])
   const ids=r.equipmentIds
   if(conditions.length!==ids.length||conditions.some((row,index)=>row.equipmentId!==ids[index])){
     setConditions(ids.map(id=>conditions.find(c=>c.equipmentId===id)??{equipmentId:id,condition:items.find(i=>i.id===id)?.condition??'good',notes:''}))

@@ -70,6 +70,7 @@ export async function signInUrl(config = authConfiguration(), provider?: LoginPr
   const query = new URLSearchParams({ response_type: 'code', client_id: config.clientId, redirect_uri: config.redirectUri, scope: 'openid profile email aws.cognito.signin.user.admin studiostack-api/access',
     code_challenge_method: 'S256', code_challenge: base64url(new Uint8Array(digest)), state, nonce })
   if (identityProvider) query.set('identity_provider', identityProvider)
+  if (identityProvider==='Google') query.set('prompt','select_account')
   sessionStorage.setItem(pendingKey, JSON.stringify({ state, nonce, verifier, createdAt: Date.now(), redirectUri: config.redirectUri } satisfies Pending))
   return `${config.domain}/oauth2/authorize?${query}`
 }
@@ -227,10 +228,14 @@ function installSession(session:VerifiedSession){
 }
 
 /** Validates both SDK tokens against the pool signing keys before use. */
-export async function acceptPasswordTokens(accessTokenValue:string,idTokenValue:string,config:AuthConfig):Promise<SignedInUser>{
+export async function acceptPasswordTokens(accessTokenValue:string,idTokenValue:string,config:AuthConfig,expectedSubject?:string):Promise<SignedInUser>{
   const current=generation
   try {
     const session=await verifiedTokens({access_token:accessTokenValue,id_token:idTokenValue},config)
+    if(expectedSubject&&session.user.subject!==expectedSubject){
+      endTabSession()
+      throw new AuthenticationUnavailable()
+    }
     if(generation!==current||signingOut)throw new Error('Sign-in was cancelled. Please try again.')
     clearOAuthSession()
     return installSession(session)
@@ -279,8 +284,9 @@ export async function restoreSession(config=authConfiguration(),forceRefresh=fal
     refreshing={key,request}
     return request
   }
+  const expectedSubject=memory?.user.subject
   const {restorePasswordSession}=await import('./password')
-  return restorePasswordSession(config,forceRefresh)
+  return restorePasswordSession(config,forceRefresh,expectedSubject)
 }
 export async function accessToken():Promise<string>{
   const session=getStoredSession()
@@ -308,6 +314,14 @@ export async function signOutSession(config=authConfiguration()){
     clearSignIn()
     signingOut=false
   }
+}
+// A different tab may already own the shared SDK storage. Leave its tokens alone.
+export function endTabSession(){
+  generation++
+  memory=null
+  clearOAuthSession()
+  removeStorage(globalThis.sessionStorage,pendingKey)
+  if(typeof window!=='undefined')window.dispatchEvent(new Event('studiostack:account-changed'))
 }
 export function clearSignIn() {
   generation++
