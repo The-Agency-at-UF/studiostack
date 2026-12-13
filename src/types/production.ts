@@ -52,19 +52,19 @@ export const briefSections: Section[] = [
 ]
 export const crewRoles = ['Videographer','Photographer','Video Editor','Line Producer','Production Supervisor'] as const
 export interface CrewRequest { id:string; role:typeof crewRoles[number]; startsAt:string; endsAt:string; location:string }
-export interface SoftHold { id:string; startsAt:string; endsAt:string }
+export interface SoftHold { allDay?:boolean; id:string; startsAt:string; endsAt:string }
 export const attachmentCategories = { brand_guidelines:'Brand guidelines', creative_assets:'Logos, graphics & lower thirds', creative_brief:'Creative brief (PDF)', shot_list:'Shot list', release:'Signed release forms', location_agreement:'Location permission / shoot agreement', consent:'Signed consent forms', storyboard:'Storyboard (optional)', reference:'Other references' } as const
 export type AttachmentCategory = keyof typeof attachmentCategories
 export interface ClientAccount { logoPhotoId?:string|null;id:string;name:string;version:number;createdBy:string|null;deletedAt:string|null;archivedAt?:string|null}
 export interface ProductionAssignment {crewRequestId?:string|null;userId:string;name:string;role:string}
 export interface BriefData { crewRequests?:CrewRequest[]; clientAccountId?:string|null; projectName: string; client: string; managers: string; supervisor: string; deliveryDate: string; productionTypes: ProductionType[]; fields: Record<string, string> }
-export interface BriefEvent { id: string; actorId: string; actorName: string; kind: string; comment: string; section: string; version: number; createdAt: string; snapshot: BriefData | null; attachments?: BriefAttachment[]; shootStartsAt?: string | null; shootEndsAt?: string | null }
+export interface BriefEvent { shootAllDay?:boolean|null; id: string; actorId: string; actorName: string; kind: string; comment: string; section: string; version: number; createdAt: string; snapshot: BriefData | null; attachments?: BriefAttachment[]; shootStartsAt?: string | null; shootEndsAt?: string | null }
 export interface BriefAttachment { category?:AttachmentCategory; id: string; name: string; contentType: string; size: number; status: 'pending' | 'ready'; uploadedBy: string }
-export interface ProductionBrief {softHolds?:SoftHold[]|null; crew?:ProductionAssignment[]; id: string; organizationId: string; ownerId: string; ownerName: string; status: BriefStatus; version: number; submission: number; data: BriefData; shootStartsAt: string | null; shootEndsAt: string | null; createdAt: string; updatedAt: string; events: BriefEvent[]; attachments: BriefAttachment[] }
+export interface ProductionBrief {shootAllDay?:boolean|null;softHolds?:SoftHold[]|null; crew?:ProductionAssignment[]; id: string; organizationId: string; ownerId: string; ownerName: string; status: BriefStatus; version: number; submission: number; data: BriefData; shootStartsAt: string | null; shootEndsAt: string | null; createdAt: string; updatedAt: string; events: BriefEvent[]; attachments: BriefAttachment[] }
 export interface ProductionSettings { version: number; reviewerIds: string[]; executiveIds: string[]; approvalConfirmsDates: boolean }
 export interface ProductionAccess { userId: string; canReview: boolean; canAdminister: boolean; isExecutive: boolean; notificationsConfigured: boolean }
 export type BriefAction = 'submit' | 'approve' | 'request_changes' | 'deny' | 'comment' | 'withdraw' | 'reopen' | 'schedule' | 'propose_dates'
-export interface BriefCommand { softHolds?:SoftHold[]; softHoldId?:string; action: BriefAction; version: number; requestId: string; comment?: string; section?: string; shootStartsAt?: string; shootEndsAt?: string }
+export interface BriefCommand { shootAllDay?:boolean; softHolds?:SoftHold[]; softHoldId?:string; action: BriefAction; version: number; requestId: string; comment?: string; section?: string; shootStartsAt?: string; shootEndsAt?: string }
 export interface Delivery { id: string; briefId: string; eventId: string; status: 'pending' | 'sending' | 'sent' | 'failed' | 'uncertain' | 'skipped'; attempts: number; createdAt: string; sentAt: string | null }
 export const emptyBrief = (): BriefData => ({ projectName: '', client: '', managers: '', supervisor: '', deliveryDate: '', productionTypes: [], fields: {} })
 export const productionIsOnSite = (data: BriefData) => data.productionTypes.some(t => t === 'Photography' || t === 'Videography')
@@ -116,3 +116,10 @@ export interface ProductionIdea {id:string;authorId:string;authorName:string;cli
 export type IdeaInput = Pick<ProductionIdea,'title'|'pitch'|'clientAccountId'>
 
 export const sectionId = (title:string)=>`brief-${title.toLowerCase().replaceAll(' ','-')}`
+/** Maps a brief section title to the attachment categories shown within that section. */
+export function sectionAttachmentCategories(title:string):AttachmentCategory[]{
+ if(title==='Paperwork')return ['location_agreement','release','shot_list','consent']
+ if(title==='Project overview')return ['creative_brief']
+ if(title==='Creative direction')return ['storyboard','reference','brand_guidelines','creative_assets']
+ return []
+}

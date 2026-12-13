@@ -50,7 +50,9 @@ export async function dispatchAccounts(client:DatabaseClient,request:AccountRequ
   if(resource==='settings') {
     const v=changeOrganization(request.body),current=await settings();if(current.version!==v.version)conflict()
     // A new logo must be a completed photo of this organization; its stored key is copied alongside the id.
-    const logoKey=v.logoPhotoId?(await client.query("SELECT object_key FROM app.photo_uploads WHERE organization_id=$1 AND id=$2 AND status='ready'",[organizationId,v.logoPhotoId])).rows[0]?.object_key:null
+    const logoKey=v.logoPhotoId?(await client.query("SELECT object_key FROM app.photo_uploads WHERE organization_id=$1 AND id=$2 AND status='ready' FOR UPDATE",[organizationId,v.logoPhotoId])).rows[0]?.object_key:null
+    if(v.logoPhotoId&&(await client.query('SELECT 1 FROM app.equipment_checkouts WHERE organization_id=$1 AND return_photo_id=$2',[organizationId,v.logoPhotoId])).rows.length)
+      throw new ApiError(409,'Return evidence cannot be used as a logo')
     if(v.logoPhotoId&&!logoKey)throw new ApiError(409,'Upload the logo again before saving')
     const logoChanged=v.logoPhotoId!==undefined&&v.logoPhotoId!==current.logoPhotoId
     await client.query('UPDATE app.organizations SET name=$2,reservation_days=$3,logo_photo_id=CASE WHEN $4::boolean THEN $5::uuid ELSE logo_photo_id END,logo_key=CASE WHEN $4::boolean THEN $6::text ELSE logo_key END,location=CASE WHEN $7::boolean THEN $8 ELSE location END,check_in_label=CASE WHEN $9::boolean THEN $10 ELSE check_in_label END,check_in_latitude=CASE WHEN $9::boolean THEN $11::double precision ELSE check_in_latitude END,check_in_longitude=CASE WHEN $9::boolean THEN $12::double precision ELSE check_in_longitude END,check_in_radius_meters=CASE WHEN $9::boolean THEN $13::integer ELSE check_in_radius_meters END,version=version+1 WHERE id=$1',[organizationId,v.name,v.reservationDays,logoChanged,v.logoPhotoId??null,logoKey,v.location!==undefined,v.location??null,v.checkInArea!==undefined,v.checkInArea?.label??null,v.checkInArea?.latitude??null,v.checkInArea?.longitude??null,v.checkInArea?.radiusMeters??null])

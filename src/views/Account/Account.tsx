@@ -108,7 +108,6 @@ function SecurityTab() {
   return <section className="account-card" aria-labelledby="account-security-title">
     <div className="account-card-heading"><h2 id="account-security-title">Sign-in and security</h2></div>
     <div className="account-row"><div><strong>Signed in as</strong><span>{session.email}</span></div>{session.mode==='authenticated'&&<StatusLabel tone="success">Connected securely</StatusLabel>}</div>
-    <div className="account-row"><div><strong>This browser</strong><span>Sign out when you finish on a shared computer.</span></div><Button onClick={()=>void session.signOut?.()}>Sign out</Button></div>
     {(session.mode==='preview'||session.mode==='authenticated'&&session.getAccessToken)&&<DeleteAccount previewPersonId={session.mode==='preview'?(session.previewPersonId??'preview-admin'):undefined} email={session.email} getAccessToken={session.getAccessToken} onDeleted={()=>void session.signOut?.()}/>}
   </section>
 }

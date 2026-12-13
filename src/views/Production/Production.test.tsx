@@ -35,10 +35,10 @@ describe('production workspace',()=>{
     await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url.endsWith('/briefs/first'))).toBe(true))
     const user=userEvent.setup()
     await user.click(screen.getByRole('button',{name:'Chosen draft'}))
-    const input=await screen.findByLabelText('Project name (required)')
+    const input=await screen.findByLabelText('Project name * (required)')
     await user.type(input,' with edits')
     await act(async()=>{resolveFirst(Response.json(first))})
-    expect(screen.getByLabelText('Project name (required)')).toHaveValue('Chosen draft with edits')
+    expect(screen.getByLabelText('Project name * (required)')).toHaveValue('Chosen draft with edits')
     invalidateCache()
   })
   it('keeps cached production usable while a return visit refresh is pending',async()=>{
@@ -76,7 +76,7 @@ describe('production workspace',()=>{
     const user = userEvent.setup()
     renderPreview()
     await user.click(await screen.findByRole('button', { name: 'New brief' }))
-    expect((await screen.findByLabelText('Project name (required)')).closest('form')).toHaveAttribute('novalidate')
+    expect((await screen.findByLabelText('Project name * (required)')).closest('form')).toHaveAttribute('novalidate')
   })
 
   it('opens a print preview from the brief toolbar and preserves unsaved edits',async()=>{
@@ -85,7 +85,7 @@ describe('production workspace',()=>{
     vi.stubGlobal('print', print)
     renderPreview()
     await user.click(await screen.findByRole('button', { name: 'New brief' }))
-    const projectName = await screen.findByLabelText('Project name (required)')
+    const projectName = await screen.findByLabelText('Project name * (required)')
     await user.type(projectName, 'Unsaved print title')
 
     const back = screen.getByRole('button', { name: /Back to briefs/ })
@@ -108,18 +108,18 @@ describe('production workspace',()=>{
     const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'})
     await user.click(screen.getByRole('button',{name:/New brief/}));await screen.findByRole('heading',{name:'New production brief'})
     const step=(name:string)=>user.click(within(screen.getByRole('navigation',{name:'Brief steps'})).getByRole('button',{name:new RegExp(name)}))
-    expect(screen.getByLabelText('Project name (required)')).not.toHaveAttribute('aria-invalid')
-    await user.click(screen.getByRole('button',{name:'Next: Project overview'}));expect(screen.getByLabelText('Project summary (required)')).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByLabelText('Project name * (required)')).not.toHaveAttribute('aria-invalid')
+    await user.click(screen.getByRole('button',{name:'Next: Project overview'}));expect(screen.getByLabelText('Project summary * (required)')).not.toHaveAttribute('aria-invalid')
     await step('Review & submit');expect(screen.getByText('Still needed (10)')).toBeInTheDocument()
     await user.click(screen.getByRole('button',{name:'Submit for review'}));expect(screen.getByRole('alert')).toHaveTextContent('Fix all 10 items still needed before submitting.');expect(screen.queryByText('In review',{selector:'.production-status'})).not.toBeInTheDocument()
-    await step('Basics');expect(screen.getByLabelText('Project name (required)')).toHaveAttribute('aria-invalid','true');expect(screen.getByText('Add a project name.')).toBeInTheDocument()
-    await user.type(screen.getByLabelText('Project name (required)'),'Editing request');expect(screen.getByLabelText('Project name (required)')).not.toHaveAttribute('aria-invalid');await user.type(screen.getByLabelText('Client (required)'),'Example client');await user.type(screen.getByLabelText('Account / project managers (required)'),'Alex')
-    await user.type(screen.getByLabelText('Target delivery date (required)'),'2026-12-20');await user.click(screen.getByLabelText(/Video Editing/))
+    await step('Basics');expect(screen.getByLabelText('Project name * (required)')).toHaveAttribute('aria-invalid','true');expect(screen.getByText('Add a project name.')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Project name * (required)'),'Editing request');expect(screen.getByLabelText('Project name * (required)')).not.toHaveAttribute('aria-invalid');await user.type(screen.getByLabelText('Client * (required)'),'Example client');await user.type(screen.getByLabelText('Account / project managers * (required)'),'Alex')
+    await user.type(screen.getByLabelText('Target delivery date * (required)'),'2026-12-20');await user.click(screen.getByLabelText(/Video Editing/))
     expect(within(screen.getByRole('navigation',{name:'Brief steps'})).queryByRole('button',{name:/On-site production/})).not.toBeInTheDocument()
     await user.click(screen.getByRole('button',{name:'Next: Project overview'}));expect(document.activeElement).toHaveAttribute('id','brief-step-title');expect(document.activeElement).toHaveTextContent('Project overview')
-    for(const [label,value] of [['Project summary (required)','Edit an existing interview.'],['Primary objective (required)','Introduce the client.'],['Target audience (required)','Students'],['Where will the content appear? (required)','YouTube']]) await user.type(screen.getByLabelText(label),value)
-    await step('Deliverables');await user.type(screen.getByLabelText('Deliverables and quantity (required)'),'One video.')
-    await step('Post-production');await user.type(screen.getByLabelText('Editing style / direction (required)'),'Conversational pacing.')
+    for(const [label,value] of [['Project summary * (required)','Edit an existing interview.'],['Primary objective * (required)','Introduce the client.'],['Target audience * (required)','Students'],['Where will the content appear? * (required)','YouTube']]) await user.type(screen.getByLabelText(label),value)
+    await step('Deliverables');await user.type(screen.getByLabelText('Deliverables and quantity * (required)'),'One video.')
+    await step('Post-production');await user.type(screen.getByLabelText('Editing style / direction * (required)'),'Conversational pacing.')
     await user.click(screen.getByRole('button',{name:'Save draft'}));expect(await screen.findByText('All changes saved')).toHaveClass('production-saved-pulse')
     await step('Review & submit');expect(screen.getByText('Required details are complete.')).toBeInTheDocument()
     await user.click(screen.getByRole('button',{name:'Submit for review'}));await waitFor(()=>expect(screen.queryByRole('button',{name:'Submit for review'})).not.toBeInTheDocument())
@@ -147,7 +147,7 @@ describe('production workspace',()=>{
   it('shows a past target date inline and reopens an untouched draft',async()=>{
     const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'})
     await user.click(screen.getByRole('button',{name:'New brief'}))
-    const input=await screen.findByLabelText('Target delivery date (required)')
+    const input=await screen.findByLabelText('Target delivery date * (required)')
     const draftUrl=window.location.search
     fireEvent.change(input,{target:{value:'2020-01-01'}})
     expect(input).toHaveAttribute('aria-invalid','true')
@@ -156,7 +156,7 @@ describe('production workspace',()=>{
     await user.click(screen.getByRole('button',{name:/Back to briefs/}))
     await user.click(within(await screen.findByRole('dialog',{name:'Discard unsaved changes?'})).getByRole('button',{name:'Discard changes'}))
     await user.click(screen.getByRole('button',{name:'New brief'}))
-    await screen.findByLabelText('Target delivery date (required)')
+    await screen.findByLabelText('Target delivery date * (required)')
     expect(window.location.search).toBe(draftUrl)
   })
   it('lets the author delete a never-submitted draft from the brief list',async()=>{
@@ -222,7 +222,7 @@ describe('production workspace',()=>{
 it('protects unsaved brief edits during app navigation while permitting step changes',async()=>{
   const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'});
   await user.click(screen.getByRole('button',{name:'New brief'}));await screen.findByRole('heading',{name:'New production brief'});
-  await user.type(screen.getByLabelText('Project name (required)'),'Unfinished production');
+  await user.type(screen.getByLabelText('Project name * (required)'),'Unfinished production');
   const confirm=vi.fn(()=>false);vi.stubGlobal('confirm',confirm);
   const steps=within(screen.getByRole('navigation',{name:'Brief steps'}));await user.click(steps.getByRole('button',{name:/Project overview/}));await user.click(steps.getByRole('button',{name:/Basics/}));expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   const destination=document.createElement('a');destination.href='/inventory/';document.body.append(destination);
@@ -230,7 +230,7 @@ it('protects unsaved brief edits during app navigation while permitting step cha
     const event=new MouseEvent('click',{bubbles:true,cancelable:true,button:0});expect(destination.dispatchEvent(event)).toBe(false)
     const dialog=await screen.findByRole('dialog',{name:'Discard unsaved changes?'});expect(confirm).not.toHaveBeenCalled()
     await user.click(within(dialog).getByRole('button',{name:'Keep editing'}));await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(screen.getByLabelText('Project name (required)')).toHaveValue('Unfinished production')
+    expect(screen.getByLabelText('Project name * (required)')).toHaveValue('Unfinished production')
     await user.click(screen.getByRole('button',{name:/Back to briefs/}));await user.click(within(await screen.findByRole('dialog',{name:'Discard unsaved changes?'})).getByRole('button',{name:'Discard changes'}))
     await waitFor(()=>expect(screen.queryByRole('heading',{name:'New production brief'})).not.toBeInTheDocument())
   }finally{destination.remove()}
@@ -240,14 +240,19 @@ it('lets a preview Production Lead save confirmed crew on an approved shoot',asy
  const api=createPreviewProductionClient('preview-reviewer'),brief=await api.get('preview-brief');await api.action(brief.id,{action:'approve',version:brief.version,requestId:crypto.randomUUID()});
  const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'});
  await user.selectOptions(screen.getByRole('combobox',{name:'Preview account'}),'preview-reviewer');await user.click(await screen.findByRole('button',{name:'Campus stories'}));
- const save=await screen.findByRole('button',{name:'Save crew assignments'});await waitFor(()=>expect(save).toBeEnabled());await user.click(screen.getByRole('checkbox',{name:'Alex (Client Services)'}));await user.click(save);
+ expect(screen.queryByRole('button',{name:'Save crew assignments'})).not.toBeInTheDocument();
+ await user.click(within(screen.getByRole('region',{name:'Production readiness'})).getByRole('button',{name:'Assign crew'}));
+ const save=await screen.findByRole('button',{name:'Save crew assignments'});
+ expect(save.closest('form')).not.toBeNull();
+ expect(save.closest('form')?.parentElement?.closest('form')).toBeNull();
+ await waitFor(()=>expect(save).toBeEnabled());await user.click(screen.getByRole('checkbox',{name:'Alex (Client Services)'}));await user.click(save);
  await waitFor(async()=>expect((await api.get(brief.id)).crew).toContainEqual(expect.objectContaining({userId:'preview-author'})));
 })
 
 it('converts a selected pitch into a visible draft with its client account',async()=>{
  const lead=createPreviewProductionClient('preview-reviewer'),idea=await lead.createIdea({id:crypto.randomUUID(),title:'Example selected pitch',pitch:'An example story.',clientAccountId:'preview-client'});await lead.updateIdea(idea.id,{title:idea.title,pitch:idea.pitch,clientAccountId:idea.clientAccountId,status:'selected',version:idea.version});
  const user=userEvent.setup();renderPreview();await user.click(await screen.findByRole('tab',{name:'Ideas & pitches'}));await user.click(await screen.findByRole('button',{name:'Create brief from pitch'}));
- expect(await screen.findByLabelText('Project name (required)')).toHaveValue(idea.title);expect(screen.getByLabelText('Client (required)')).toHaveValue('Example client');expect(screen.getByLabelText('Client account')).toHaveValue('preview-client');
+ expect(await screen.findByLabelText('Project name * (required)')).toHaveValue(idea.title);expect(screen.getByLabelText('Client * (required)')).toHaveValue('Example client');expect(screen.getByLabelText('Client account')).toHaveValue('preview-client');
 })
 
 it('creates and selects a client inside a brief without saving or discarding other draft edits',async()=>{
@@ -255,12 +260,12 @@ it('creates and selects a client inside a brief without saving or discarding oth
  expect(screen.queryByRole('button',{name:'Add client'})).not.toBeInTheDocument();
  await user.selectOptions(screen.getByRole('combobox',{name:'Preview account'}),'preview-reviewer');
  await user.click(await screen.findByRole('button',{name:'New brief'}));
- await user.type(await screen.findByLabelText('Project name (required)'),'Example unsaved client brief');
+ await user.type(await screen.findByLabelText('Project name * (required)'),'Example unsaved client brief');
  await user.click(screen.getByRole('button',{name:'Add client'}));
  await user.type(screen.getByLabelText('New client account name'),'Example inline client{Enter}');
  await waitFor(()=>expect(screen.getByLabelText('Client account')).toHaveDisplayValue('Example inline client'));
- expect(screen.getByLabelText('Client (required)')).toHaveValue('Example inline client');
- expect(screen.getByLabelText('Project name (required)')).toHaveValue('Example unsaved client brief');
+ expect(screen.getByLabelText('Client * (required)')).toHaveValue('Example inline client');
+ expect(screen.getByLabelText('Project name * (required)')).toHaveValue('Example unsaved client brief');
  expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
  const api=createPreviewProductionClient('preview-reviewer'),unsaved=(await api.list()).items.find(b=>b.status==='draft'&&b.ownerId==='preview-reviewer')!;
  expect(unsaved.data.projectName).toBe('');expect(unsaved.data.clientAccountId).toBeFalsy();
@@ -272,11 +277,102 @@ it('puts file controls in their matching guided steps and keeps draft text acros
  const user=userEvent.setup();renderPreview();await user.click(await screen.findByRole('button',{name:'New brief'}));
  const step=(name:string)=>user.click(within(screen.getByRole('navigation',{name:'Brief steps'})).getByRole('button',{name:new RegExp(name)}));
  expect(screen.getByRole('link',{name:'Official production template 1'})).toBeVisible();
- await step('Project overview');expect(screen.getByRole('button',{name:'Upload Creative brief (PDF)'})).toBeVisible();await user.type(screen.getByLabelText('Project summary (required)'),'An example brief summary.');
+ await step('Project overview');expect(screen.getByRole('button',{name:'Upload Creative brief (PDF)'})).toBeVisible();await user.type(screen.getByLabelText('Project summary * (required)'),'An example brief summary.');
  await step('Creative direction');for(const name of ['Storyboard (optional)','Other references','Brand guidelines','Logos, graphics & lower thirds'])expect(screen.getByRole('button',{name:`Upload ${name}`})).toBeVisible();
  expect(screen.queryByRole('button',{name:'Upload Creative brief (PDF)'})).not.toBeInTheDocument();
  await step('Paperwork');for(const name of ['Location permission / shoot agreement','Signed release forms','Shot list','Signed consent forms'])expect(screen.getByRole('button',{name:`Upload ${name}`})).toBeVisible();
  expect(screen.getByLabelText('Permits required?')).toBeVisible();expect(screen.getByLabelText('Who provides releases?')).toBeVisible();
- await step('Project overview');expect(screen.getByLabelText('Project summary (required)')).toHaveValue('An example brief summary.');
+ await step('Project overview');expect(screen.getByLabelText('Project summary * (required)')).toHaveValue('An example brief summary.');
  expect(within(screen.getByRole('navigation',{name:'Brief steps'})).queryByRole('button',{name:/Attachments/})).not.toBeInTheDocument();
+})
+
+it('keeps briefs sectioned with a separated Summary step after submission and across reopen',async()=>{
+ const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'});
+ await user.click(screen.getByRole('button',{name:/New brief/}));await screen.findByRole('heading',{name:'New production brief'});
+ const stepsNav=()=>within(screen.getByRole('navigation',{name:'Brief steps'}));
+ await user.type(screen.getByLabelText('Project name * (required)'),'Sectioned submission');
+ await user.type(screen.getByLabelText('Client * (required)'),'Example client');
+ await user.type(screen.getByLabelText('Account / project managers * (required)'),'Alex');
+ await user.type(screen.getByLabelText('Target delivery date * (required)'),'2026-12-22');
+ await user.click(screen.getByLabelText(/Video Editing/));
+ await user.click(stepsNav().getByRole('button',{name:/Project overview/}));
+ for(const [label,value] of [['Project summary * (required)','Summarize the project.'],['Primary objective * (required)','Deliver polished edits.'],['Target audience * (required)','Students'],['Where will the content appear? * (required)','Instagram']]) await user.type(screen.getByLabelText(label),value);
+ await user.click(stepsNav().getByRole('button',{name:/Deliverables/}));
+ await user.type(screen.getByLabelText('Deliverables and quantity * (required)'),'Two vertical reels.');
+ await user.click(stepsNav().getByRole('button',{name:/Post-production/}));
+ await user.type(screen.getByLabelText('Editing style / direction * (required)'),'Brisk pacing.');
+ await user.click(screen.getByRole('button',{name:'Save draft'}));await screen.findByText('All changes saved');
+ await user.click(stepsNav().getByRole('button',{name:/Review & submit/}));
+ await user.click(screen.getByRole('button',{name:'Submit for review'}));
+ await screen.findByText('Brief submitted for review.',{selector:'.ws-toast p'});
+
+ // Post-submission: stays inside BriefSteps with Summary instead of reverting to an unsectioned anchor form.
+ expect(screen.queryByRole('navigation',{name:'Brief sections'})).not.toBeInTheDocument();
+ expect(stepsNav().getByRole('button',{name:/Summary/})).toHaveAttribute('aria-current','step');
+ expect(screen.getByRole('heading',{name:'Request overview'})).toBeInTheDocument();
+ expect(screen.getByRole('heading',{name:'Schedule & readiness'})).toBeInTheDocument();
+ expect(screen.getByRole('heading',{name:'Sections & attachments'})).toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Save draft'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Submit for review'})).not.toBeInTheDocument();
+
+ // All sections remain navigable and disabled with tile styling preserved.
+ await user.click(screen.getByRole('button',{name:/View Basics/}));
+ expect(screen.getByLabelText('Project name * (required)')).toBeDisabled();
+ expect(screen.getByLabelText('Project name * (required)')).toHaveValue('Sectioned submission');
+ expect(screen.getByLabelText(/Video Editing/).closest('fieldset')).toHaveClass('production-type-tiles');
+ await user.click(screen.getByRole('button',{name:'Next: Project overview'}));
+ expect(screen.getByLabelText('Project summary * (required)')).toBeDisabled();
+ expect(screen.getByLabelText('Project summary * (required)')).toHaveValue('Summarize the project.');
+
+ // Withdraw and reopen as draft preserves sectioned layout throughout.
+ await user.click(screen.getByRole('button',{name:'Withdraw request'}));
+ await user.click(within(await screen.findByRole('dialog',{name:'Withdraw this request?'})).getByRole('button',{name:'Withdraw request'}));
+ await screen.findByText('Withdrawn',{selector:'.production-status'});
+ expect(screen.getByRole('navigation',{name:'Brief steps'})).toBeInTheDocument();
+ await user.click(screen.getByRole('button',{name:'Reopen as draft'}));
+ await screen.findByText('Draft',{selector:'.production-status'});
+ expect(stepsNav().getByRole('button',{name:/Review & submit/})).toBeInTheDocument();
+ expect(screen.getByLabelText('Project summary * (required)')).toBeEnabled();
+})
+
+it('opens historical denied briefs sectioned without past-date errors and keeps print preview complete',async()=>{
+ const historical={
+  id:'hist-1',organizationId:'cache-org',ownerId:'member',ownerName:'Alex',status:'denied' as const,version:2,submission:2,
+  data:{...emptyBrief(),projectName:'Past documentary',client:'UF Campus',managers:'Alex',deliveryDate:'2020-01-15',productionTypes:['Videography' as const],fields:{summary:'Document campus life.',objective:'Highlight students.',audience:'Prospective students',platform:'YouTube',deliverables:'One film.',shootEstimate:'Jan 2020',location:'Plaza of the Americas'}},
+  shootStartsAt:null,shootEndsAt:null,createdAt:'2020-01-01T00:00:00Z',updatedAt:'2020-01-05T00:00:00Z',
+  events:[{id:'e1',actorId:'rev',actorName:'Jordan',kind:'denied',comment:'Schedule conflict on campus.',section:'On-site production',version:2,createdAt:'2020-01-05T00:00:00Z',snapshot:null}],
+  attachments:[]
+ };
+ setCached('production:cache-org',{briefs:[historical],clients:[],deliveries:[],access:{userId:'member',canReview:false,canAdminister:false,isExecutive:false,notificationsConfigured:true}});
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/briefs/hist-1')?Response.json(historical):url.endsWith('/access')?Response.json({userId:'member',canReview:false,canAdminister:false,isExecutive:false,notificationsConfigured:true}):Response.json({items:url.includes('/briefs?')?[historical]:[],nextCursor:null})));
+ const user=userEvent.setup();
+ render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'member'}]}}><Production /></AppSessionProvider>);
+ await user.click(await screen.findByRole('button',{name:'Past documentary'}));
+ expect(screen.queryByRole('navigation',{name:'Brief sections'})).not.toBeInTheDocument();
+ const delivery=await screen.findByLabelText('Target delivery date * (required)');
+ expect(delivery).toBeDisabled();
+ expect(delivery).not.toHaveAttribute('aria-invalid');
+ expect(screen.queryByText('Target delivery date is in the past.')).not.toBeInTheDocument();
+ await user.click(within(screen.getByRole('navigation',{name:'Brief steps'})).getByRole('button',{name:/Summary/}));
+ const decision=screen.getByRole('region',{name:'Latest decision'});
+ expect(within(decision).getByText('Schedule conflict on campus.')).toBeInTheDocument();
+ await user.click(screen.getByRole('button',{name:'Print or save as PDF'}));
+ expect(screen.getByText('Document campus life.')).toBeInTheDocument();
+ expect(screen.getByText('One film.')).toBeInTheDocument();
+ invalidateCache();
+})
+it('marks required fields with a red asterisk and places Save draft before Back',async()=>{
+ invalidateCache();
+ const user=userEvent.setup();
+ renderPreview();await screen.findByRole('button',{name:'Campus stories'});
+ await user.click(screen.getByRole('button',{name:/New brief/}));await screen.findByRole('heading',{name:'New production brief'});
+ const input=screen.getByLabelText('Project name * (required)');
+ const label=input.closest('label');
+ expect(label?.querySelector('.production-required')).toHaveTextContent('*');
+ expect(label?.querySelector('.ws-sr-only')).toHaveTextContent('(required)');
+ const actions=document.querySelector('.production-savebar-actions');
+ expect(actions).not.toBeNull();
+ const buttons=within(actions as HTMLElement).getAllByRole('button').map(b=>b.textContent?.trim());
+ expect(buttons).toEqual(['Save draft','Back','Next: Project overview']);
+ invalidateCache();
 })

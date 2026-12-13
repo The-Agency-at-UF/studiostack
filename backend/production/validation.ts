@@ -43,8 +43,14 @@ export function validateShootWindow(start:string,end:string) {
   const duration=Date.parse(end)-Date.parse(start)
   if(!Number.isFinite(duration)||duration<=0||duration>31*86400_000)bad('Shoot end must follow start within 31 days')
 }
+function calendarKind(value:unknown,start?:string,end?:string) {
+  if(value===undefined)return undefined
+  if(typeof value!=='boolean'||!start||!end) return bad('Specify a calendar kind only with a complete schedule')
+  if(value && [start,end].some(iso=>!iso.endsWith('T00:00:00.000Z'))) bad('All-day windows must use UTC date boundaries')
+  return value
+}
 export function briefCommand(input: unknown): BriefCommand {
-  const v = object(input, ['action', 'version', 'requestId', 'comment', 'section', 'shootStartsAt', 'shootEndsAt', 'softHolds', 'softHoldId'])
+  const v = object(input, ['action', 'version', 'requestId', 'comment', 'section', 'shootAllDay', 'shootStartsAt', 'shootEndsAt', 'softHolds', 'softHoldId'])
   if (!['submit', 'approve', 'request_changes', 'deny', 'comment', 'withdraw', 'reopen', 'schedule', 'propose_dates'].includes(String(v.action))) bad('Invalid action')
   const result: BriefCommand = { action: v.action as BriefCommand['action'], version: version(v.version), requestId: uuid(v.requestId), comment: v.comment === undefined ? '' : string(v.comment, 6000), section: v.section === undefined ? '' : string(v.section, 120) }
   if (result.section && !briefSections.some(s => s.title === result.section)) bad('Unknown brief section')
@@ -57,10 +63,11 @@ export function briefCommand(input: unknown): BriefCommand {
     }
     validateShootWindow(result.shootStartsAt!,result.shootEndsAt!)
   }
+  if(v.shootAllDay!==undefined)result.shootAllDay=calendarKind(v.shootAllDay,result.shootStartsAt,result.shootEndsAt)
   if (v.softHoldId !== undefined) { if (!['approve','schedule'].includes(result.action) || v.shootStartsAt !== undefined) bad('Choose a soft hold or enter dates'); result.softHoldId = v.softHoldId === 'projected' ? 'projected' : uuid(v.softHoldId) }
   if (result.action === 'propose_dates') {
     if (!Array.isArray(v.softHolds) || v.softHolds.length > 10) bad('Choose up to 10 soft holds')
-    result.softHolds = (v.softHolds as unknown[]).map(value => { const hold = object(value,['id','startsAt','endsAt']); const startsAt=timestamp(hold.startsAt), endsAt=timestamp(hold.endsAt); validateShootWindow(startsAt,endsAt); return {id:uuid(hold.id),startsAt,endsAt} })
+    result.softHolds = (v.softHolds as unknown[]).map(value => { const hold = object(value,['id','startsAt','endsAt','allDay']); const startsAt=timestamp(hold.startsAt), endsAt=timestamp(hold.endsAt); validateShootWindow(startsAt,endsAt); return {id:uuid(hold.id),startsAt,endsAt,allDay:calendarKind(hold.allDay,startsAt,endsAt)} })
     if (new Set(result.softHolds.map(h=>h.id)).size !== result.softHolds.length) bad('Soft hold IDs must be unique')
   } else if (v.softHolds !== undefined) bad('Soft holds are only accepted when proposing dates')
   if (result.action === 'schedule' && !result.shootStartsAt && !result.softHoldId) bad('Confirmed shoot times are required')

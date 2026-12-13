@@ -7,6 +7,7 @@ import type {SignedInUser} from '../auth/cognito'
 import type { LoginProvider } from '../auth/providers'
 
 export interface AppSession {
+  subject?:string
   email: string
   isAdmin: boolean
   /** Provided only by a real authenticated session; never infer from demo email/isAdmin. */

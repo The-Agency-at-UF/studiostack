@@ -48,7 +48,7 @@ function repoFixture(role = 'member') {
     else if (sql.includes('SELECT m.role FROM')) rows = values[0] === org ? [{ role }] : []
     else if (sql.includes('r.request_hash')) rows = existing ? [existing] : []
     else if (sql.includes('SELECT id, status, condition FROM app.inventory')) rows = [{ id: itemId, status: available ? 'available' : 'maintenance' }]
-    else if (sql.startsWith('SELECT id,version,condition FROM app.inventory')) rows = values[1] === itemId ? [{ id: itemId, version: 1 }] : []
+    else if (sql.startsWith('SELECT id,version,condition,status FROM app.inventory')) rows = values[1] === itemId ? [{ id: itemId, version: 1 }] : []
     else if (sql.startsWith('SELECT 1 FROM app.reservation_items')) rows = overlap ? [{ value: 1 }] : []
     else if (sql.startsWith('INSERT INTO app.reservations')) rows = [{ id: reservationId }]
     else if (sql.includes('FROM app.reservations r WHERE')) rows = [{ id: reservationId, userId, version: 1, status: 'confirmed', equipmentIds: [itemId] }]
@@ -215,7 +215,7 @@ describe('tenant authorization and atomic repository operations', () => {
     const sql = query.mock.calls.map(call => call[0])
     expect(sql[0]).toBe('BEGIN ISOLATION LEVEL READ COMMITTED')
     expect(sql.findIndex(statement => statement.includes('ORDER BY id FOR UPDATE'))).toBeLessThan(sql.findIndex(statement => statement.startsWith('SELECT 1 FROM app.reservation_items')))
-    expect(sql.filter(statement => statement.startsWith('INSERT'))).toHaveLength(2)
+    expect(sql.filter(statement => statement.startsWith('INSERT'))).toHaveLength(3)
     expect(sql.at(-1)).toBe('COMMIT')
   })
   it.each(['overlap', 'unavailable'])('rolls back %s without creating a reservation', async reason => {
@@ -271,7 +271,8 @@ describe('tenant authorization and atomic repository operations', () => {
     expect(fixture.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK')
   })
   it('leaves permission and unknown driver errors to the redacted unavailable path', () => {
-    for (const error of [{ code: '42501' }, { code: '40001' }, new Error('PRIVATE'), null]) expect(constraintError(error)).toBeUndefined()
+    for (const code of ['40001','40P01','23P01']) expect(constraintError({code})).toMatchObject({status:409})
+    for (const error of [{ code: '42501' }, new Error('PRIVATE'), null]) expect(constraintError(error)).toBeUndefined()
   })
 })
 

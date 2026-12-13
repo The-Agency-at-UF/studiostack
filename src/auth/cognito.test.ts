@@ -52,6 +52,7 @@ describe('Cognito browser sign-in', () => {
     const url = new URL(await signInUrl(config, provider))
     expect(url.origin).toBe(config.domain)
     expect(url.searchParams.get('identity_provider')).toBe(name)
+    expect(url.searchParams.get('prompt')).toBe(provider==='google'?'select_account':null)
     expect(url.searchParams.get('code_challenge_method')).toBe('S256')
     expect(url.searchParams.get('redirect_uri')).toBe(config.redirectUri)
     expect(url.searchParams.get('state')).toBeTruthy()
@@ -142,6 +143,10 @@ describe('Cognito browser sign-in', () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify({keys:[publicKey]}))))
     expect(await acceptPasswordTokens(access,id,config)).toMatchObject({subject:'sdk-user',label:'member@example.test'});expect(await accessToken()).toBe(access);expect(values.size).toBe(0)
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify({keys:[publicKey]}))))
+    await expect(accessToken('another-operator')).rejects.toThrow('session expired')
+    expect(await accessToken('sdk-user')).toBe(access)
+    await expect(acceptPasswordTokens(access,id,config,'another-operator')).rejects.toThrow()
+    expect(getStoredSession()).toBeNull()
     await expect(acceptPasswordTokens(id,id,config)).rejects.toThrow('verify sign-in');await expect(accessToken()).rejects.toThrow('expired')
   })
   it('retains stored SDK tokens when signing-key service is temporarily unavailable',async()=>{

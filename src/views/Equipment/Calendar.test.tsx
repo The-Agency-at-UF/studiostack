@@ -1,5 +1,5 @@
 import {useEffect} from 'react'
-import {cleanup,render,screen,waitFor} from '@testing-library/react'
+import {act,cleanup,render,screen,waitFor} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import LiveEquipmentCalendar from './Calendar'
@@ -22,4 +22,34 @@ describe('Live equipment calendar',()=>{
  it('links owned bookings to their real reservation and hides that action for foreign bookings',async()=>{const u=userEvent.setup();render(<LiveEquipmentCalendar/>);await u.click(await screen.findByRole('button',{name:'My campaign'}));expect(screen.getByRole('link',{name:/View reservation/})).toHaveAttribute('href','/reservations?reservation=mine');await u.click(screen.getByRole('button',{name:'Reserved equipment'}));expect(screen.queryByRole('link',{name:/View reservation/})).not.toBeInTheDocument();expect(screen.getByLabelText('Selected equipment booking')).toHaveTextContent('Camera')})
  it('filters by actual equipment IDs',async()=>{const u=userEvent.setup();render(<LiveEquipmentCalendar/>);await screen.findByRole('button',{name:'My campaign'});await u.selectOptions(screen.getByLabelText('Filter equipment'),'mic');expect(screen.queryByRole('button',{name:'My campaign'})).not.toBeInTheDocument();expect(screen.getByText(/^No reservations for .+ in this period.$/)).toBeInTheDocument();await u.click(screen.getByRole('button',{name:'Show all equipment'}));expect(await screen.findByRole('button',{name:'My campaign'})).toBeInTheDocument()})
  it('shows a service failure without pretending the calendar is empty',async()=>{m.availability.mockRejectedValue(new Error('secret'));render(<LiveEquipmentCalendar/>);await waitFor(()=>expect(screen.getByRole('alert')).toBeInTheDocument());expect(screen.queryByText('No equipment bookings in this period.')).not.toBeInTheDocument()})
+})
+
+it('clears stale holds and reports a failed production feed until recovery',async()=>{
+  const user=userEvent.setup()
+  const list=vi.fn().mockResolvedValueOnce(page([{id:'b',status:'submitted',data:{projectName:'Photo'},softHolds:[{id:'h',startsAt:date,endsAt:row.endsAt}]}]))
+    .mockRejectedValueOnce(new Error('offline')).mockResolvedValue(page([]))
+  m.api.production=()=>({list})
+  try {
+    render(<LiveEquipmentCalendar/>)
+    await user.click(screen.getByRole('checkbox',{name:'Production soft holds'}))
+    expect(await screen.findByRole('button',{name:'Photo (unconfirmed)'})).toBeInTheDocument()
+    await user.click(screen.getByRole('button',{name:'Refresh'}))
+    expect(await screen.findByText(/Production soft holds couldn’t load/)).toBeInTheDocument()
+    expect(screen.queryByRole('button',{name:'Photo (unconfirmed)'})).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button',{name:'Retry'}))
+    await waitFor(()=>expect(screen.queryByText(/Production soft holds couldn’t load/)).not.toBeInTheDocument())
+  } finally { delete m.api.production }
+})
+
+it('updates overdue handoffs on returning to the calendar',async()=>{
+  const now=vi.spyOn(Date,'now').mockReturnValue(Date.parse(row.endsAt)-1000)
+  m.reservations.mockResolvedValue(page([{...row,name:'Camera due',status:'confirmed',fulfillmentStatus:'checked_out'}]))
+  try {
+    render(<LiveEquipmentCalendar/>)
+    await screen.findByRole('button',{name:'Camera due'})
+    expect(screen.queryByText('Overdue return')).not.toBeInTheDocument()
+    now.mockReturnValue(Date.parse(row.endsAt)+1000)
+    act(()=>{document.dispatchEvent(new Event('visibilitychange'))})
+    expect(await screen.findByText('Overdue return')).toBeInTheDocument()
+  } finally {now.mockRestore()}
 })

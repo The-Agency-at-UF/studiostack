@@ -1,3 +1,4 @@
+import { receipts } from '../database/receipts'
 import {softHoldsFor} from '../../src/production/readiness'
 import {dispatchIdeas} from './ideas'
 import {dispatchClients} from './clients'
@@ -13,7 +14,7 @@ import type { BriefStorage } from './storage'
 import { isAdmin, pageOf, requestHash } from '../database/repository-utils'
 export type ProductionRequest = { operation: 'production'; organizationId: string; resource: string; method: string; briefId?: string; clientId?:string; ideaId?:string; attachmentId?: string; deliveryId?: string; body?: unknown; page: Page }
 export type ProductionContext = { organizationId: string; user: { id: string; displayName?: string | null }; membership: { role: string } }
-const columns = `b.id, b.organization_id AS "organizationId", b.owner_id AS "ownerId", COALESCE(u.display_name, 'Team member') AS "ownerName", b.status, b.version, b.submission, b.soft_holds AS "softHolds", b.data || jsonb_build_object('clientAccountId', b.client_account_id) AS data, b.shoot_starts_at AS "shootStartsAt", b.shoot_ends_at AS "shootEndsAt", b.created_at AS "createdAt", b.updated_at AS "updatedAt"`
+const columns = `b.id, b.organization_id AS "organizationId", b.owner_id AS "ownerId", COALESCE(u.display_name, 'Team member') AS "ownerName", b.status, b.version, b.submission, b.soft_holds AS "softHolds", b.data || jsonb_build_object('clientAccountId', b.client_account_id) AS data, b.shoot_all_day AS "shootAllDay", b.shoot_starts_at AS "shootStartsAt", b.shoot_ends_at AS "shootEndsAt", b.created_at AS "createdAt", b.updated_at AS "updatedAt"`
 const deny = (message = 'You do not have permission for this action'): never => { throw new ApiError(403, message) }
 const conflict = (message = 'This brief changed. Reload it before saving.'): never => { throw new ApiError(409, message) }
 const defaultSettings = (): ProductionSettings => ({ version: 0, reviewerIds: [], executiveIds: [], approvalConfirmsDates: true })
@@ -23,6 +24,9 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
   const settingsRow = (await client.query('SELECT version, reviewer_ids AS "reviewerIds", executive_ids AS "executiveIds", approval_confirms_dates AS "approvalConfirmsDates" FROM app.production_settings WHERE organization_id = $1', [organizationId])).rows[0]
   const settings = (settingsRow ?? defaultSettings()) as ProductionSettings
   const reviewer = admin || settings.reviewerIds.includes(user.id), executive = settings.executiveIds.includes(user.id)
+  // Keep privileged event snapshots out of replays after a role change.
+  const receipt = (id:string) => receipts(client,organizationId,user.id,
+    ['production',request.resource,request.method,id,admin||reviewer||executive?'history':'limited'].join(':'))
   const editable = (brief: ProductionBrief) => brief.ownerId === user.id && ['draft', 'changes_requested'].includes(brief.status)
   // Owners and administrators may edit or delete any brief the author could; submitting stays with the author.
   const manageable = (brief: ProductionBrief) => (admin || brief.ownerId === user.id) && ['draft', 'changes_requested'].includes(brief.status)
@@ -56,13 +60,13 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
   }
 
   async function detail(brief: ProductionBrief) {
-    const events = await client.query(`SELECT e.id, e.actor_id AS "actorId", COALESCE(u.display_name, 'Team member') AS "actorName", e.kind, e.comment, e.section, e.version, e.created_at AS "createdAt", e.snapshot, e.attachment_snapshot AS attachments, e.shoot_starts_at AS "shootStartsAt", e.shoot_ends_at AS "shootEndsAt" FROM app.production_brief_events e JOIN app.users u ON u.id = e.actor_id WHERE e.organization_id = $1 AND e.brief_id = $2 ORDER BY e.version, e.created_at, e.id`, [organizationId, brief.id])
+    const events = await client.query(`SELECT e.id, e.actor_id AS "actorId", COALESCE(u.display_name, 'Team member') AS "actorName", e.kind, e.comment, e.section, e.version, e.created_at AS "createdAt", e.snapshot, e.attachment_snapshot AS attachments, e.shoot_all_day AS "shootAllDay", e.shoot_starts_at AS "shootStartsAt", e.shoot_ends_at AS "shootEndsAt" FROM app.production_brief_events e JOIN app.users u ON u.id = e.actor_id WHERE e.organization_id = $1 AND e.brief_id = $2 ORDER BY e.version, e.created_at, e.id`, [organizationId, brief.id])
     const attachments = await client.query(`SELECT id, name, content_type AS "contentType", category, size, status, uploaded_by AS "uploadedBy" FROM app.production_attachments WHERE organization_id = $1 AND brief_id = $2 AND status <> 'discarded' ORDER BY created_at, id`, [organizationId, brief.id])
     return { ...brief, crew:await crew([brief.id]),events: admin||reviewer||executive?events.rows:events.rows.filter(e=>['approved','denied','changes_requested'].includes(e.kind)).map(e=>({...e,snapshot:null,attachments:[]})), attachments: attachments.rows }
   }
   async function event(brief: ProductionBrief, kind: string, requestId: string, requestHash: string, comment = '', section = '', snapshot: BriefData | null = null) {
     const files = snapshot ? (await client.query(`SELECT id, name, content_type AS "contentType", category, size, status, uploaded_by AS "uploadedBy" FROM app.production_attachments WHERE organization_id = $1 AND brief_id = $2 AND status = 'ready' ORDER BY id`, [organizationId, brief.id])).rows : []
-    const result = await client.query('INSERT INTO app.production_brief_events (organization_id, brief_id, actor_id, kind, version, request_id, request_hash, comment, section, snapshot, shoot_starts_at, shoot_ends_at, attachment_snapshot) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id', [organizationId, brief.id, user.id, kind, brief.version, requestId, requestHash, comment, section, snapshot, brief.shootStartsAt, brief.shootEndsAt, JSON.stringify(files)])
+    const result = await client.query('INSERT INTO app.production_brief_events (organization_id, brief_id, actor_id, kind, version, request_id, request_hash, comment, section, snapshot, shoot_starts_at, shoot_ends_at, attachment_snapshot, shoot_all_day) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id', [organizationId, brief.id, user.id, kind, brief.version, requestId, requestHash, comment, section, snapshot, brief.shootStartsAt, brief.shootEndsAt, JSON.stringify(files), brief.shootAllDay])
     if (['approved', 'changes_requested', 'denied', 'withdrawn', 'scheduled'].includes(kind)) {
       // Committed with the decision; a failed transport cannot lose or roll back it.
       const payload = { reviewer: user.displayName || 'Production leadership', projectName: brief.data.projectName, client: brief.data.client, decision: kind, version: brief.version, deliveryDate: brief.data.deliveryDate, shootStartsAt: brief.shootStartsAt, shootEndsAt: brief.shootEndsAt }
@@ -115,14 +119,14 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     const body = object(request.body, ['data', 'requestId']), data = briefData(body.data), requestId = uuid(body.requestId), fingerprint = requestHash(data)
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`brief:${organizationId}:${user.id}:${requestId}`])
     const previous = (await client.query('SELECT id, request_hash FROM app.production_briefs WHERE organization_id = $1 AND owner_id = $2 AND request_id = $3', [organizationId, user.id, requestId])).rows[0]
-    if (previous) { if (previous.request_hash !== fingerprint) conflict('Request ID already used for different content'); request.briefId = previous.id; return detail(await getBrief()) }
+    if (previous) { if (previous.request_hash !== fingerprint) conflict('Request ID already used for different content'); request.briefId = previous.id; const existing=await getBrief(); return receipt(existing.id).replay(requestId,()=>detail(existing)) }
     await resolveClient(data)
     const row=stored(data)
     const inserted = await client.query('INSERT INTO app.production_briefs (organization_id, owner_id, data, request_id, request_hash,client_account_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [organizationId, user.id, row.data, requestId, fingerprint,row.clientAccountId])
     request.briefId = inserted.rows[0].id
     const brief = await getBrief()
     await event(brief, 'created', requestId, fingerprint)
-    return detail(brief)
+    return receipt(brief.id).save(requestId,await detail(brief))
   }
   if (request.resource === 'deliveries') {
     if (!admin && !reviewer && !executive) deny()
@@ -146,11 +150,13 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     if(brief.deletedAt&&brief.version===expected+1)return {id:brief.id}
     if(brief.deletedAt||brief.version!==expected)conflict('Brief changed. Refresh before deleting')
     await client.query('UPDATE app.production_briefs SET deleted_at = now(), updated_at = now(), version=version+1 WHERE organization_id = $1 AND id = $2', [organizationId, brief.id])
+    brief.version++
+    await event(brief, 'brief_deleted', randomUUID(), requestHash({id:brief.id, expected}), brief.status)
     return { id: brief.id }
   }
   if (request.resource === 'briefs' && request.method === 'PATCH') {
     const body = object(request.body, ['data', 'version', 'requestId']), data = briefData(body.data), expected = version(body.version), requestId = uuid(body.requestId), fingerprint = requestHash({ data, version: expected })
-    if (await previousEvent(requestId, fingerprint)) return detail(brief)
+    if (await previousEvent(requestId, fingerprint)) return receipt(brief.id).replay(requestId,()=>detail(brief))
     if (!manageable(brief)) deny('Only the author or an administrator can edit a draft or a brief with requested changes')
     if (expected !== brief.version) conflict()
     await resolveClient(data,brief.data)
@@ -158,7 +164,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     const row=stored(data)
     await client.query('UPDATE app.production_briefs SET data = $3, version = $4,client_account_id=$5, updated_at = now() WHERE organization_id = $1 AND id = $2', [organizationId, brief.id, row.data, brief.version,row.clientAccountId])
     await event(brief, 'saved', requestId, fingerprint)
-    return detail(await getBrief())
+    return receipt(brief.id).save(requestId,await detail(await getBrief()))
   }
   if(request.resource==='crew'){
     if(!reviewer)deny('Production leadership is required to assign crew')
@@ -167,7 +173,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     const assignments=body.assignments.map(value=>{const v=object(value,['userId','role','crewRequestId']);if(typeof v.role!=='string'||!v.role.trim()||v.role.length>80||Array.from(v.role).some(c=>c.charCodeAt(0)<32))throw new ApiError(400,'A crew role is required');return {userId:uuid(v.userId),role:v.role.trim(),...(v.crewRequestId?{crewRequestId:uuid(v.crewRequestId)}:{})}}).sort((a,b)=>a.userId.localeCompare(b.userId))
     if(new Set(assignments.map(a=>a.userId)).size!==assignments.length)throw new ApiError(400,'Select each crew member once')
     const fingerprint=requestHash({assignments,version:expected})
-    if(await previousEvent(requestId,fingerprint))return detail(brief)
+    if(await previousEvent(requestId,fingerprint))return receipt(brief.id).replay(requestId,()=>detail(brief))
     if(expected!==brief.version)conflict()
     if(brief.status!=='approved'||!brief.shootStartsAt&&(brief.data.productionTypes.some(t=>['Photography','Videography'].includes(t))||!brief.data.crewRequests?.length))conflict('Approve and confirm shoot dates before assigning crew')
     const requested=brief.data.crewRequests??[]
@@ -185,11 +191,11 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     for(const id of ids){const next=assignments.find(a=>a.userId===id),old=previous.find(a=>a.userId===id);if(next?.role===old?.role&&next?.crewRequestId===old?.crewRequestId)continue
       await client.query(`INSERT INTO app.user_alerts(organization_id,recipient_id,kind,title,message,target_path,dedupe_key) SELECT $1,$2,'production_assignment',$3,$4,$5,$6 WHERE EXISTS(SELECT 1 FROM app.organization_memberships WHERE organization_id=$1 AND user_id=$2 AND status='active') ON CONFLICT(organization_id,recipient_id,dedupe_key) DO NOTHING`,[organizationId,id,next?'You have a production assignment':'Production assignment removed',next?`You are assigned as ${next.role} for ${brief.data.projectName}. Open the shoot for dates and client details.`:`You are no longer assigned to ${brief.data.projectName}.`,`/production/?brief=${brief.id}`,'crew:'+eventId])
     }
-    return detail(await getBrief())
+    return receipt(brief.id).save(requestId,await detail(await getBrief()))
   }
   if (request.resource === 'actions') {
     const command = briefCommand(request.body), fingerprint = requestHash(command)
-    if (await previousEvent(command.requestId, fingerprint)) return detail(brief)
+    if (await previousEvent(command.requestId, fingerprint)) return receipt(brief.id).replay(command.requestId,()=>detail(brief))
     if (command.version !== brief.version) conflict()
     const { action, comment = '', section = '' } = command
     const oldStart=brief.shootStartsAt,oldEnd=brief.shootEndsAt
@@ -228,6 +234,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
       if (['denied', 'withdrawn'].includes(brief.status)) conflict('Reopen the brief before commenting')
       kind = 'commented'
     }
+    if(!brief.shootStartsAt)brief.shootAllDay=null
     const scheduleChanged=Boolean(oldStart&&brief.shootStartsAt&&(new Date(oldStart).getTime()!==new Date(brief.shootStartsAt).getTime()||new Date(oldEnd!).getTime()!==new Date(brief.shootEndsAt!).getTime()))
     if(scheduleChanged||['request_changes','withdraw','deny'].includes(action)){
       previousCrewIds=(await crew([brief.id])).map(a=>a.userId)
@@ -241,10 +248,10 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     }
     if(brief.status==='approved')await checkCrewSchedule(await crew([brief.id]),brief)
     brief.version++
-    await client.query('UPDATE app.production_briefs SET status = $3, version = $4, submission = $5, shoot_starts_at = $6, shoot_ends_at = $7, updated_at = now() WHERE organization_id = $1 AND id = $2', [organizationId, brief.id, brief.status, brief.version, brief.submission, brief.shootStartsAt, brief.shootEndsAt])
+    await client.query('UPDATE app.production_briefs SET status = $3, version = $4, submission = $5, shoot_starts_at = $6, shoot_ends_at = $7, shoot_all_day = $8, updated_at = now() WHERE organization_id = $1 AND id = $2', [organizationId, brief.id, brief.status, brief.version, brief.submission, brief.shootStartsAt, brief.shootEndsAt, brief.shootAllDay])
     const eventId=await event(brief, kind, command.requestId, fingerprint, comment, section, ['submit','approve','request_changes','deny','schedule'].includes(action) ? brief.data : null)
     if(['scheduled','approved','changes_requested','withdrawn','denied'].includes(kind))await notifyCrew(brief,eventId,previousCrewIds)
-    return detail(await getBrief())
+    return receipt(brief.id).save(command.requestId,await detail(await getBrief()))
   }
   if (request.resource === 'attachments') {
     if (!storage) throw new ApiError(503, 'Attachment storage is unavailable')
@@ -301,7 +308,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
 }
 function confirmSchedule(brief: ProductionBrief, command: BriefCommand) {
   const onsite = brief.data.productionTypes.some(t => ['Photography', 'Videography'].includes(t))
-  if (!onsite && !command.shootStartsAt) { brief.shootStartsAt = null; brief.shootEndsAt = null; return }
+  if (!onsite && !command.shootStartsAt && !command.softHoldId) { brief.shootStartsAt = null; brief.shootEndsAt = null; return }
   const holds=softHoldsFor(brief), hold=command.softHoldId?holds.find(h=>h.id===command.softHoldId):holds.length===1?holds[0]:undefined
   if(command.softHoldId&&!hold)throw new ApiError(400,'The selected soft hold is unavailable')
   const start = command.shootStartsAt ?? hold?.startsAt
@@ -309,5 +316,6 @@ function confirmSchedule(brief: ProductionBrief, command: BriefCommand) {
   if (!start || !end) throw new ApiError(400, 'Choose concrete shoot dates before approving this brief')
   validateShootWindow(start,end)
   if (brief.data.deliveryDate && Date.parse(end) > Date.parse(brief.data.deliveryDate) + 86400_000) throw new ApiError(400, 'Confirmed shoot must finish by delivery')
+  brief.shootAllDay = command.shootStartsAt ? command.shootAllDay ?? null : hold?.allDay ?? false
   brief.shootStartsAt = start; brief.shootEndsAt = end
 }

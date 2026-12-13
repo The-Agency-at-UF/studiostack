@@ -91,12 +91,12 @@ export function createPreviewProductionClient(person: string): ProductionClient 
         if (c.action === 'schedule' ? !['submitted','approved'].includes(b.status) : !['submitted', ...(c.action === 'request_changes' ? ['approved'] : [])].includes(b.status)) throw new Error('Action unavailable for this status')
         if (['request_changes','deny'].includes(c.action) && !c.comment?.trim()) throw new Error('A reason is required')
         if (c.action === 'approve' || c.action === 'schedule') {
-          if ((c.action==='schedule'||c.shootStartsAt||c.softHoldId||!b.shootStartsAt&&softHoldsFor(b).length===1)&&b.data.productionTypes.some(t => ['Photography','Videography'].includes(t))) {
+          if ((c.action==='schedule'||c.shootStartsAt||c.softHoldId||!b.shootStartsAt&&softHoldsFor(b).length===1)&&(c.softHoldId||c.shootStartsAt||b.data.productionTypes.some(t => ['Photography','Videography'].includes(t)))) {
             const holds=softHoldsFor(b),hold=c.softHoldId?holds.find(h=>h.id===c.softHoldId):holds.length===1?holds[0]:undefined
             const start = c.shootStartsAt ?? hold?.startsAt, end = c.shootEndsAt ?? hold?.endsAt
             if (!start || !end || Date.parse(end)<=Date.parse(start) || Date.parse(end)-Date.parse(start)>31*86400000) throw new Error('Choose a shoot window of up to 31 days')
             if (b.data.deliveryDate && Date.parse(end) > Date.parse(b.data.deliveryDate) + 86400_000) throw new Error('Shoot must finish by delivery')
-            b.shootStartsAt = start; b.shootEndsAt = end
+            b.shootAllDay=c.shootStartsAt?c.shootAllDay:hold?.allDay??false; b.shootStartsAt = start; b.shootEndsAt = end
           }
           if(c.action==='approve')b.status = 'approved'; kind = c.action === 'approve' ? 'approved' : 'scheduled'
         }

@@ -211,7 +211,7 @@ function detailState(r:EquipmentReservation,active:boolean):{tone:DetailTone;tit
   if(r.fulfillmentStatus==='returned')return {tone:'returned',title:'Returned',body:r.returnedAt?`The equipment came back ${atLabel(r.returnedAt)}.`:'The equipment came back.'}
   if(isOverdue(r))return {tone:'overdue',title:'Overdue',body:`Due back ${atLabel(r.endsAt)}.${active?' Return the equipment, or edit the reservation to extend it.':''}`}
   if(r.fulfillmentStatus==='checked_out')return {tone:'out',title:'Checked out',body:`Due back ${atLabel(r.endsAt)}.`}
-  if(isMissed(r))return {tone:'missed',title:'Pickup missed',body:`Nothing was checked out before the window closed ${atLabel(r.endsAt)}.${active?' Reschedule to hold the equipment again, or check it out now if the borrower is at the desk.':''}`}
+  if(isMissed(r))return {tone:'missed',title:'Pickup missed',body:`Nothing was checked out before the window closed ${atLabel(r.endsAt)}.${active?' Reschedule to hold the equipment again.':''}`}
   return {tone:'reserved',title:'Reserved',body:`Ready for pickup ${atLabel(r.startsAt)}.`}
 }
 const STATE_ICON:Record<DetailTone,typeof HiOutlineClock>={reserved:HiOutlineCalendar,missed:HiOutlineClock,out:HiOutlineClock,overdue:HiOutlineExclamationTriangle,returned:HiOutlineCheck,cancelled:HiOutlineXMark}
@@ -221,7 +221,7 @@ function ReservationDetail({api,organizationId,reservation:r,inventory,client,bu
   const state=detailState(r,active),Icon=STATE_ICON[state.tone],missed=state.tone==='missed'
   const fulfil=`/check-in-out/?reservation=${r.id}`
   const actions=!active?null:missed
-    ?<><button type="button" className="rsv-button rsv-primary" onClick={onEdit}>Reschedule</button><Link className="rsv-button" href={fulfil}>Check out now</Link></>
+    ?<><button type="button" className="rsv-button rsv-primary" onClick={onEdit}>Reschedule</button></>
     :<><Link className="rsv-button rsv-primary" href={fulfil}>{r.fulfillmentStatus==='checked_out'?'Return equipment':'Check out'}</Link><button type="button" className="rsv-button" onClick={onEdit}>Edit reservation</button></>
   return <div className="rsv-detail">
     <header className="rsv-detail-head"><h1>{r.name}</h1></header>

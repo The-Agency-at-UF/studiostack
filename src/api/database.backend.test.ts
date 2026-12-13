@@ -239,7 +239,7 @@ describe('scheduled retention', () => {
     client.query.mockImplementation(async (sql: string) => ({ rows: sql.includes('purge_expired_rows') ? [counts] : [], rowCount: 0 }))
     expect(await retentionTask(client as unknown as DatabaseClient, {})).toEqual(counts)
     expect(client.query.mock.calls.map(([sql])=>sql)).toEqual([
-      'BEGIN','SELECT app.purge_expired_search_attempts()',expect.stringContaining('FROM app.purge_expired_rows()'),'COMMIT'
+      'BEGIN','SELECT app.purge_expired_search_attempts(), app.purge_expired_receipts()',expect.stringContaining('FROM app.purge_expired_rows()'),'COMMIT'
     ])
   })
   it('rejects task input, since retention windows are not caller-controlled', async () => {

@@ -107,10 +107,10 @@ function BugReportPopup({ userEmail, open, onOpenChange, kind = 'bug', showTrigg
       {!submitted && !error ? <form className="ws-feedback-form" noValidate onSubmit={e => { e.preventDefault(); if (!isSubmitting) void handleSubmit() }}>
         <h2 id={`${fieldId}-heading`}>{text.heading}</h2>
         {(session.mode==='authenticated'||session.mode==='preview')&&<details className="ws-feedback-history" onToggle={e=>{if(e.currentTarget.open)void loadHistory()}}><summary>{text.history}</summary>{historyLoading&&<p className="ws-shimmer-text" role="status">Loading reports…</p>}{historyError&&<p role="alert">{historyError} <Button variant="link" onClick={()=>void loadHistory()}>Try again</Button></p>}{!historyLoading&&!historyError&&!history.length&&<p>{text.empty}</p>}<ul>{history.map(report=><li key={report.id}><strong>{report.title}</strong><p>{report.description}</p><small>{dateLabel(report.createdAt)} on {report.pagePath}</small></li>)}</ul></details>}
-        <label className="ws-field" htmlFor={`${fieldId}-title`}>Title<span className="ws-sr-only"> (required)</span>
+        <label className="ws-field" htmlFor={`${fieldId}-title`}><span>Title<span className="ws-required" aria-hidden="true"> *</span></span><span className="ws-sr-only"> (required)</span>
           <input id={`${fieldId}-title`} type="text" placeholder={text.titlePlaceholder} maxLength={160} required aria-invalid={missing.includes('title') || undefined} aria-describedby={missing.includes('title') ? `${fieldId}-missing` : undefined} value={title} onChange={(e) => { setTitle(e.target.value); setMissing(''); }} />
         </label>
-        <label className="ws-field" htmlFor={`${fieldId}-description`}>Description<span className="ws-sr-only"> (required)</span>
+        <label className="ws-field" htmlFor={`${fieldId}-description`}><span>Description<span className="ws-required" aria-hidden="true"> *</span></span><span className="ws-sr-only"> (required)</span>
           <textarea id={`${fieldId}-description`} placeholder="Provide more details..." maxLength={4000} rows={4} required aria-invalid={missing.includes('description') || undefined} aria-describedby={missing.includes('description') ? `${fieldId}-missing` : undefined} value={description} onChange={(e) => { setDescription(e.target.value); setMissing(''); }} />
         </label>
         {missing && <p id={`${fieldId}-missing`} role="alert" className="ws-feedback-missing">{missing}</p>}
