@@ -729,6 +729,8 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const history=await workflow<ApiPage<{kind:string;details:unknown}>>(owner,r.id,'activity',undefined,'GET')
     expect(history.items.find(e=>e.kind==='returned')?.details).toMatchObject({conditions:[{returnPhotoUrl:'https://private.test/signed'}]})
     expect(JSON.stringify(history.items.find(e=>e.kind==='checked_out'))).not.toContain('private.test')
+    const client=await production(owner,{resource:'clients',method:'POST',body:{name:'Private return test'}}) as import('../types/production').ClientAccount
+    await expect(production(owner,{resource:'clients',method:'PATCH',clientId:client.id,body:{name:client.name,archived:false,version:client.version,logoPhotoId:photoId}})).rejects.toMatchObject({status:409})
   })
   it('equipment: checkout is owner-scoped, durable, idempotent and prevents cancellation',async()=>{
     const item=await equipment(),r=await nearBooking(item),body={version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good',notes:'Ready'}]}

@@ -27,7 +27,10 @@ export async function dispatchClients(client:DatabaseClient,r:ProductionRequest,
  const v=object(r.body,['name','deleted','archived','version','logoPhotoId']),name=text(v.name,160),expected=version(v.version),deleted=v.deleted??v.archived
  if(typeof deleted!=='boolean'||v.deleted!==undefined&&v.archived!==undefined)throw new ApiError(400,'Invalid client account status')
  if(v.logoPhotoId!==undefined&&!p.admin)throw new ApiError(403,'Only administrators manage client logos')
- if(v.logoPhotoId!==undefined&&v.logoPhotoId!==null){const photo=await client.query("SELECT id FROM app.photo_uploads WHERE organization_id=$1 AND id=$2 AND status='ready' FOR SHARE",[org,uuid(v.logoPhotoId)]);if(!photo.rows.length)throw new ApiError(400,'Upload a ready logo in this organization first')}
+ if(v.logoPhotoId!==undefined&&v.logoPhotoId!==null){const photo=await client.query("SELECT id FROM app.photo_uploads WHERE organization_id=$1 AND id=$2 AND status='ready' FOR SHARE",[org,uuid(v.logoPhotoId)]);if(!photo.rows.length)throw new ApiError(400,'Upload a ready logo in this organization first')
+   if((await client.query('SELECT 1 FROM app.equipment_checkouts WHERE organization_id=$1 AND return_photo_id=$2',[org,v.logoPhotoId])).rows.length)
+     throw new ApiError(409,'Return evidence cannot be used as a client logo')
+ }
  const row=(await client.query('SELECT name,version,logo_photo_id AS "logoPhotoId",created_by AS "createdBy",deleted_at AS "deletedAt" FROM app.client_accounts WHERE organization_id=$1 AND id=$2 FOR UPDATE',[org,uuid(r.clientId)])).rows[0]
  if(!row)throw new ApiError(404,'Client account not found')
  const changesStatus=deleted!==Boolean(row.deletedAt)

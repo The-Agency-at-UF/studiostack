@@ -100,7 +100,7 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
         if(!returning||!admin)throw new ApiError(403,'Only administrators can attach return photos')
         const photo=await client.query("SELECT id FROM app.photo_uploads WHERE organization_id=$1 AND id=$2 AND uploaded_by=$3 AND status='ready' FOR UPDATE",[org,c.returnPhotoId,user.id])
         if(!photo.rows.length)throw new ApiError(409,'Complete your return photo upload first')
-        const catalog=await client.query('SELECT 1 FROM app.inventory WHERE organization_id=$1 AND photo_id=$2 UNION ALL SELECT 1 FROM app.organizations WHERE id=$1 AND logo_photo_id=$2',[org,c.returnPhotoId])
+        const catalog=await client.query('SELECT 1 FROM app.inventory WHERE organization_id=$1 AND photo_id=$2 UNION ALL SELECT 1 FROM app.organizations WHERE id=$1 AND logo_photo_id=$2 UNION ALL SELECT 1 FROM app.client_accounts WHERE organization_id=$1 AND logo_photo_id=$2',[org,c.returnPhotoId])
         if(catalog.rows.length)throw new ApiError(409,'Use a separate photo for return evidence')
       }
       const expected=manifests.get(c.equipmentId)??[]
