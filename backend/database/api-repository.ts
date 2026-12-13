@@ -45,7 +45,7 @@ type User = QueryResultRow & { id: string; email: string | null; displayName: st
 type Membership = QueryResultRow & { role: 'owner' | 'admin' | 'member' }
 type ReservationRow = QueryResultRow & { id: string; userId: string; status: string; requestHash?: string }
 const userColumns = 'id, email, display_name AS "displayName", onboarded_at AS "onboardedAt"'
-const equipmentColumns = 'id, kit_components AS "kitComponents", equipment_code AS "equipmentCode", name, category, color_tag AS "colorTag", status, created_at AS "createdAt", photo_id AS "photoId", condition, version, EXISTS(SELECT 1 FROM app.equipment_checkouts ec WHERE ec.organization_id=inventory.organization_id AND ec.equipment_id=inventory.id AND ec.returned_at IS NULL) AS "checkedOut"'
+const equipmentColumns = 'id, equipment_code AS "equipmentCode", kit_components AS "kitComponents", name, category, color_tag AS "colorTag", status, created_at AS "createdAt", photo_id AS "photoId", condition, version, EXISTS(SELECT 1 FROM app.equipment_checkouts ec WHERE ec.organization_id=inventory.organization_id AND ec.equipment_id=inventory.id AND ec.returned_at IS NULL) AS "checkedOut"'
 
 
 function admin(membership: Membership) {
