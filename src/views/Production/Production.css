@@ -84,6 +84,14 @@
 .production-error-summary:focus { outline: 2px solid var(--danger); outline-offset: 2px; }
 .brief-panel h3,.production-attachments h3,.production-snapshot h3 { font-weight:var(--weight-medium); font-size:var(--text-base); margin: 0 0 12px; }
 .production-review>p,.production-attachments>p,.production-settings>p,.production-settings fieldset>p,.production-decisions>p,.production-calendar>p { font-size:var(--text-sm); color: var(--muted); line-height: 1.65; }
+.production-review-sections { margin: 16px 0; display: grid; gap: 7px; font-size: var(--text-sm); font-weight: 600; }
+.production-review-sections button { display: flex; align-items: center; gap: 12px; text-align: left; font-weight: 400; border-color: var(--line-control); }
+.production-review-sections button::after { content: ''; margin-left: auto; flex: none; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.production-review-sections button[aria-expanded=true]::after { transform: rotate(225deg); }
+.production-review-sections [role=group] { border: 1px solid var(--line); border-radius: var(--radius-card); padding: 4px; }
+.production-page .production-review-sections label { flex-direction: row; align-items: center; min-height: 40px; padding: 0 10px; font-weight: 400; cursor: pointer; border-radius: var(--radius-panel); }
+.production-review-sections label:hover { background: var(--accent-soft); }
+.production-page .production-review-sections label:has(:checked) { color: var(--accent); font-weight: 600; }
 .production-review>label,.production-review-dates>label { margin: 16px 0; }
 .production-review>button { width: 100%; margin-top: 12px; }
 .production-review small { display: block; margin-top: 10px; }

@@ -480,9 +480,54 @@ function BriefHistory({ events, onRevision }: { events: BriefEvent[]; onRevision
   </section>
 }
 
+function ReviewSections({ titles, selected, summary, disabled, onChange }: {
+  titles: string[]
+  selected: string[]
+  summary: string
+  disabled: boolean
+  onChange: (sections: string[]) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const container = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const closeOutside = (event: Event) => {
+      if (!container.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('focusin', closeOutside)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('focusin', closeOutside)
+    }
+  }, [open])
+  return <div ref={container} className="production-review-sections" onKeyDown={event => {
+    if (open && event.key === 'Escape') {
+      event.stopPropagation()
+      event.preventDefault()
+      setOpen(false)
+      trigger.current?.focus()
+    }
+  }}>
+    <span>Brief sections</span>
+    <button type="button" ref={trigger} aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
+      <span className="ws-sr-only">Brief sections, </span>{summary || 'Whole brief'}
+    </button>
+    {open && <div role="group" aria-label="Brief sections">
+      <label><input type="checkbox" disabled={disabled} checked={!summary} onChange={() => onChange([])} />Whole brief</label>
+      {titles.map(title => <label key={title}>
+        <input type="checkbox" disabled={disabled} checked={selected.includes(title)}
+          onChange={event => onChange(event.target.checked ? [...selected, title] : selected.filter(t => t !== title))} />
+        {title}
+      </label>)}
+    </div>}
+  </div>
+}
+
 function ReviewPanel({ brief, access, busy, dirty, mode, onMode, onAction, onDraftChange }: { brief: ProductionBrief; access: ProductionAccess; busy: boolean; dirty: boolean; mode: ReviewMode; onMode: (mode: ReviewMode) => void; onAction: (command: Omit<BriefCommand,'version'|'requestId'>) => Promise<boolean>; onDraftChange: (hasDraft: boolean) => void }) {
-  const [comment,setComment] = useState(''), [section,setSection] = useState(''), [start,setStart] = useState(''), [end,setEnd] = useState(''), [hold,setHold]=useState(''), [otherDates,setOtherDates]=useState(false)
-  useEffect(() => { setComment(''); setSection(''); setStart(''); setEnd('');setHold('');setOtherDates(false) }, [brief.id,brief.version])
+  const [comment,setComment] = useState(''), [sections,setSections] = useState<string[]>([]), [start,setStart] = useState(''), [end,setEnd] = useState(''), [hold,setHold]=useState(''), [otherDates,setOtherDates]=useState(false)
+  useEffect(() => { setComment(''); setSections([]); setStart(''); setEnd('');setHold('');setOtherDates(false) }, [brief.id,brief.version])
   // A typed comment or decision reason counts as unsaved work, so leaving asks first.
   useEffect(() => { onDraftChange(Boolean(comment.trim())) }, [comment, onDraftChange])
   useEffect(() => () => onDraftChange(false), [onDraftChange])
@@ -490,6 +535,8 @@ function ReviewPanel({ brief, access, busy, dirty, mode, onMode, onAction, onDra
   const [pendingAction,setPendingAction] = useState<'deny' | 'withdraw' | 'approve' | null>(null)
   // The server accepts both dates or neither, end on or after start, at most 31 days apart.
   const dateIssue = hold ? '' : !start !== !end ? 'Enter both a start and an end date, or choose a soft hold.' : start && end && end < start ? 'The end date must be on or after the start date.' : start && end && end > addDays(start, 30) ? 'A confirmed shoot can last up to 31 days.' : ''
+  const titles = visibleSections(brief.data).map(s => s.title)
+  const section = titles.filter(title => sections.includes(title)).join(', ')
   // A comment clears the box straight away; the text comes back if it fails to send.
   const postComment = async () => { const text = comment; setComment(''); if (!await onAction({ action: 'comment', comment: text, section })) setComment(c => c || text) }
   const send = (action: BriefCommand['action']) => action === 'comment' ? postComment() : onAction({ action, comment, section, ...(hold&&['approve','schedule'].includes(action)?{softHoldId:hold}:{}), ...(['approve','schedule'].includes(action) && (start || end) ? { shootAllDay:true, shootStartsAt: start ? `${start}T00:00:00.000Z` : '', shootEndsAt: end ? new Date(Date.parse(end) + 86400_000).toISOString() : '' } : {}) })
@@ -515,7 +562,7 @@ function ReviewPanel({ brief, access, busy, dirty, mode, onMode, onAction, onDra
     </fieldset>}
     {canComment && <label>Comment / decision reason<textarea rows={4} maxLength={6000} value={comment} disabled={busy} aria-describedby={reasonMissing ? 'review-reason-hint' : undefined} onChange={e => setComment(e.target.value)} /></label>}
     {reasonMissing && <p id="review-reason-hint" className="production-muted">{current === 'deny' ? 'Write a reason to deny the brief.' : 'Write what needs to change.'}</p>}
-    {canComment && !datesMode && <label>Brief section<Select value={section} disabled={busy} onChange={e => setSection(e.target.value)}><option value="">Whole brief</option>{visibleSections(brief.data).map(s => <option key={s.title}>{s.title}</option>)}</Select></label>}
+    {canComment && !datesMode && <ReviewSections titles={titles} selected={sections} summary={section} disabled={busy} onChange={setSections} />}
     {current && <p className="production-review-impact">{current === 'approve' ? 'Approving confirms the chosen dates on the shoot calendar and emails the author and Executive Leadership Team.' : current === 'deny' ? `Closes the request. ${brief.ownerName} and active ELT members are emailed your reason.` : current === 'changes' ? `Sends the brief back to ${brief.ownerName} to update and resubmit.` : 'Updates the confirmed shoot on the calendar.'}</p>}
     {current === 'approve' && <button className="production-primary" disabled={busy || dirty || Boolean(dateIssue)} onClick={() => setPendingAction('approve')}>{approveLabel}</button>}
     {current === 'deny' && <button className="production-danger-solid" disabled={busy || dirty || !comment.trim()} onClick={() => setPendingAction('deny')}>Deny brief</button>}
