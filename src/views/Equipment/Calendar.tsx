@@ -37,6 +37,13 @@ function CalendarWorkspace({api,org,admin}:{api:DatabaseApi;org:string;admin:boo
 
  const [window,setWindow]=useState<{start:string;end:string}|null>(null),[items,setItems]=useState<EquipmentRecord[]>(initialItems),[bookings,setBookings]=useState<EquipmentReservation[]>(initialBookings),[availability,setAvailability]=useState<EquipmentAvailability[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true),[selected,setSelected]=useState(''),[equipment,setEquipment]=useState(''),[reload,setReload]=useState(0),[now,setNow]=useState(()=>Date.now()),[reservationsFailed,setReservationsFailed]=useState(false)
  const [briefs,setBriefs]=useState<ProductionBrief[]>([]),[confirmed,setConfirmed]=useState(true),[holds,setHolds]=useState(admin)
+ const [briefsFailed,setBriefsFailed]=useState(false)
+ useEffect(()=>{
+   const tick=()=>setNow(Date.now())
+   const timer=setInterval(tick,30_000)
+   document.addEventListener('visibilitychange',tick)
+   return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick)}
+ },[])
  const lifecycle=useMemo(()=>api.equipment(org),[api,org])
  useEffect(()=>{
   let active=true
@@ -65,7 +72,9 @@ function CalendarWorkspace({api,org,admin}:{api:DatabaseApi;org:string;admin:boo
       setItems(inventoryRes.value)
       setCached(`inventory:${org}`, inventoryRes.value)
     }
-    if(briefsRes.status==='fulfilled')setBriefs(briefsRes.value)
+    setBriefsFailed(briefsRes.status==='rejected')
+    setBriefs(briefsRes.status==='fulfilled'?briefsRes.value:[])
+    if(briefsRes.status==='rejected')setSelected(id=>id.startsWith('soft:')?'':id)
     if(reservationsRes.status==='fulfilled')setBookings(reservationsRes.value)
     // Without the reservation list, booking names and handoffs are unknown: say so instead of showing "none".
     setReservationsFailed(reservationsRes.status==='rejected')
@@ -90,6 +99,7 @@ function CalendarWorkspace({api,org,admin}:{api:DatabaseApi;org:string;admin:boo
   </div>
   {item&&<p className="administration-hint">Current condition: {sentenceCase(String(item.condition??''))}, {sentenceCase(String(item.status??'').replaceAll('_',' '))}{item.checkedOut?', currently checked out':''}</p>}
   {error&&<Notice kind="error" action={<Button disabled={loading} onClick={retry}>{loading?'Retrying…':'Retry'}</Button>}><strong>Bookings for this period couldn’t load.</strong> {error}</Notice>}
+  {briefsFailed&&holds&&<Notice kind="warning" action={<Button disabled={loading} onClick={retry}>Retry</Button>}>Production soft holds couldn’t load. They’re hidden until the next successful refresh.</Notice>}
   {reservationsFailed&&!error&&<Notice kind="warning" action={<Button disabled={loading} onClick={retry}>Retry</Button>}>Booking names and today’s pickups and returns couldn’t load. The calendar still shows which times are taken.</Notice>}
   {loading&&!availability.length&&!error&&<Skeleton label="Loading equipment calendar…" variant="tile" count={6}/>}
   <div className="ws-calendar-layout">

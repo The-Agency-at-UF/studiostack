@@ -1,0 +1,24 @@
+import {useState} from 'react'
+import {reservationInstants} from '../../equipment/wallTime'
+
+/** Keep the wall time visible while the user resolves a DST gap or fold. */
+export function useLocalTime(label:string,disabled:boolean) {
+  const [value,setValue]=useState('')
+  const [choice,setChoice]=useState('')
+  const candidates=reservationInstants(value)
+  const instant=candidates.length===1?candidates[0]:choice
+  function change(next:string){setValue(next);setChoice('')}
+  const field=<div>
+    <label>{label}<input type="datetime-local" value={value} disabled={disabled} onChange={e=>change(e.target.value)}/></label>
+    {value&&!candidates.length&&<p role="alert">That local time does not exist. Choose a different time.</p>}
+    {candidates.length>1&&<label>{label} occurrence
+      <select disabled={disabled} value={choice} onChange={e=>setChoice(e.target.value)}>
+        <option value="">Choose an occurrence</option>
+        {candidates.map((iso,index)=><option key={iso} value={iso}>
+          {index===0?'First':'Second'} · {new Date(iso).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',timeZoneName:'shortOffset'})}
+        </option>)}
+      </select>
+    </label>}
+  </div>
+  return {field,instant,clear:()=>change('')}
+}
