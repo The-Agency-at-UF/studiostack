@@ -117,6 +117,27 @@ describe('Session boundary', () => {
     expect(mocks.forget).toHaveBeenCalled()
     expect(mocks.clear).not.toHaveBeenCalled()
   })
+  it('keeps a throttled workspace route in place with a retry instead of sending it to sign-in',async()=>{
+    mocks.pathname='/inventory/';window.history.replaceState(null,'','/inventory/')
+    mocks.storedSession={token:'saved',user:{label:'saved@example.test',subject:'sub-1',expiresAt:Date.now()+900000}}
+    const {DatabaseApiClientError}=await import('../api/database')
+    mocks.organizations.mockRejectedValueOnce(new DatabaseApiClientError(429))
+    render(<AppShell><Controls /></AppShell>)
+    expect(await screen.findByRole('button',{name:'Retry'})).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not connect to StudioStack')
+    expect(mocks.replace).not.toHaveBeenCalledWith('/login/')
+    expect(mocks.clear).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button',{name:'Retry'}))
+    expect(await screen.findByText('authenticated/saved@example.test/false/token')).toBeInTheDocument()
+    expect(mocks.replace).not.toHaveBeenCalledWith('/login/')
+  })
+  it('still sends a workspace route to sign-in when the saved session is invalid',async()=>{
+    mocks.pathname='/inventory/';window.history.replaceState(null,'','/inventory/')
+    mocks.restore.mockRejectedValue(new Error('invalid token'))
+    render(<AppShell><Controls /></AppShell>)
+    await vi.waitFor(()=>expect(mocks.replace).toHaveBeenCalledWith('/login/'))
+    expect(screen.queryByRole('button',{name:'Retry'})).not.toBeInTheDocument()
+  })
   it('does not authenticate after failed SDK restoration',async()=>{
     mocks.restore.mockRejectedValue(new Error('invalid token'))
     render(<AppShell><Controls /></AppShell>)
