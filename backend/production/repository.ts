@@ -146,6 +146,8 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     if(brief.deletedAt&&brief.version===expected+1)return {id:brief.id}
     if(brief.deletedAt||brief.version!==expected)conflict('Brief changed. Refresh before deleting')
     await client.query('UPDATE app.production_briefs SET deleted_at = now(), updated_at = now(), version=version+1 WHERE organization_id = $1 AND id = $2', [organizationId, brief.id])
+    brief.version++
+    await event(brief, 'brief_deleted', randomUUID(), requestHash({id:brief.id, expected}), brief.status)
     return { id: brief.id }
   }
   if (request.resource === 'briefs' && request.method === 'PATCH') {
@@ -301,7 +303,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
 }
 function confirmSchedule(brief: ProductionBrief, command: BriefCommand) {
   const onsite = brief.data.productionTypes.some(t => ['Photography', 'Videography'].includes(t))
-  if (!onsite && !command.shootStartsAt) { brief.shootStartsAt = null; brief.shootEndsAt = null; return }
+  if (!onsite && !command.shootStartsAt && !command.softHoldId) { brief.shootStartsAt = null; brief.shootEndsAt = null; return }
   const holds=softHoldsFor(brief), hold=command.softHoldId?holds.find(h=>h.id===command.softHoldId):holds.length===1?holds[0]:undefined
   if(command.softHoldId&&!hold)throw new ApiError(400,'The selected soft hold is unavailable')
   const start = command.shootStartsAt ?? hold?.startsAt

@@ -136,7 +136,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
       }
       case 'updateEquipment': {
         admin(membership)
-        const locked = await client.query<{version:number;condition:string}>('SELECT id,version,condition FROM app.inventory WHERE organization_id = $1 AND id = $2 FOR UPDATE', [organizationId, request.itemId])
+        const locked = await client.query<{version:number;condition:string;status:string}>('SELECT id,version,condition,status FROM app.inventory WHERE organization_id = $1 AND id = $2 FOR UPDATE', [organizationId, request.itemId])
         if (!locked.rows.length) throw new ApiError(404, 'Equipment not found')
         if(locked.rows[0].version!==request.input.version)throw new ApiError(409,'Equipment changed. Refresh before saving')
         if (request.input.status && request.input.status !== 'available') {
@@ -150,8 +150,16 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
           if(reports.rows.length)throw new ApiError(409,'Resolve high-severity reports before restoring service')
         }
         await checkAttachment(client, organizationId, request.input.photoId)
-        return (await client.query(`UPDATE app.inventory SET name = COALESCE($3, name), category = COALESCE($4, category), status = COALESCE($5, status), version=version+1, photo_id = CASE WHEN $6::boolean THEN $7::uuid ELSE photo_id END, color_tag=CASE WHEN $8::boolean THEN $9::text ELSE color_tag END
+        const updated = (await client.query(`UPDATE app.inventory SET name = COALESCE($3, name), category = COALESCE($4, category), status = COALESCE($5, status), version=version+1, photo_id = CASE WHEN $6::boolean THEN $7::uuid ELSE photo_id END, color_tag=CASE WHEN $8::boolean THEN $9::text ELSE color_tag END
           WHERE organization_id = $1 AND id = $2 RETURNING ${equipmentColumns}`, [organizationId, request.itemId, request.input.name ?? null, request.input.category ?? null, request.input.status ?? null, request.input.photoId !== undefined, request.input.photoId ?? null, request.input.colorTag !== undefined, request.input.colorTag ?? null])).rows[0]
+        if (request.input.status && request.input.status !== locked.rows[0].status) {
+          const details = { from: locked.rows[0].status, to: request.input.status, version: updated.version }
+          await client.query(`INSERT INTO app.equipment_events
+            (organization_id,actor_id,equipment_id,kind,details,request_id,request_hash)
+            VALUES ($1,$2,$3,'equipment_status_changed',$4,$5,$6)`,
+            [organizationId,user.id,request.itemId,details,randomUUID(),requestHash(details)])
+        }
+        return updated
       }
       case 'reservations': {
         const readOrganization = await canReadOrganizationBookings()
@@ -175,7 +183,13 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         if(reservation.status==='cancelled'&&reservation.version===request.version+1)return reservation
         if(reservation.version!==request.version||reservation.status==='cancelled')throw new ApiError(409,'Reservation changed. Refresh before cancelling')
         // Idempotent cancellation preserves the record/history; no hard deletion.
-        return { ...reservation, ...(await client.query('UPDATE app.reservations SET status = $3,version=version+1 WHERE organization_id = $1 AND id = $2 RETURNING status,version', [organizationId, request.reservationId, 'cancelled'])).rows[0] }
+        const cancelled = { ...reservation, ...(await client.query('UPDATE app.reservations SET status = $3,version=version+1 WHERE organization_id = $1 AND id = $2 RETURNING status,version', [organizationId, request.reservationId, 'cancelled'])).rows[0] }
+        const details = { from: reservation.status, to: cancelled.status, version: cancelled.version }
+        await client.query(`INSERT INTO app.equipment_events
+          (organization_id,actor_id,reservation_id,kind,details,request_id,request_hash)
+          VALUES ($1,$2,$3,'reservation_cancelled',$4,$5,$6)`,
+          [organizationId,user.id,request.reservationId,details,randomUUID(),requestHash(details)])
+        return cancelled
       }
       case 'createReservation': {
         const input = request.input

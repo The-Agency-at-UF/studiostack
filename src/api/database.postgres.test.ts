@@ -1227,6 +1227,28 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect((await directory({action:'overview',identity:outsider}) as OnboardingOverview).domainMatches).toEqual([])
     await operator.query("DELETE FROM app.organization_domains WHERE domain='ufl.edu'")
   })
+  it('preserves non-onsite schedules on an invalid hold and accepts a selected timed hold',async()=>{
+    const b=await command(member,await draft(),'submit')
+    await operator.query("UPDATE app.production_briefs SET data=jsonb_set(data,'{productionTypes}',$2::jsonb) WHERE id=$1",[b.id,JSON.stringify(['Video Editing'])])
+    const hold={id:randomUUID(),startsAt,endsAt}
+    const act=(version:number,fields:object)=>production(owner,{resource:'actions',method:'POST',briefId:b.id,body:{version,requestId:randomUUID(),...fields}}) as Promise<ProductionBrief>
+    const proposed=await act(b.version,{action:'propose_dates',softHolds:[hold]})
+    const scheduled=await act(proposed.version,{action:'schedule',softHoldId:hold.id})
+    expect(new Date(scheduled.shootStartsAt!).toISOString()).toBe(startsAt)
+    await expect(act(scheduled.version,{action:'schedule',softHoldId:randomUUID()})).rejects.toMatchObject({status:400})
+    await expect(operator.query('UPDATE app.production_briefs SET shoot_ends_at=NULL WHERE id=$1',[b.id])).rejects.toMatchObject({code:'23514'})
+    expect(await production(owner,{resource:'briefs',method:'GET',briefId:b.id})).toMatchObject({version:scheduled.version,shootStartsAt:scheduled.shootStartsAt})
+  })
+  it('attributes a cancellation, service change and deletion exactly once',async()=>{
+    const item=await equipment(),r=await nearBooking(item,secondMember)
+    for(let i=0;i<2;i++)await repository.execute(owner,{operation:'cancelReservation',organizationId,reservationId:r.id,version:r.version})
+    await repository.execute(owner,{operation:'updateEquipment',organizationId,itemId:item.id,input:{status:'maintenance',version:1}})
+    const history=await operator.query('SELECT actor_id,kind FROM app.equipment_events WHERE reservation_id=$1 OR equipment_id=$2 ORDER BY kind',[r.id,item.id])
+    expect(history.rows).toEqual(['equipment_status_changed','reservation_cancelled'].map(kind=>({kind,actor_id:profiles.owner.id})))
+    const b=await draft()
+    for(let i=0;i<2;i++)await production(owner,{resource:'briefs',method:'DELETE',briefId:b.id,body:{version:b.version}})
+    expect((await operator.query("SELECT actor_id FROM app.production_brief_events WHERE brief_id=$1 AND kind='brief_deleted'",[b.id])).rows).toEqual([{actor_id:profiles.owner.id}])
+  })
   it('planning: proposes multiple visible soft holds and confirms one separately from brief approval',async()=>{
     let b=await command(member,await draft(),'submit')
     const hold={id:randomUUID(),startsAt:new Date(Date.now()+2*86400000).toISOString(),endsAt:new Date(Date.now()+2*86400000+3600000).toISOString()},alternative={...hold,id:randomUUID(),startsAt:new Date(Date.now()+3*86400000).toISOString(),endsAt:new Date(Date.now()+3*86400000+3600000).toISOString()}

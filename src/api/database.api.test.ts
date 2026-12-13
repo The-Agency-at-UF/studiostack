@@ -48,7 +48,7 @@ function repoFixture(role = 'member') {
     else if (sql.includes('SELECT m.role FROM')) rows = values[0] === org ? [{ role }] : []
     else if (sql.includes('r.request_hash')) rows = existing ? [existing] : []
     else if (sql.includes('SELECT id, status, condition FROM app.inventory')) rows = [{ id: itemId, status: available ? 'available' : 'maintenance' }]
-    else if (sql.startsWith('SELECT id,version,condition FROM app.inventory')) rows = values[1] === itemId ? [{ id: itemId, version: 1 }] : []
+    else if (sql.startsWith('SELECT id,version,condition,status FROM app.inventory')) rows = values[1] === itemId ? [{ id: itemId, version: 1 }] : []
     else if (sql.startsWith('SELECT 1 FROM app.reservation_items')) rows = overlap ? [{ value: 1 }] : []
     else if (sql.startsWith('INSERT INTO app.reservations')) rows = [{ id: reservationId }]
     else if (sql.includes('FROM app.reservations r WHERE')) rows = [{ id: reservationId, userId, version: 1, status: 'confirmed', equipmentIds: [itemId] }]
