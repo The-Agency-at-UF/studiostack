@@ -74,6 +74,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false), [busy, setBusy] = useState(false)
   const [authError, setAuthError] = useState(''), [configured, setConfigured] = useState(true)
   const [expiresAt, setExpiresAt] = useState<number>(),[refreshRetry,setRefreshRetry]=useState(0)
+  // A throttled, offline or failing API is not a sign-out: keep the route and offer a retry.
+  const [unavailable,setUnavailable]=useState(false),[bootAttempt,setBootAttempt]=useState(0)
   const boot = useRef<Promise<Boot> | null>(null)
   const bootedByUser = useRef(false)
   const membershipRefresh=useRef(0)
@@ -119,17 +121,18 @@ export default function AppShell({ children }: { children: ReactNode }) {
     }).catch((error:unknown) => {
       if (!active || bootedByUser.current) return
       const transient=error instanceof AuthenticationUnavailable||error instanceof TypeError||['NetworkError','TimeoutError'].includes((error as {name?:string})?.name??'')||(error instanceof DatabaseApiClientError&&[429,500,502,503,504].includes(error.status))
-      if(transient)forgetVerifiedSession();else clearSignIn();setMode('signed-out'); setIsAdmin(false)
+      if(transient)forgetVerifiedSession();else clearSignIn();setUnavailable(transient);setMode('signed-out'); setIsAdmin(false)
       try {
         localStorage.removeItem('email'); localStorage.removeItem('isAdmin')
       } catch { /* storage access error */ }
-      setAuthError(transient?'Could not connect to StudioStack. Refresh the page to retry.':'Sign-in could not be completed. Try again, or ask your administrator to check your account access.')
+      setAuthError(transient?'Could not connect to StudioStack. Your session is still signed in.':'Sign-in could not be completed. Try again, or ask your administrator to check your account access.')
     }).finally(() => { if (active) { setReady(true); setBusy(false) } })
     return () => { active = false }
-  }, [router])
+  }, [router,bootAttempt])
+  const retryBoot=useCallback(()=>{boot.current=null;bootedByUser.current=false;setAuthError('');setUnavailable(false);setReady(false);setBootAttempt(n=>n+1)},[])
 
   useEffect(() => {
-    if (ready && mode === 'signed-out' && !loginPage) {
+    if (ready && mode === 'signed-out' && !loginPage && !unavailable) {
       sessionStorage.setItem('studiostack.return',window.location.pathname+window.location.search+window.location.hash)
       if (pathname.replace(/\/$/,'') === '/production') {
         const p = new URLSearchParams(window.location.search), org = p.get('organization'), brief = p.get('brief')
@@ -137,7 +140,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       }
       router.replace('/login/')
     }
-  }, [ready, mode, loginPage, router, pathname])
+  }, [ready, mode, loginPage, router, pathname, unavailable])
   // New accounts, and accounts left without any organization, finish onboarding before the workspace.
   const needsWelcome = mode === 'authenticated' && (!onboarded || organizations.length === 0)||mode==='preview'&&previewIdentity(previewPersonId).status!=='active'
   useEffect(() => { if (ready && needsWelcome && !welcomePage) router.replace('/welcome/') }, [ready, needsWelcome, welcomePage, router])
@@ -245,6 +248,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     <SessionNotice message={authError} active={mode === 'authenticated' && !loginPage && !welcomePage} onSignIn={logOut} />
     {/* Keep the password form mounted while it owns a pending sign-in or challenge. */}
     {loginPage ? children
+      : unavailable && mode === 'signed-out' ? <main className="session-loading session-unavailable" role="alert"><p>{authError||'Could not connect to StudioStack.'}</p><div className="session-unavailable-actions"><button type="button" className="ws-button ws-button-primary" onClick={retryBoot}>Retry</button><button type="button" className="ws-button" onClick={()=>{setUnavailable(false);void logOut()}}>Sign in again</button></div></main>
       : busy ? <main className="session-loading" aria-live="polite"><span className="login-spinner" aria-hidden="true" />Completing secure sign-in…</main>
       : mode === 'signed-out' ? <main className="session-loading" aria-live="polite"><span className="login-spinner" aria-hidden="true" />Opening StudioStack…</main>
       : welcomePage ? children

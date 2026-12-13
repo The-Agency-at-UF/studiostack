@@ -384,6 +384,8 @@ input[type=checkbox][aria-invalid=true] { border-color:var(--danger); }
 .ws-toast-action:hover,.ws-toast-close:hover { background:var(--surface-hover); }
 @keyframes ws-toast-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
 /* On phones toasts sit at the top, below the header, so they never cover the sticky Save / Continue bars at the bottom. */
+/* From 640px up toasts sit bottom-right; on pages with a sticky save or continue bar they stack above it. */
+@media(min-width:640px) { html:has(.production-savebar,.rsv-flow-foot,.welcome-actions) .ws-toasts { bottom:calc(96px + var(--space-4) + env(safe-area-inset-bottom)); } }
 @media(max-width:639px) { .ws-toasts { inset:calc(var(--header-height) + var(--space-2) + env(safe-area-inset-top)) var(--space-4) auto var(--space-4); width:auto; align-items:stretch; } }
 @media(prefers-reduced-motion:reduce) { .ws-toast { animation:none; } }
 
