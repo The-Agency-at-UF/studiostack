@@ -272,6 +272,9 @@
 .login-text-action { padding: 0; margin-top: 24px; color: var(--ink); border: 0; background: transparent; font-size:var(--text-xs); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .login-spinner { display: inline-block; width: 16px; height: 16px; flex-shrink: 0; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: login-spin .7s linear infinite; }
 .session-loading { min-height: 100svh; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); background: var(--paper-light); font-size:var(--text-sm); }
+.session-unavailable { flex-direction: column; gap: 16px; color: var(--ink); text-align: center; padding: 24px; }
+.session-unavailable p { margin: 0; }
+.session-unavailable-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 @keyframes login-spin { to { transform: rotate(360deg); } }
 @media (max-width:1279px) { .login-access { padding: 36px; } .login-brand { padding: 36px; } }
 @media (max-width:767px) {
