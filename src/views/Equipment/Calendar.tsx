@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {sentenceCase} from '../../utils/sentenceCase'
 import dayGridPlugin from '@fullcalendar/daygrid'
+import {calendarWindow} from '../../production/calendarWindow'
 import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
 import {softHoldsFor} from '../../production/readiness'
@@ -85,7 +86,7 @@ function CalendarWorkspace({api,org,admin}:{api:DatabaseApi;org:string;admin:boo
  const retry=()=>{setNow(Date.now());setReload(v=>v+1)}
  const nameOf=(id:string)=>bookings.find(b=>b.id===id)?.name??'Reserved equipment'
  const visible=availability.filter(r=>confirmed&&(!equipment||r.equipmentIds.includes(equipment)))
- const softEvents=holds&&!equipment?briefs.filter(b=>!['draft','denied','withdrawn'].includes(b.status)&&!b.shootStartsAt).flatMap(b=>softHoldsFor(b).map(h=>({id:`soft:${b.id}:${h.id}`,title:`${b.data.projectName} (unconfirmed)`,start:h.startsAt,end:h.endsAt,classNames:['ws-event','ws-event--tentative'],extendedProps:{label:`Unconfirmed soft hold: ${b.data.projectName}`}}))):[]
+ const softEvents=holds&&!equipment?briefs.filter(b=>!['draft','denied','withdrawn'].includes(b.status)&&!b.shootStartsAt).flatMap(b=>softHoldsFor(b).map(h=>({id:`soft:${b.id}:${h.id}`,title:`${b.data.projectName} (unconfirmed)`,...calendarWindow(h),classNames:['ws-event','ws-event--tentative'],extendedProps:{label:`Unconfirmed soft hold: ${b.data.projectName}`}}))):[]
  const events=visible.map(r=>{const status=statusOf(r,now);return {id:r.id,title:nameOf(r.id),start:r.startsAt,end:r.endsAt,classNames:['ws-event',`ws-event--${status}`,...(r.id===selected?['is-selected']:[])],extendedProps:{label:`${statusLabel[status]}: ${nameOf(r.id)}, pickup ${when(r.startsAt)}, return ${when(r.endsAt)}`}}})
  const current=visible.find(r=>r.id===selected),owned=bookings.find(r=>r.id===selected),item=items.find(i=>i.id===equipment)
  const dates=useCallback((arg:DatesSetArg)=>{const start=arg.start.toISOString(),end=arg.end.toISOString();setCached(`calendar-view:${org}`,{date:arg.view.currentStart.toISOString(),view:arg.view.type});setWindow(current=>current?.start===start&&current.end===end?current:{start,end})},[org])

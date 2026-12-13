@@ -1,3 +1,4 @@
+import {calendarWindow,shootWindow,windowLabel} from '../../production/calendarWindow'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
 import interactionPlugin from '@fullcalendar/interaction'
@@ -11,30 +12,35 @@ import { Button } from '../../components/workspace/WorkspaceUI'
 import { revealPanel } from '../../components/workspace/revealPanel'
 
 type Kind = 'shoot' | 'tentative' | 'milestone'
-type Entry = { id: string; brief: ProductionBrief; kind: Kind; title: string; badge: string; when: string; start: string; end?: string }
+type Entry = { allDay?:boolean; id: string; brief: ProductionBrief; kind: Kind; title: string; badge: string; when: string; start: string; end?: string }
 const milestoneFields = [['conceptReview','Concept review'],['locationConfirmed','Location confirmed'],['paperworkDue','Signed paperwork due'],['assetsDue','Brand assets due'],['deliveryDate','Delivery'],['preProduction','Pre-production'],['roughCut','Rough cut'],['internalReview','Internal review'],['firstRevisions','Revisions'],['clientReview','Client review'],['secondRevisions','Client revisions'],['finalApproval','Final approval']] as const
 const views = [{ value: 'dayGridMonth', label: 'Month' }, { value: 'timeGridWeek', label: 'Week' }]
 const kindLabel: Record<Kind, string> = { shoot: 'Confirmed shoot', tentative: 'Soft hold (unconfirmed)', milestone: 'Milestone' }
 // Brief dates are calendar days stored in UTC; format them without shifting into the viewer's zone.
 const day = (value: string | number, options: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' }) => new Date(value).toLocaleDateString(undefined, { ...options, ...(new Date(value).getUTCFullYear() !== new Date().getUTCFullYear() ? { year: 'numeric' } : {}), timeZone: 'UTC' })
 const short = (value: string | number) => day(value, { month: 'short', day: 'numeric' })
-const range = (start: string | number, lastDay: string | number) => short(start) === short(lastDay) ? day(start) : `${day(start)} – ${day(lastDay)}`
 const milestoneDate = (brief: ProductionBrief, key: string) => key === 'deliveryDate' ? brief.data.deliveryDate : brief.data.fields[key]
 
 /** A brief's dated work: its confirmed or tentative shoot and each milestone with a date. */
 function entries(brief: ProductionBrief, tentative: boolean, milestones: boolean): Entry[] {
   if (['denied','withdrawn','draft'].includes(brief.status)) return []
   const name = brief.data.projectName || 'Untitled brief', items: Entry[] = []
-  if (brief.shootStartsAt) items.push({ id: `${brief.id}:shoot`, brief, kind: 'shoot', title: name, badge: kindLabel.shoot, when: range(brief.shootStartsAt, Date.parse(brief.shootEndsAt!) - 1), start: brief.shootStartsAt, end: brief.shootEndsAt! })
-  else if(tentative)for(const hold of softHoldsFor(brief))items.push({id:`${brief.id}:${hold.id}`,brief,kind:'tentative',title:`${name} (unconfirmed)`,badge:'Unconfirmed soft hold',when:range(hold.startsAt,Date.parse(hold.endsAt)-1),start:hold.startsAt,end:hold.endsAt})
+  if (brief.shootStartsAt) {
+    const window=shootWindow(brief)
+    items.push({id:`${brief.id}:shoot`,brief,kind:'shoot',title:name,badge:kindLabel.shoot,
+      when:windowLabel(window),...calendarWindow(window)})
+  } else if(tentative) {
+    for(const hold of softHoldsFor(brief))items.push({id:`${brief.id}:${hold.id}`,brief,kind:'tentative',
+      title:`${name} (unconfirmed)`,badge:'Unconfirmed soft hold',when:windowLabel(hold),...calendarWindow(hold)})
+  }
   if (milestones) for (const [key,label] of milestoneFields) { const date = milestoneDate(brief, key); if (date) items.push({ id: `${brief.id}:${key}`, brief, kind: 'milestone', title: `${name} (${label})`, badge: `${label} milestone`, when: day(date), start: date }) }
   return items
 }
 const shortRange = (start: string | number, lastDay: string | number) => short(start) === short(lastDay) ? short(start) : `${short(start)} – ${short(lastDay)}`
 function shootSummary(brief: ProductionBrief) {
-  if (brief.shootStartsAt) return `${shortRange(brief.shootStartsAt, Date.parse(brief.shootEndsAt!) - 1)} (Confirmed)`
+  if (brief.shootStartsAt) return `${shootWindow(brief).allDay?shortRange(brief.shootStartsAt, Date.parse(brief.shootEndsAt!) - 1):windowLabel(shootWindow(brief))} (Confirmed)`
   const holds = softHoldsFor(brief)
-  if (holds.length === 1) return `${shortRange(holds[0].startsAt, Date.parse(holds[0].endsAt) - 1)} (Tentative)`
+  if (holds.length === 1) return `${holds[0].allDay?shortRange(holds[0].startsAt, Date.parse(holds[0].endsAt) - 1):windowLabel(holds[0])} (Tentative)`
   if (holds.length > 1) return `${holds.length} unconfirmed soft holds`
   return productionIsOnSite(brief.data) && brief.data.fields.shootEstimate ? `Estimate: ${brief.data.fields.shootEstimate}` : 'Not scheduled'
 }
@@ -42,9 +48,9 @@ function shootSummary(brief: ProductionBrief) {
 export default function ProductionCalendar({ briefs, onOpen, viewKey = 'default', filter, showSoftHoldsByDefault=false }: { briefs: ProductionBrief[]; onOpen: (id: string) => void; viewKey?: string; filter?: ReactNode;showSoftHoldsByDefault?:boolean }) {
   const [initial] = useState(()=>getCached<{date:string;view:string}>(`production-calendar-view:${viewKey}`,86_400_000))
   const [confirmed,setConfirmed]=useState(true), [tentative,setTentative] = useState(showSoftHoldsByDefault), [milestones,setMilestones] = useState(true), [selected,setSelected] = useState('')
-  const pickedDay = usePickedDay({ utc: true })
+  const pickedDay = usePickedDay()
   const all = briefs.flatMap(b => entries(b, tentative, milestones)).filter(e=>e.kind!=='shoot'||confirmed), current = all.find(e => e.id === selected)
-  const events = all.map(e => ({ id: e.id, title: e.title, start: e.start, end: e.end, allDay: true, classNames: ['ws-event', `ws-event--${e.kind}`, ...(e.id === selected ? ['is-selected'] : [])], extendedProps: { label: `${e.badge}: ${e.title}, ${e.when}` } }))
+  const events = all.map(e => ({ id: e.id, title: e.title, start: e.start, end: e.end, allDay: e.allDay ?? true, classNames: ['ws-event', `ws-event--${e.kind}`, ...(e.id === selected ? ['is-selected'] : [])], extendedProps: { label: `${e.badge}: ${e.title}, ${e.when}` } }))
   const unscheduled = briefs.filter(b => !['draft','denied','withdrawn'].includes(b.status) && !b.shootStartsAt && softHoldsFor(b).length===0 && b.data.productionTypes.some(t=>['Photography','Videography'].includes(t)))
   return <section className="production-calendar">
     <div className="ws-calendar-filters">
@@ -58,7 +64,7 @@ export default function ProductionCalendar({ briefs, onOpen, viewKey = 'default'
       <ul className="ws-calendar-legend" aria-label="Legend">{(['shoot','tentative','milestone'] as Kind[]).map(k => <li key={k}><span className={`ws-swatch ws-swatch--${k}`} aria-hidden="true" />{kindLabel[k]}</li>)}</ul>
     </div>
     <div className="ws-calendar-layout">
-      <WorkspaceCalendar label="Production schedule" viewChoices={views} dateClick={pickedDay.dateClick} dayCellClassNames={pickedDay.dayCellClassNames} plugins={[dayGridPlugin,timeGridPlugin,interactionPlugin]} initialView={initial?.view??'dayGridMonth'} initialDate={initial?.date} datesSet={arg=>setCached(`production-calendar-view:${viewKey}`,{date:arg.view.currentStart.toISOString(),view:arg.view.type})} timeZone="UTC" events={events} eventClick={e=>{setSelected(e.event.id);revealPanel('.ws-calendar-aside [aria-label="Selected production event"] h2')}} dayMaxEvents={3} />
+      <WorkspaceCalendar label="Production schedule" viewChoices={views} dateClick={pickedDay.dateClick} dayCellClassNames={pickedDay.dayCellClassNames} plugins={[dayGridPlugin,timeGridPlugin,interactionPlugin]} initialView={initial?.view??'dayGridMonth'} initialDate={initial?.date} datesSet={arg=>setCached(`production-calendar-view:${viewKey}`,{date:arg.view.currentStart.toISOString(),view:arg.view.type})} timeZone="local" events={events} eventClick={e=>{setSelected(e.event.id);revealPanel('.ws-calendar-aside [aria-label="Selected production event"] h2')}} dayMaxEvents={3} />
       <aside className="ws-calendar-aside" aria-label="Event details">
         {current ? <SelectedEvent entry={current} onOpen={onOpen} /> : <section className="ws-calendar-card" aria-label="Selected production event"><h2 className="ws-calendar-card-title">Event details</h2><p>Select a shoot or milestone on the calendar to see its brief.</p></section>}
         {unscheduled.length > 0 && <section className="ws-calendar-card" aria-label="Awaiting shoot dates">
