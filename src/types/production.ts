@@ -66,6 +66,15 @@ export interface ProductionAccess { userId: string; canReview: boolean; canAdmin
 export type BriefAction = 'submit' | 'approve' | 'request_changes' | 'deny' | 'comment' | 'withdraw' | 'reopen' | 'schedule' | 'propose_dates'
 export interface BriefCommand { shootAllDay?:boolean; softHolds?:SoftHold[]; softHoldId?:string; action: BriefAction; version: number; requestId: string; comment?: string; section?: string; shootStartsAt?: string; shootEndsAt?: string }
 export interface Delivery { id: string; briefId: string; eventId: string; status: 'pending' | 'sending' | 'sent' | 'failed' | 'uncertain' | 'skipped'; attempts: number; createdAt: string; sentAt: string | null }
+export function canEditBrief(brief: ProductionBrief, userId: string) {
+  return brief.ownerId === userId && ['draft', 'changes_requested'].includes(brief.status)
+}
+
+// Reviewers can propose dates or withdraw a request only during review or after approval.
+export function canManageRequest(brief: ProductionBrief, userId: string, canReview: boolean) {
+  return brief.ownerId === userId || (canReview && ['submitted', 'approved'].includes(brief.status))
+}
+
 export const emptyBrief = (): BriefData => ({ projectName: '', client: '', managers: '', supervisor: '', deliveryDate: '', productionTypes: [], fields: {} })
 export const productionIsOnSite = (data: BriefData) => data.productionTypes.some(t => t === 'Photography' || t === 'Videography')
 // Events and emails use one display string. An empty string means the whole brief.

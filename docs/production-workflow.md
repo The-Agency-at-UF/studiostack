@@ -7,7 +7,7 @@ Production is a persistent, organization-scoped workspace at `/production/`. It 
 AWS IAM grants service access to Cognito, Lambda, S3 and PostgreSQL credentials. Human permissions come from trusted Cognito identity and active database memberships. Browser flags, email domains and preview roles do not grant access.
 
 - Active organization members create, edit and submit their own briefs.
-- Organization owners/admins manage Production leadership and Executive Leadership Team membership in **Access & notifications**. Admins can inspect organization records but do not automatically become reviewers.
+- Organization owners/admins manage Production leadership and Executive Leadership Team membership in **Access & notifications**. They can view all briefs, including drafts, and review submissions. Only the author can edit brief content, change attachments or delete the brief.
 - Explicit Production reviewers read submitted requests, leave section comments, approve, request changes, deny and reschedule.
 - Explicit ELT members read submitted briefs and their decisions. Drafts are visible only to the author and organization administrators. Previously submitted, withdrawn records retain their review history for leadership and ELT.
 - Review access and ELT membership do not change a person's organization-wide role.

@@ -17,15 +17,15 @@ it('lets the author delete a never-submitted draft by hiding it, never removing 
 it.each([
  ['the author deletes a reopened draft with review history',{status:'draft',submission:1},'member'],
  ['the author deletes a withdrawn brief',{status:'withdrawn',submission:1},'member'],
- ['an admin deletes another author’s draft',{ownerId:'someone-else'},'admin'],
- ['an owner deletes another author’s denied brief',{ownerId:'someone-else',status:'denied',submission:1},'owner'],
+ ['an admin deletes their own draft',{},'admin'],
+ ['an owner deletes their own denied brief',{status:'denied',submission:1},'owner'],
 ])('hides the brief when %s',async(_,brief,role)=>{
  const {run,writes}=fixture(brief,role)
  expect(await run()).toEqual({id})
  expect(writes()).toEqual([expect.stringContaining('UPDATE app.production_briefs'),expect.stringContaining('INSERT INTO app.production_brief_events')])
 })
-it('refuses another member’s brief',async()=>{
- const {run,writes}=fixture({ownerId:'someone-else',status:'withdrawn',submission:1},'member')
+it.each(['member','admin','owner'])('refuses deletion by a non-author %s',async role=>{
+ const {run,writes}=fixture({ownerId:'someone-else',status:'withdrawn',submission:1},role)
  await expect(run()).rejects.toMatchObject({status:403})
  expect(writes()).toEqual([])
 })

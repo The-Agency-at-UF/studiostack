@@ -8,7 +8,7 @@ import type { DatabaseClient } from '../database/client'
 import { ApiError, expectedVersion, object, uuid } from '../database/api-validation'
 import type { Page } from '../database/api-repository'
 import { briefData, briefCommand, productionSettings, validateShootWindow, version } from './validation'
-import { attachmentCategories, submissionErrors, type BriefCommand, type BriefData, type ProductionBrief, type ProductionSettings } from '../../src/types/production'
+import { canEditBrief, canManageRequest, attachmentCategories, submissionErrors, type BriefCommand, type BriefData, type ProductionBrief, type ProductionSettings } from '../../src/types/production'
 import type { PhotoStorage } from '../database/photo-storage'
 import type { BriefStorage } from './storage'
 import { isAdmin, pageOf, requestHash } from '../database/repository-utils'
@@ -27,9 +27,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
   // Keep privileged event snapshots out of replays after a role change.
   const receipt = (id:string) => receipts(client,organizationId,user.id,
     ['production',request.resource,request.method,id,admin||reviewer||executive?'history':'limited'].join(':'))
-  const editable = (brief: ProductionBrief) => brief.ownerId === user.id && ['draft', 'changes_requested'].includes(brief.status)
-  // Owners and administrators may edit or delete any brief the author could; submitting stays with the author.
-  const manageable = (brief: ProductionBrief) => (admin || brief.ownerId === user.id) && ['draft', 'changes_requested'].includes(brief.status)
+  const editable = (brief: ProductionBrief) => canEditBrief(brief, user.id)
   const readable = (brief: ProductionBrief) => admin || brief.ownerId === user.id || brief.status !== 'draft'
   async function getBrief(lock = false, includeDeleted = false): Promise<ProductionBrief & {deletedAt?:Date|null}> {
     const result = await client.query(`SELECT ${columns}${includeDeleted?' ,b.deleted_at AS "deletedAt"':''} FROM app.production_briefs b JOIN app.users u ON u.id = b.owner_id WHERE b.organization_id = $1 AND b.id = $2 ${includeDeleted?'':'AND b.deleted_at IS NULL'} ${lock ? 'FOR UPDATE OF b' : ''}`, [organizationId, request.briefId])
@@ -143,8 +141,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
   const brief = await getBrief(request.method !== 'GET',request.resource==='briefs'&&request.method==='DELETE')
   if (request.resource === 'briefs' && request.method === 'GET') return detail(brief)
   if (request.resource === 'briefs' && request.method === 'DELETE') {
-    // The author, owners and administrators may delete; the row is hidden, not removed, so its history remains.
-    if (!admin && brief.ownerId !== user.id) deny('Only the author or an administrator can delete this brief')
+    if (brief.ownerId !== user.id) deny('Only the author can delete this brief')
     if (!['draft', 'denied', 'withdrawn'].includes(brief.status)) conflict('Withdraw this brief before deleting it')
     const expected = expectedVersion(object(request.body,['version']).version)
     if(brief.deletedAt&&brief.version===expected+1)return {id:brief.id}
@@ -157,7 +154,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
   if (request.resource === 'briefs' && request.method === 'PATCH') {
     const body = object(request.body, ['data', 'version', 'requestId']), data = briefData(body.data), expected = version(body.version), requestId = uuid(body.requestId), fingerprint = requestHash({ data, version: expected })
     if (await previousEvent(requestId, fingerprint)) return receipt(brief.id).replay(requestId,()=>detail(brief))
-    if (!manageable(brief)) deny('Only the author or an administrator can edit a draft or a brief with requested changes')
+    if (!editable(brief)) deny('Only the author can edit a draft or a brief with requested changes')
     if (expected !== brief.version) conflict()
     await resolveClient(data,brief.data)
     brief.data = data; brief.version++
@@ -216,13 +213,13 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
       if (action === 'deny') { brief.status = 'denied'; brief.shootStartsAt=null; brief.shootEndsAt=null; kind = 'denied' }
       if (action === 'schedule') { confirmSchedule(brief, command); kind = 'scheduled' }
     } else if (action === 'propose_dates') {
-      if (brief.ownerId !== user.id && !reviewer) deny()
+      if (!canManageRequest(brief, user.id, reviewer)) deny()
       if (['denied','withdrawn'].includes(brief.status)) conflict('Reopen the brief before proposing dates')
       if (command.softHolds!.some(h=>brief.data.deliveryDate&&Date.parse(h.endsAt)>Date.parse(brief.data.deliveryDate)+86400000)) throw new ApiError(400,'Soft holds must finish by delivery')
       brief.softHolds = command.softHolds; kind='dates_proposed'
       await client.query('UPDATE app.production_briefs SET soft_holds=$3 WHERE organization_id=$1 AND id=$2',[organizationId,brief.id,JSON.stringify(brief.softHolds)])
     } else if (action === 'withdraw') {
-      if (brief.ownerId !== user.id && !reviewer) deny()
+      if (!canManageRequest(brief, user.id, reviewer)) deny()
       if (!['submitted', 'approved', 'changes_requested'].includes(brief.status)) conflict('Only an active request can be withdrawn')
       brief.status = 'withdrawn'; brief.shootStartsAt = null; brief.shootEndsAt = null; kind = 'withdrawn'
     } else if (action === 'reopen') {
@@ -256,7 +253,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
   if (request.resource === 'attachments') {
     if (!storage) throw new ApiError(503, 'Attachment storage is unavailable')
     if (request.method === 'POST' && !request.attachmentId) {
-      if (!manageable(brief)) deny('Attachments can only be added by the author or an administrator while editing')
+      if (!editable(brief)) deny('Attachments can only be added by the author while editing')
       const input = object(request.body, ['id', 'name', 'contentType', 'size', 'category']), id = uuid(input.id)
       const category = input.category ?? 'reference'
       if (!Object.hasOwn(attachmentCategories, String(category))) throw new ApiError(400,'Choose an attachment category')
@@ -282,9 +279,9 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
       }
       return storage.signDownload(attachment.object_key, attachment.name)
     }
-    if (request.method==='DELETE' && attachment.status==='discarded' && manageable(brief)) return {id:attachment.id}
+    if (request.method==='DELETE' && attachment.status==='discarded' && editable(brief)) return {id:attachment.id}
     const abandonedUpload = request.method==='DELETE' && attachment.status==='pending' && brief.ownerId===user.id
-    if (!manageable(brief) || (!admin && attachment.uploaded_by !== user.id && !abandonedUpload)) deny()
+    if (!editable(brief) || (attachment.uploaded_by !== user.id && !abandonedUpload)) deny()
     if (request.method === 'DELETE') {
       await client.query("UPDATE app.production_attachments SET status = 'discarded' WHERE organization_id = $1 AND id = $2", [organizationId, attachment.id])
       brief.version++

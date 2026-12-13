@@ -220,9 +220,9 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   function production(identity: Identity, input: Omit<ProductionRequest, 'operation' | 'organizationId' | 'page'> & Partial<Pick<ProductionRequest,'organizationId'|'page'>>) {
     return repository.execute(identity,{ operation:'production',organizationId,page:listPage,...input })
   }
-  async function draft() {
+  async function draft(author: Identity = member) {
     const data = { ...emptyBrief(), projectName:'Example shoot', client:'Example client',managers:'Account manager',deliveryDate:new Date(Date.now()+30*86400_000).toISOString().slice(0,10), productionTypes:['Videography' as const],fields:{ summary:'Film an interview.',objective:'Introduce the program.',audience:'Students',platform:'YouTube',deliverables:'One interview film.',location:'Campus',shootEstimate:'Next week',proposedStart:new Date(Date.now()+7*86400_000).toISOString().slice(0,10),proposedEnd:new Date(Date.now()+7*86400_000).toISOString().slice(0,10) } }
-    return await production(member,{resource:'briefs',method:'POST',body:{data,requestId:randomUUID()}}) as ProductionBrief
+    return await production(author,{resource:'briefs',method:'POST',body:{data,requestId:randomUUID()}}) as ProductionBrief
   }
   async function command(identity:Identity,b:ProductionBrief,action:BriefCommand['action'],comment='') {
     return await production(identity,{resource:'actions',method:'POST',briefId:b.id,body:{action,version:b.version,requestId:randomUUID(),comment}}) as ProductionBrief
@@ -373,7 +373,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const withdrawn=await command(member,b,'withdraw');expect(withdrawn.status).toBe('withdrawn');expect(withdrawn.shootStartsAt).toBeNull()
     expect(await command(member,withdrawn,'reopen')).toMatchObject({status:'draft',submission:1})
   })
-  it('production: authors and administrators delete inactive briefs, which are hidden rather than removed',async()=>{
+  it('production: only authors delete inactive briefs, which are hidden rather than removed',async()=>{
     const b=await draft()
     await expect(production(secondMember,{resource:'briefs',method:'DELETE',briefId:b.id,body:{version:b.version}})).rejects.toMatchObject({status:404})
     expect(await production(member,{resource:'briefs',method:'DELETE',briefId:b.id,body:{version:b.version}})).toEqual({id:b.id})
@@ -383,12 +383,20 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await expect(production(member,{resource:'briefs',method:'DELETE',briefId:submitted.id,body:{version:submitted.version}})).rejects.toMatchObject({status:409})
     await expect(production(secondMember,{resource:'briefs',method:'DELETE',briefId:submitted.id,body:{version:submitted.version}})).rejects.toMatchObject({status:403})
     const withdrawn=await command(member,submitted,'withdraw')
-    expect(await production(owner,{resource:'briefs',method:'DELETE',briefId:withdrawn.id,body:{version:withdrawn.version}})).toEqual({id:withdrawn.id})
+    await expect(production(owner,{resource:'briefs',method:'DELETE',briefId:withdrawn.id,body:{version:withdrawn.version}})).rejects.toMatchObject({status:403})
+    expect(await production(member,{resource:'briefs',method:'DELETE',briefId:withdrawn.id,body:{version:withdrawn.version}})).toEqual({id:withdrawn.id})
     await expect(production(member,{resource:'briefs',method:'GET',briefId:withdrawn.id})).rejects.toMatchObject({status:404})
   })
-  it('production: administrators edit another author’s draft, other members cannot',async()=>{
+  it('production: administrators can inspect another author’s draft but cannot edit it',async()=>{
     const b=await draft(),body={data:{...b.data,projectName:'Edited by owner'},version:b.version,requestId:randomUUID()}
-    expect(await production(owner,{resource:'briefs',method:'PATCH',briefId:b.id,body})).toMatchObject({version:b.version+1,data:{projectName:'Edited by owner'}})
+    expect(await production(owner,{resource:'briefs',method:'GET',briefId:b.id})).toMatchObject({id:b.id})
+    await expect(production(owner,{resource:'briefs',method:'PATCH',briefId:b.id,body})).rejects.toMatchObject({status:403})
+    await expect(production(owner,{resource:'briefs',method:'DELETE',briefId:b.id,body:{version:b.version}})).rejects.toMatchObject({status:403})
+    const hold={id:randomUUID(),startsAt:new Date(Date.now()+86400000).toISOString(),endsAt:new Date(Date.now()+90000000).toISOString()}
+    await expect(production(owner,{resource:'actions',method:'POST',briefId:b.id,body:{action:'propose_dates',version:b.version,requestId:randomUUID(),softHolds:[hold]}})).rejects.toMatchObject({status:403})
+    const returned=await command(owner,await command(member,b,'submit'),'request_changes','Update title')
+    await expect(command(owner,returned,'withdraw')).rejects.toMatchObject({status:403})
+    await expect(production(owner,{resource:'briefs',method:'PATCH',briefId:b.id,body:{...body,version:returned.version,requestId:randomUUID()}})).rejects.toMatchObject({status:403})
     const submitted=await command(member,await draft(),'submit')
     await expect(production(secondMember,{resource:'briefs',method:'PATCH',briefId:submitted.id,body:{data:submitted.data,version:submitted.version,requestId:randomUUID()}})).rejects.toMatchObject({status:403})
     await expect(production(owner,{resource:'briefs',method:'PATCH',briefId:submitted.id,body:{data:submitted.data,version:submitted.version,requestId:randomUUID()}})).rejects.toMatchObject({status:403})
@@ -1321,7 +1329,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await repository.execute(owner,{operation:'updateEquipment',organizationId,itemId:item.id,input:{status:'maintenance',version:1}})
     const history=await operator.query('SELECT actor_id,kind FROM app.equipment_events WHERE reservation_id=$1 OR equipment_id=$2 ORDER BY kind',[r.id,item.id])
     expect(history.rows).toEqual(['equipment_status_changed','reservation_cancelled'].map(kind=>({kind,actor_id:profiles.owner.id})))
-    const b=await draft()
+    const b=await draft(owner)
     for(let i=0;i<2;i++)await production(owner,{resource:'briefs',method:'DELETE',briefId:b.id,body:{version:b.version}})
     expect((await operator.query("SELECT actor_id FROM app.production_brief_events WHERE brief_id=$1 AND kind='brief_deleted'",[b.id])).rows).toEqual([{actor_id:profiles.owner.id}])
   })
@@ -1582,7 +1590,12 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   it('LOGIC-013: an author can discard an administrator’s abandoned pending upload', async () => {
     const brief = await draft()
     const id = randomUUID()
-    await production(owner,{resource:'attachments',method:'POST',briefId:brief.id,body:{id,name:'Reference.pdf',contentType:'application/pdf',size:120}})
+    const body={id,name:'Reference.pdf',contentType:'application/pdf',size:120}
+    await expect(production(owner,{resource:'attachments',method:'POST',briefId:brief.id,body})).rejects.toMatchObject({status:403})
+    await production(member,{resource:'attachments',method:'POST',briefId:brief.id,body})
+    // Simulate a pending upload from before the author-only rule.
+    await operator.query('UPDATE app.production_attachments SET uploaded_by=$2 WHERE id=$1',[id,profiles[owner.subject].id])
+    await expect(production(owner,{resource:'attachments',method:'DELETE',briefId:brief.id,attachmentId:id})).rejects.toMatchObject({status:403})
     await expect(production(member,{resource:'attachments',method:'POST',briefId:brief.id,attachmentId:id,body:{}})).rejects.toMatchObject({status:403})
     await expect(production(member,{resource:'attachments',method:'DELETE',briefId:brief.id,attachmentId:id})).resolves.toEqual({id})
     const updated = await production(member,{resource:'briefs',method:'GET',briefId:brief.id}) as ProductionBrief

@@ -4,7 +4,7 @@ import {previewFileUrl,previewPhotoKey,previewAttachmentKey,readPreviewFile} fro
 import {attachmentCategories,type Delivery} from '../types/production'
 import {normalizePreviewName} from '../preview/people'
 import {softHoldsFor} from './readiness'
-import { validBriefSections, dateErrors, emptyBrief, normalizedBrief, submissionErrors, type ClientAccount, type ProductionIdea, type BriefCommand, type BriefData, type ProductionAccess, type ProductionBrief, type ProductionSettings } from '../types/production'
+import { canEditBrief, canManageRequest, validBriefSections, dateErrors, emptyBrief, normalizedBrief, submissionErrors, type ClientAccount, type ProductionIdea, type BriefCommand, type BriefData, type ProductionAccess, type ProductionBrief, type ProductionSettings } from '../types/production'
 import type { ProductionClient } from '../api/production'
 export {previewPeople} from '../preview/people'
 export type PreviewProductionState = { demoVersion?:number; briefs: ProductionBrief[]; settings: ProductionSettings; clients?:ClientAccount[]; ideas?:ProductionIdea[]; deliveries?:(Delivery&{recipientId:string})[] }
@@ -44,7 +44,7 @@ export function createPreviewProductionClient(person: string): ProductionClient 
     }
   }
   const detail=(b:ProductionBrief,s:State)=>{const copy=structuredClone(b),a=access(s),active=new Set(readWorkspace().members.filter(m=>m.status==='active').map(m=>m.id));copy.crew=copy.crew?.filter(c=>active.has(c.userId));if(!a.canReview&&!a.canAdminister&&!a.isExecutive)copy.events=copy.events.filter(e=>['approved','denied','changes_requested'].includes(e.kind)).map(e=>({...e,snapshot:null,attachments:[]}));return copy}
-  const canEdit=(b:ProductionBrief)=>(b.ownerId===person||access(load()).canAdminister)&&['draft','changes_requested'].includes(b.status)
+  const canEdit=(b:ProductionBrief)=>canEditBrief(b, person)
 
   return {
     people:async()=>{const s=load();if(!access(s).canReview)throw new Error('Production leadership required');return {items:readWorkspace().members.filter(m=>m.status==='active'),nextCursor:null}},
@@ -77,12 +77,13 @@ export function createPreviewProductionClient(person: string): ProductionClient 
     get: async id => {const s=load();return detail(find(s,id),s)},
     create: async (data, requestId) => { const state = load(); const found = state.briefs.find(b => b.id === requestId); if (found) return structuredClone(found); const now = new Date().toISOString(); const brief: ProductionBrief = { id: requestId, organizationId: 'preview', ownerId: person, ownerName: memberFor(person).displayName??'Preview teammate', data: normalizedBrief(data), status: 'draft', version: 1, submission: 0, shootStartsAt: null, shootEndsAt: null, createdAt: now, updatedAt: now, events: [], attachments: [] }; append(brief, 'created'); state.briefs.push(brief); persist(state); return detail(brief,state) },
     save: async (id, data, expected) => { const state = load(), b = find(state,id); if (!canEdit(b)) throw new Error('This brief cannot be edited'); if (b.version !== expected) throw new Error('This brief changed. Reload first.'); const clean = normalizedBrief(data), invalid = dateErrors(clean, true)[0]; if (invalid) throw new Error(invalid.message); b.data = clean; b.version++; append(b,'saved'); persist(state); return detail(b,state) },
-    remove: async (id,version) => { const state = load(), b = find(state,id); if (!(b.ownerId===person||access(state).canAdminister)||!['draft','denied','withdrawn'].includes(b.status)) throw new Error('Only the author or an administrator can delete a draft, denied or withdrawn brief'); if(b.version!==version)throw new Error('Brief changed. Refresh before deleting'); state.briefs = state.briefs.filter(x => x.id !== id); persist(state); return { id } },
+    remove: async (id,version) => { const state = load(), b = find(state,id); if (b.ownerId!==person||!['draft','denied','withdrawn'].includes(b.status)) throw new Error('Only the author can delete a draft, denied or withdrawn brief'); if(b.version!==version)throw new Error('Brief changed. Refresh before deleting'); state.briefs = state.briefs.filter(x => x.id !== id); persist(state); return { id } },
     action: async (id, c: BriefCommand) => {
       const workspace=readWorkspace(),state = load(workspace), b = find(state,id), a = access(state), own = b.ownerId === person
       const replay=Boolean(workspace.receipts[`${person}:${c.requestId}`])
       const result=previewReceipt(workspace,person,c.requestId,{operation:'productionAction',id,command:c},()=>{
       if (b.version !== c.version) throw new Error('This brief changed. Reload first.')
+      const manageRequest = canManageRequest(b, person, a.canReview)
       const oldStart=b.shootStartsAt,oldEnd=b.shootEndsAt,previousCrewIds=(b.crew??[]).map(a=>a.userId)
       let kind: string = c.action
       if (c.section && !validBriefSections(c.section)) throw new Error('Unknown section')
@@ -103,8 +104,8 @@ export function createPreviewProductionClient(person: string): ProductionClient 
         }
         if (c.action === 'request_changes') { b.status = 'changes_requested'; b.shootStartsAt = null; b.shootEndsAt = null; kind = 'changes_requested' }
         if (c.action === 'deny') { b.status = 'denied';b.shootStartsAt=null;b.shootEndsAt=null; kind = 'denied' }
-      } else if(c.action==='propose_dates'){if(!own&&!a.canReview||['denied','withdrawn'].includes(b.status))throw new Error('Cannot propose dates');b.softHolds=c.softHolds;kind='dates_proposed'
-      } else if (c.action === 'withdraw') { if ((!own && !a.canReview) || !['submitted','approved','changes_requested'].includes(b.status)) throw new Error('Cannot withdraw this brief'); b.status = 'withdrawn'; b.shootStartsAt = null; b.shootEndsAt = null; kind = 'withdrawn' }
+      } else if(c.action==='propose_dates'){if(!manageRequest||['denied','withdrawn'].includes(b.status))throw new Error('Cannot propose dates');b.softHolds=c.softHolds;kind='dates_proposed'
+      } else if (c.action === 'withdraw') { if (!manageRequest || !['submitted','approved','changes_requested'].includes(b.status)) throw new Error('Cannot withdraw this brief'); b.status = 'withdrawn'; b.shootStartsAt = null; b.shootEndsAt = null; kind = 'withdrawn' }
       else if (c.action === 'reopen') { if (!own || !['denied','withdrawn'].includes(b.status)) throw new Error('Cannot reopen this brief'); b.status = 'draft'; kind = 'reopened' }
       else if (c.action === 'comment') { if ((!own && !a.canReview) || !c.comment?.trim() || ['denied','withdrawn'].includes(b.status)) throw new Error('Cannot add this comment'); kind = 'commented' }
       if(oldStart&&b.shootStartsAt&&(new Date(oldStart).getTime()!==new Date(b.shootStartsAt).getTime()||new Date(oldEnd!).getTime()!==new Date(b.shootEndsAt!).getTime())){const delta=new Date(b.shootStartsAt).getTime()-new Date(oldStart).getTime();b.crew=[];if(b.data.crewRequests)b.data.crewRequests=b.data.crewRequests.map(r=>r.role==='Video Editor'?r:{...r,startsAt:new Date(Date.parse(r.startsAt)+delta).toISOString(),endsAt:new Date(Date.parse(r.endsAt)+delta).toISOString()})}
