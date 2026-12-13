@@ -667,6 +667,12 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect(await queue({action:'revoke-email',email,apply:true})).toEqual({pending:0,revoked:0})
     for(const bad of [{action:'revoke-email',email:'not-an-email',apply:true},{action:'revoke-email',email,apply:'yes'},{action:'revoke-email',email,apply:true,organizationId:randomUUID()}])expect(()=>invitationQueueRequest(bad)).toThrow()
   })
+  it('enforces case-insensitive label identity per organization', async () => {
+    const item = await equipment()
+    const input = {equipmentCode:item.equipmentCode.toLowerCase(),name:'Duplicate',category:item.category}
+    await expect(repository.execute(owner,{operation:'createEquipment',organizationId,input})).rejects.toMatchObject({status:409})
+    await operator.query('INSERT INTO app.inventory (organization_id,equipment_code,name,category) VALUES ($1,$2,$3,$4)',[otherOrganizationId,input.equipmentCode,input.name,input.category])
+  })
   it('equipment schema: a returned reservation must have a real return timestamp',async()=>{
     const item=await equipment(),reservation=await repository.execute(member,{operation:'createReservation',organizationId,input:booking(item)}) as ApiReservation
     await expect(operator.query("UPDATE app.reservations SET fulfillment_status='returned',checked_out_at=now(),returned_at=NULL WHERE id=$1",[reservation.id])).rejects.toMatchObject({code:'23514'})

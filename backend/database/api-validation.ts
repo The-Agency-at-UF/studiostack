@@ -44,7 +44,7 @@ export function createEquipment(value: unknown): CreateEquipment {
   const body = object(value, ['equipmentCode', 'name', 'category', 'photoId', 'colorTag'])
   const equipmentCode = text(body.equipmentCode, 128)
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(equipmentCode)) throw new ApiError(400, 'Invalid equipment code')
-  return { ...(body.colorTag !== undefined ? {colorTag: colorTag(body.colorTag)} : {}), equipmentCode, name: text(body.name, 120), category: category(body.category), ...(body.photoId !== undefined ? { photoId: uuid(body.photoId) } : {}) }
+  return { ...(body.colorTag !== undefined ? {colorTag: colorTag(body.colorTag)} : {}), equipmentCode:equipmentCode.toUpperCase(), name: text(body.name, 120), category: category(body.category), ...(body.photoId !== undefined ? { photoId: uuid(body.photoId) } : {}) }
 }
 export function expectedVersion(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 2147483647) throw new ApiError(400,'A valid expected version is required')
