@@ -288,13 +288,17 @@ export async function restoreSession(config=authConfiguration(),forceRefresh=fal
   const {restorePasswordSession}=await import('./password')
   return restorePasswordSession(config,forceRefresh,expectedSubject)
 }
-export async function accessToken():Promise<string>{
+export async function accessToken(expectedSubject?:string):Promise<string>{
+  // A pending upload or location lookup can outlive the handoff that started it.
+  // Never let that client pick up a newly signed-in operator's credentials.
+  if(expectedSubject!==undefined&&memory?.user.subject!==expectedSubject)
+    throw new Error('Your session expired. Sign in again.')
   const session=getStoredSession()
   if(session)return session.token
   let restored:SignedInUser|null=null
   try{restored=await restoreSession()}catch{/* A failed refresh cannot establish a session. */}
   const current=getStoredSession()
-  if(!restored||!current||restored.subject!==current.user.subject)throw new Error('Your session expired. Sign in again.')
+  if(!restored||!current||restored.subject!==current.user.subject||(expectedSubject!==undefined&&current.user.subject!==expectedSubject))throw new Error('Your session expired. Sign in again.')
   return current.token
 }
 export async function signOutSession(config=authConfiguration()){

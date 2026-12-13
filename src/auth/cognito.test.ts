@@ -143,6 +143,8 @@ describe('Cognito browser sign-in', () => {
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify({keys:[publicKey]}))))
     expect(await acceptPasswordTokens(access,id,config)).toMatchObject({subject:'sdk-user',label:'member@example.test'});expect(await accessToken()).toBe(access);expect(values.size).toBe(0)
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify({keys:[publicKey]}))))
+    await expect(accessToken('another-operator')).rejects.toThrow('session expired')
+    expect(await accessToken('sdk-user')).toBe(access)
     await expect(acceptPasswordTokens(access,id,config,'another-operator')).rejects.toThrow()
     expect(getStoredSession()).toBeNull()
     await expect(acceptPasswordTokens(id,id,config)).rejects.toThrow('verify sign-in');await expect(accessToken()).rejects.toThrow('expired')

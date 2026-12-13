@@ -28,7 +28,7 @@ import {discardHandoff,pausedHandoff} from '../equipment/pausedHandoff'
 type Mode = 'signed-out' | 'authenticated' | 'preview'
 type Boot = { mode: Mode; label: string; admin: boolean; organizations: ApiOrganization[]; expiresAt?: number; subject?:string; onboarded?: boolean }
 async function loadAccount(user:SignedInUser):Promise<Boot>{
-  const api=createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:accessToken})
+  const api=createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:()=>accessToken(user.subject)})
   let profile:ApiUser
   try{profile=await api.me()}catch(error){if(!(error instanceof DatabaseApiClientError)||error.status!==404)throw error;profile=await api.register(user.label.slice(0,120))}
   const organizations=await allPages(after=>api.organizations({limit:100,after}))
@@ -223,13 +223,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
       const destination=sessionStorage.getItem('studiostack-production-return');sessionStorage.removeItem('studiostack-production-return');const target=draft&&result.organizations.some(o=>o.id===draft.org)?'/check-in-out/?reservation='+encodeURIComponent(draft.id):destination&&/^\/production\/\?organization=[a-f0-9-]{36}&brief=[a-f0-9-]{36}$/.test(destination)?destination:takeReturnPath();router.replace(result.onboarded===false||!result.organizations.length?'/welcome/':target || '/')
     }catch{bootedByUser.current=false;clearSignIn();setMode('signed-out');setAuthError('Your account could not be loaded. Try signing in again.');throw new Error('Account unavailable')}finally{setBusy(false)}
   },[router])
+  const operatorToken=useCallback(()=>accessToken(subject),[subject])
   const refreshOrganizations=useCallback(async()=>{
     if(mode==='preview'){invalidateCache();setPreviewRevision(v=>v+1);return}
     const request=++membershipRefresh.current
-    const api=createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:accessToken})
+    const api=createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:operatorToken})
     const organizations=await allPages(after=>api.organizations({limit:100,after}))
     if(request===membershipRefresh.current)setOrganizations(organizations)
-  },[mode])
+  },[mode,operatorToken])
   const displayedOrganizations=useMemo<ApiOrganization[]>(()=>{void previewRevision;if(mode!=='preview')return organizations;const workspace=readWorkspace(),member=previewIdentity(previewPersonId,workspace);return member.status==='active'?[{id:'preview',name:workspace.settings.name,slug:'preview',role:member.role,logoUrl:previewLogoUrl,checkInArea:workspace.settings.checkInArea??null}]:[]},[mode,organizations,previewPersonId,previewRevision,previewLogoUrl])
   const selectedOrganization=displayedOrganizations.find(org=>org.id===selectedOrganizationId)??displayedOrganizations[0]
   const currentAdmin=mode==='authenticated'||mode==='preview'?['owner','admin'].includes(selectedOrganization?.role):isAdmin
@@ -237,7 +238,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const markOnboarded=useCallback(()=>setOnboarded(true),[])
   const previewEmail=mode==='preview'?previewIdentity(previewPersonId).email??'':email
   const session = useMemo(() => ({ subject,email:previewEmail, isAdmin:currentAdmin,needsWelcome,markOnboarded, setEmail, setIsAdmin, mode, signIn, openPreview, signOut: logOut, busy, authError, configured, organizations:displayedOrganizations,previewPersonId,setPreviewPersonId:choosePreviewPerson,completeSignIn,setAuthenticating:setBusy,selectedOrganizationId:selectedOrganization?.id,setSelectedOrganizationId:chooseOrganization,refreshOrganizations,
-    ...(mode === 'authenticated' ? { getAccessToken: accessToken } : {}) }), [subject,previewEmail, mode, signIn, openPreview, logOut, busy, authError, configured, displayedOrganizations,previewPersonId,choosePreviewPerson,currentAdmin,selectedOrganization?.id,refreshOrganizations,completeSignIn,chooseOrganization,needsWelcome,markOnboarded])
+    ...(mode === 'authenticated' ? { getAccessToken: operatorToken } : {}) }), [operatorToken,subject,previewEmail, mode, signIn, openPreview, logOut, busy, authError, configured, displayedOrganizations,previewPersonId,choosePreviewPerson,currentAdmin,selectedOrganization?.id,refreshOrganizations,completeSignIn,chooseOrganization,needsWelcome,markOnboarded])
 
   return <AppSessionProvider value={session}><ToastProvider>
     {idleWarning&&<div className="desk-warning" role="alert">This device will sign out in one minute. <button type="button" onClick={()=>setAuthError('')}>Keep working</button></div>}
