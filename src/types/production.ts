@@ -116,3 +116,10 @@ export interface ProductionIdea {id:string;authorId:string;authorName:string;cli
 export type IdeaInput = Pick<ProductionIdea,'title'|'pitch'|'clientAccountId'>
 
 export const sectionId = (title:string)=>`brief-${title.toLowerCase().replaceAll(' ','-')}`
+/** Maps a brief section title to the attachment categories shown within that section. */
+export function sectionAttachmentCategories(title:string):AttachmentCategory[]{
+ if(title==='Paperwork')return ['location_agreement','release','shot_list','consent']
+ if(title==='Project overview')return ['creative_brief']
+ if(title==='Creative direction')return ['storyboard','reference','brand_guidelines','creative_assets']
+ return []
+}

@@ -240,7 +240,12 @@ it('lets a preview Production Lead save confirmed crew on an approved shoot',asy
  const api=createPreviewProductionClient('preview-reviewer'),brief=await api.get('preview-brief');await api.action(brief.id,{action:'approve',version:brief.version,requestId:crypto.randomUUID()});
  const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'});
  await user.selectOptions(screen.getByRole('combobox',{name:'Preview account'}),'preview-reviewer');await user.click(await screen.findByRole('button',{name:'Campus stories'}));
- const save=await screen.findByRole('button',{name:'Save crew assignments'});await waitFor(()=>expect(save).toBeEnabled());await user.click(screen.getByRole('checkbox',{name:'Alex (Client Services)'}));await user.click(save);
+ expect(screen.queryByRole('button',{name:'Save crew assignments'})).not.toBeInTheDocument();
+ await user.click(within(screen.getByRole('region',{name:'Production readiness'})).getByRole('button',{name:'Assign crew'}));
+ const save=await screen.findByRole('button',{name:'Save crew assignments'});
+ expect(save.closest('form')).not.toBeNull();
+ expect(save.closest('form')?.parentElement?.closest('form')).toBeNull();
+ await waitFor(()=>expect(save).toBeEnabled());await user.click(screen.getByRole('checkbox',{name:'Alex (Client Services)'}));await user.click(save);
  await waitFor(async()=>expect((await api.get(brief.id)).crew).toContainEqual(expect.objectContaining({userId:'preview-author'})));
 })
 
@@ -279,4 +284,80 @@ it('puts file controls in their matching guided steps and keeps draft text acros
  expect(screen.getByLabelText('Permits required?')).toBeVisible();expect(screen.getByLabelText('Who provides releases?')).toBeVisible();
  await step('Project overview');expect(screen.getByLabelText('Project summary (required)')).toHaveValue('An example brief summary.');
  expect(within(screen.getByRole('navigation',{name:'Brief steps'})).queryByRole('button',{name:/Attachments/})).not.toBeInTheDocument();
+})
+
+it('keeps briefs sectioned with a separated Summary step after submission and across reopen',async()=>{
+ const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'});
+ await user.click(screen.getByRole('button',{name:/New brief/}));await screen.findByRole('heading',{name:'New production brief'});
+ const stepsNav=()=>within(screen.getByRole('navigation',{name:'Brief steps'}));
+ await user.type(screen.getByLabelText('Project name (required)'),'Sectioned submission');
+ await user.type(screen.getByLabelText('Client (required)'),'Example client');
+ await user.type(screen.getByLabelText('Account / project managers (required)'),'Alex');
+ await user.type(screen.getByLabelText('Target delivery date (required)'),'2026-12-22');
+ await user.click(screen.getByLabelText(/Video Editing/));
+ await user.click(stepsNav().getByRole('button',{name:/Project overview/}));
+ for(const [label,value] of [['Project summary (required)','Summarize the project.'],['Primary objective (required)','Deliver polished edits.'],['Target audience (required)','Students'],['Where will the content appear? (required)','Instagram']]) await user.type(screen.getByLabelText(label),value);
+ await user.click(stepsNav().getByRole('button',{name:/Deliverables/}));
+ await user.type(screen.getByLabelText('Deliverables and quantity (required)'),'Two vertical reels.');
+ await user.click(stepsNav().getByRole('button',{name:/Post-production/}));
+ await user.type(screen.getByLabelText('Editing style / direction (required)'),'Brisk pacing.');
+ await user.click(screen.getByRole('button',{name:'Save draft'}));await screen.findByText('All changes saved');
+ await user.click(stepsNav().getByRole('button',{name:/Review & submit/}));
+ await user.click(screen.getByRole('button',{name:'Submit for review'}));
+ await screen.findByText('Brief submitted for review.',{selector:'.ws-toast p'});
+
+ // Post-submission: stays inside BriefSteps with Summary instead of reverting to an unsectioned anchor form.
+ expect(screen.queryByRole('navigation',{name:'Brief sections'})).not.toBeInTheDocument();
+ expect(stepsNav().getByRole('button',{name:/Summary/})).toHaveAttribute('aria-current','step');
+ expect(screen.getByRole('heading',{name:'Request overview'})).toBeInTheDocument();
+ expect(screen.getByRole('heading',{name:'Schedule & readiness'})).toBeInTheDocument();
+ expect(screen.getByRole('heading',{name:'Sections & attachments'})).toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Save draft'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Submit for review'})).not.toBeInTheDocument();
+
+ // All sections remain navigable and disabled with tile styling preserved.
+ await user.click(screen.getByRole('button',{name:/View Basics/}));
+ expect(screen.getByLabelText('Project name (required)')).toBeDisabled();
+ expect(screen.getByLabelText('Project name (required)')).toHaveValue('Sectioned submission');
+ expect(screen.getByLabelText(/Video Editing/).closest('fieldset')).toHaveClass('production-type-tiles');
+ await user.click(screen.getByRole('button',{name:'Next: Project overview'}));
+ expect(screen.getByLabelText('Project summary (required)')).toBeDisabled();
+ expect(screen.getByLabelText('Project summary (required)')).toHaveValue('Summarize the project.');
+
+ // Withdraw and reopen as draft preserves sectioned layout throughout.
+ await user.click(screen.getByRole('button',{name:'Withdraw request'}));
+ await user.click(within(await screen.findByRole('dialog',{name:'Withdraw this request?'})).getByRole('button',{name:'Withdraw request'}));
+ await screen.findByText('Withdrawn',{selector:'.production-status'});
+ expect(screen.getByRole('navigation',{name:'Brief steps'})).toBeInTheDocument();
+ await user.click(screen.getByRole('button',{name:'Reopen as draft'}));
+ await screen.findByText('Draft',{selector:'.production-status'});
+ expect(stepsNav().getByRole('button',{name:/Review & submit/})).toBeInTheDocument();
+ expect(screen.getByLabelText('Project summary (required)')).toBeEnabled();
+})
+
+it('opens historical denied briefs sectioned without past-date errors and keeps print preview complete',async()=>{
+ const historical={
+  id:'hist-1',organizationId:'cache-org',ownerId:'member',ownerName:'Alex',status:'denied' as const,version:2,submission:2,
+  data:{...emptyBrief(),projectName:'Past documentary',client:'UF Campus',managers:'Alex',deliveryDate:'2020-01-15',productionTypes:['Videography' as const],fields:{summary:'Document campus life.',objective:'Highlight students.',audience:'Prospective students',platform:'YouTube',deliverables:'One film.',shootEstimate:'Jan 2020',location:'Plaza of the Americas'}},
+  shootStartsAt:null,shootEndsAt:null,createdAt:'2020-01-01T00:00:00Z',updatedAt:'2020-01-05T00:00:00Z',
+  events:[{id:'e1',actorId:'rev',actorName:'Jordan',kind:'denied',comment:'Schedule conflict on campus.',section:'On-site production',version:2,createdAt:'2020-01-05T00:00:00Z',snapshot:null}],
+  attachments:[]
+ };
+ setCached('production:cache-org',{briefs:[historical],clients:[],deliveries:[],access:{userId:'member',canReview:false,canAdminister:false,isExecutive:false,notificationsConfigured:true}});
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/briefs/hist-1')?Response.json(historical):url.endsWith('/access')?Response.json({userId:'member',canReview:false,canAdminister:false,isExecutive:false,notificationsConfigured:true}):Response.json({items:url.includes('/briefs?')?[historical]:[],nextCursor:null})));
+ const user=userEvent.setup();
+ render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'member'}]}}><Production /></AppSessionProvider>);
+ await user.click(await screen.findByRole('button',{name:'Past documentary'}));
+ expect(screen.queryByRole('navigation',{name:'Brief sections'})).not.toBeInTheDocument();
+ const delivery=await screen.findByLabelText('Target delivery date (required)');
+ expect(delivery).toBeDisabled();
+ expect(delivery).not.toHaveAttribute('aria-invalid');
+ expect(screen.queryByText('Target delivery date is in the past.')).not.toBeInTheDocument();
+ await user.click(within(screen.getByRole('navigation',{name:'Brief steps'})).getByRole('button',{name:/Summary/}));
+ const decision=screen.getByRole('region',{name:'Latest decision'});
+ expect(within(decision).getByText('Schedule conflict on campus.')).toBeInTheDocument();
+ await user.click(screen.getByRole('button',{name:'Print or save as PDF'}));
+ expect(screen.getByText('Document campus life.')).toBeInTheDocument();
+ expect(screen.getByText('One film.')).toBeInTheDocument();
+ invalidateCache();
 })
