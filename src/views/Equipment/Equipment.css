@@ -61,6 +61,9 @@
 .equipment-chart li { display:grid;grid-template-columns:100px 1fr 40px;gap:16px;font-size:var(--text-sm);align-items:center; }
 .equipment-chart li>div { height:14px;background:var(--surface-subtle); }
 .equipment-chart li>div span { display:block;height:100%;background:var(--accent); }
+.equipment-chart li>strong { text-align:right;font-variant-numeric:tabular-nums; }
+/* Count columns line up by digit: every column after the label is right-aligned with tabular figures. */
+.ws-numeric-table :is(th,td):not(:first-child) { text-align:right;font-variant-numeric:tabular-nums; }
 /* The live workspace shares the preview dashboard's typography and rhythm. */
 .live-dashboard.administration { max-width:1600px;width:min(100%,1600px);margin:0 auto;padding:clamp(34px,5vw,82px) clamp(20px,4vw,64px) 0;background:transparent; }
 .section-inline-error { display:flex;align-items:center;gap:16px;padding:16px;background:var(--danger-soft);border:1px solid color-mix(in srgb,var(--danger) 30%,var(--surface));border-radius:6px;margin:16px 0; }
