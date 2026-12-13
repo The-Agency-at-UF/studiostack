@@ -1447,6 +1447,38 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await operator.query("UPDATE app.inventory SET status='maintenance',condition='damaged' WHERE id=$1",[damaged.id])
     await expect(repository.execute(owner,{operation:'updateEquipment',organizationId,itemId:damaged.id,input:{status:'available',version:1}})).rejects.toMatchObject({status:409})
   })
+  it('rechecks pickup time after the inventory row lock is released',async()=>{
+    const item=await equipment()
+    const start=Date.now()+600
+    const input={...booking(item),startsAt:new Date(start).toISOString(),endsAt:new Date(start+60000).toISOString()}
+    await operator.query('BEGIN')
+    let blocked=false,committed=false
+    try{
+      await operator.query('SELECT id FROM app.inventory WHERE id=$1 FOR UPDATE',[item.id])
+      const result=repository.execute(owner,{operation:'createReservation',organizationId,input})
+      const rejection=expect(result).rejects.toMatchObject({status:400})
+      while(Date.now() < start && !blocked) {
+        blocked=(await operator.query('SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid))')).rows.length>0
+        if(!blocked)await new Promise(resolve=>setTimeout(resolve,10))
+      }
+      await new Promise(resolve=>setTimeout(resolve,Math.max(0,start-Date.now()+30)))
+      await operator.query('COMMIT')
+      committed=true
+      await rejection
+      expect(blocked).toBe(true)
+      expect((await operator.query('SELECT id FROM app.reservations WHERE request_id=$1',[input.requestId])).rows).toEqual([])
+    }finally{
+      if(!committed)await operator.query('ROLLBACK')
+    }
+  })
+  it('replays a completed handoff after the return without reopening it',async()=>{
+    const item=await equipment(),r=await nearBooking(item,owner)
+    const body={version:r.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,condition:'good'}]}
+    const out=await workflow(owner,r.id,'checkout',body)
+    await workflow(owner,r.id,'return',{...body,version:out.version,requestId:randomUUID()})
+    expect(await workflow(owner,r.id,'checkout',body)).toEqual(JSON.parse(JSON.stringify(out)))
+    expect((await operator.query('SELECT fulfillment_status FROM app.reservations WHERE id=$1',[r.id])).rows[0].fulfillment_status).toBe('returned')
+  })
   it.each(['booking first','pickup first','concurrent'])('protects the entire early pickup interval (%s)',async order=>{
     const item=await equipment(),later=await nearBooking(item,secondMember)
     const earlier=()=>repository.execute(owner,{operation:'createReservation',organizationId,input:{
