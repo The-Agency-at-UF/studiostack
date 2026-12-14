@@ -22,10 +22,10 @@ import {equipmentCategories,type EquipmentCategory} from '../../types/database-a
 import {generatedEquipmentCode} from './equipmentCode'
 import {PhotoThumbnail} from './EquipmentPhoto'
 import {defaultPickup,isMissed} from '../../equipment/reservationTiming'
+import {isOverdue} from '../../equipment/reservationPolicy'
 
 const HOUR=3600000,DAY=86400000
 export const reservationLabel=(r:EquipmentReservation)=>r.status==='cancelled'?'Cancelled':r.fulfillmentStatus==='checked_out'?'Checked out':r.fulfillmentStatus==='returned'?'Returned':isMissed(r)?'Missed pickup':'Reserved'
-const isOverdue=(r:EquipmentReservation)=>r.status==='confirmed'&&r.fulfillmentStatus==='checked_out'&&Date.parse(r.endsAt)<Date.now()
 const statusTone=(r:EquipmentReservation)=>isOverdue(r)?'overdue':r.status==='cancelled'?'cancelled':r.fulfillmentStatus==='checked_out'?'out':r.fulfillmentStatus==='returned'?'returned':isMissed(r)?'cancelled':'reserved'
 const statusText=(r:EquipmentReservation)=>isOverdue(r)?'Overdue':reservationLabel(r)
 const timeLabel=(iso:string)=>new Date(iso).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})
@@ -131,7 +131,7 @@ function ReservationWorkspace({api,organizationId,admin,create}:{api:DatabaseApi
   const setFlowDirty=useCallback((value:boolean)=>{if(flowDirty.current!==value){flowDirty.current=value;rerender(n=>n+1)}},[])
   useEffect(()=>{const pop=()=>viewFromUrl.current();window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop)},[])
   const clientName=(id?:string|null)=>id?clients.find(c=>c.id===id)?.name??'Client account':'Internal use'
-  const overdue=rows.filter(isOverdue),locked=!admin&&overdue.some(r=>!r.readOnly)
+  const overdue=rows.filter(r=>isOverdue(r)),locked=!admin&&overdue.some(r=>!r.readOnly)
   const current=view.name==='detail'?rows.find(r=>r.id===view.id):undefined
   async function refresh(){setError('');setLoading(true);try{accept(await load())}catch(e){setError(equipmentError(e,'load'))}finally{setLoading(false)}}
   function equipmentAdded(item:EquipmentRecord){setInventory(list=>[...list.filter(i=>i.id!==item.id),item]);for(const key of ['inventory','reservations','dashboard','reports','fulfillment','calendar'])invalidateCache(`${key}:${organizationId}`)}
