@@ -143,11 +143,14 @@ function ReservationWorkspace({api,organizationId,admin,create}:{api:DatabaseApi
     try{await saved(row,'Reservation cancelled.')}finally{setBusy(false)}}
 
   const needle=search.trim().toLowerCase()
-  const matches=rows.filter(r=>
+  const nameById=useMemo(()=>new Map(inventory.map(i=>[i.id,i.name.toLowerCase()])),[inventory])
+  const matches=useMemo(()=>rows.filter(r=>
     (!clientFilter||r.clientAccountId===clientFilter)&&
     (!equipmentFilter||r.equipmentIds.includes(equipmentFilter))&&
-    (!needle||r.name.toLowerCase().includes(needle)||r.equipmentIds.some(id=>inventory.find(i=>i.id===id)?.name.toLowerCase().includes(needle))))
-  const count=(t:Tab)=>matches.filter(r=>tabOf(r)===t).length
+    (!needle||r.name.toLowerCase().includes(needle)||r.equipmentIds.some(id=>nameById.get(id)?.includes(needle)))),[rows,clientFilter,equipmentFilter,needle,nameById])
+  // Not memoized: tabOf reads the clock (missed pickups), so counts stay as fresh as the rows rendered below.
+  const counts:Record<Tab,number>={upcoming:0,out:0,history:0}
+  for(const r of matches)counts[tabOf(r)]++
   const anchor=(r:EquipmentReservation)=>tab==='out'?r.endsAt:r.startsAt
   const shown=matches.filter(r=>tabOf(r)===tab).sort((a,b)=>tab==='history'?Date.parse(b.startsAt)-Date.parse(a.startsAt):Date.parse(anchor(a))-Date.parse(anchor(b)))
   const {pageRows,pagination}=usePagination(shown,[organizationId,tab,clientFilter,equipmentFilter,needle])
@@ -172,7 +175,7 @@ function ReservationWorkspace({api,organizationId,admin,create}:{api:DatabaseApi
     {messages}
     {overdue.length>0&&<div className="rsv-overdue" role="status"><span aria-hidden="true"/><p>{overdue.length===1?<><b>{overdue[0].name}</b> is overdue. It was due back {dateLabel(overdue[0].endsAt)} at {timeLabel(overdue[0].endsAt)}.</>:<><b>{overdue.length} bookings</b> are overdue.</>}</p><button type="button" className="rsv-link" onClick={()=>overdue.length===1?open({name:'detail',id:overdue[0].id}):setTab('out')}>Review</button></div>}
     {loading&&!rows.length?<Skeleton label="Loading reservations…" variant="row" count={4}/>:!rows.length&&!error?<div className="rsv-empty"><h2>No reservations yet</h2><p>When someone books equipment it shows up here by pickup day, so you always know what goes out and what comes back.</p><button type="button" className="rsv-button rsv-primary" disabled={locked} onClick={()=>open({name:'new'})}><Plus/>Book gear</button></div>:rows.length>0&&<>
-      <div className="rsv-tabs ws-pill-tabs" role="tablist" aria-label="Reservations" onKeyDown={tabKeys}><TabPill id="reservations"/>{([['upcoming','Upcoming'],['out','Out now'],['history','History']] as const).filter(([value])=>admin||value!=='history').map(([value,label])=><button type="button" role="tab" key={value} id={`rsv-tab-${value}`} aria-controls="rsv-panel" aria-selected={tab===value} tabIndex={tab===value?0:-1} onClick={()=>setTab(value)}>{label}<span><span className="ws-sr-only">, </span>{count(value)}</span></button>)}</div>
+      <div className="rsv-tabs ws-pill-tabs" role="tablist" aria-label="Reservations" onKeyDown={tabKeys}><TabPill id="reservations"/>{([['upcoming','Upcoming'],['out','Out now'],['history','History']] as const).filter(([value])=>admin||value!=='history').map(([value,label])=><button type="button" role="tab" key={value} id={`rsv-tab-${value}`} aria-controls="rsv-panel" aria-selected={tab===value} tabIndex={tab===value?0:-1} onClick={()=>setTab(value)}>{label}<span><span className="ws-sr-only">, </span>{counts[value]}</span></button>)}</div>
       <div className="rsv-filters" role="group" aria-label="Reservation filters">
         <Field label="Search" className="rsv-filter-search">
           <input type="search" className="rsv-input" value={search} placeholder="Booking or equipment name" onChange={e=>setSearch(e.target.value)}/>
