@@ -1,5 +1,5 @@
 'use client'
-import {useCallback,useEffect,useMemo,useState} from 'react'
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {sentenceCase} from '../../utils/sentenceCase'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import {calendarWindow} from '../../production/calendarWindow'
@@ -46,29 +46,15 @@ function CalendarWorkspace({api,org,admin}:{api:DatabaseApi;org:string;admin:boo
    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick)}
  },[])
  const lifecycle=useMemo(()=>api.equipment(org),[api,org])
+ // Org-wide lists don't depend on the visible range, so paging the calendar never refetches them.
  useEffect(()=>{
   let active=true
-  if(!window)return
-  const rangeKey = `calendar:${org}:${window.start}:${window.end}`
-  const cachedRange = getCached<EquipmentAvailability[]>(rangeKey)
-  if (cachedRange) {
-    setAvailability(cachedRange)
-    setLoading(false)
-  } else {
-    setLoading(true)
-  }
-  setError('');setSelected('')
   Promise.allSettled([
-    allPages(after=>lifecycle.availability(window.start,window.end,after)),
     allPages(after=>api.inventory(org,{limit:100,after})),
     allPages(after=>api.reservations(org,{limit:100,after})),
     typeof api.production==='function'?allPages(after=>api.production(org).list(after)):Promise.resolve([] as ProductionBrief[])
-  ]).then(([availableRes,inventoryRes,reservationsRes,briefsRes])=>{
+  ]).then(([inventoryRes,reservationsRes,briefsRes])=>{
     if(!active)return
-    if(availableRes.status==='fulfilled'){
-      setAvailability(availableRes.value)
-      setCached(rangeKey, availableRes.value)
-    }
     if(inventoryRes.status==='fulfilled'){
       setItems(inventoryRes.value)
       setCached(`inventory:${org}`, inventoryRes.value)
@@ -79,10 +65,31 @@ function CalendarWorkspace({api,org,admin}:{api:DatabaseApi;org:string;admin:boo
     if(reservationsRes.status==='fulfilled')setBookings(reservationsRes.value)
     // Without the reservation list, booking names and handoffs are unknown: say so instead of showing "none".
     setReservationsFailed(reservationsRes.status==='rejected')
-    if(availableRes.status==='rejected')setError(equipmentError(availableRes.reason,'load'))
-  }).catch(e=>{if(active)setError(equipmentError(e,'load'))}).finally(()=>{if(active)setLoading(false)})
+  })
   return()=>{active=false}
- },[api,org,lifecycle,window,reload])
+ },[api,org,reload])
+ // Only the newest range may write: a slow response for a range the user already left is dropped.
+ const rangeRequest=useRef(0)
+ useEffect(()=>{
+  if(!window)return
+  const request=++rangeRequest.current,latest=()=>request===rangeRequest.current
+  const rangeKey = `calendar:${org}:${window.start}:${window.end}`
+  const cachedRange = getCached<EquipmentAvailability[]>(rangeKey)
+  if (cachedRange) {
+    setAvailability(cachedRange)
+    setLoading(false)
+  } else {
+    setLoading(true)
+  }
+  setError('');setSelected('')
+  allPages(after=>lifecycle.availability(window.start,window.end,after)).then(value=>{
+    if(!latest())return
+    setAvailability(value)
+    setCached(rangeKey, value)
+  }).catch(e=>{if(latest())setError(equipmentError(e,'load'))}).finally(()=>{if(latest())setLoading(false)})
+  const requests=rangeRequest
+  return()=>{requests.current++}
+ },[org,lifecycle,window,reload])
  const retry=()=>{setNow(Date.now());setReload(v=>v+1)}
  const nameOf=(id:string)=>bookings.find(b=>b.id===id)?.name??'Reserved equipment'
  const visible=availability.filter(r=>confirmed&&(!equipment||r.equipmentIds.includes(equipment)))
