@@ -16,7 +16,7 @@ import type { QueryResultRow } from 'pg'
 import type { createDatabase, DatabaseClient } from './client'
 import { ApiError, constraintError } from './api-validation'
 import type { CreateEquipment, UpdateEquipment, CreateReservation, CreatePhotoUpload, FeedbackKind } from '../../src/types/database-api'
-import type { PendingPhoto, PhotoStorage } from './photo-storage'
+import type { PendingPhoto, PhotoStorage, StoredPhoto } from './photo-storage'
 import { checkInAreaColumn, isAdmin, pageOf as page, requestHash } from './repository-utils'
 
 export interface Identity { issuer: string; subject: string; email: string | null }
@@ -31,7 +31,8 @@ export type ApiRequest =
   | { operation: 'register'; displayName: string | null }
   | { operation: 'completeOnboarding' }
   | { operation: 'organizations'; page: Page }
-  | { operation: 'members' | 'inventory' | 'reservations'; organizationId: string; page: Page }
+  | { operation: 'members' | 'inventory'; organizationId: string; page: Page }
+  | { operation: 'reservations'; organizationId: string; page: Page; open?: boolean }
   | { operation:'bugReports';organizationId:string;page:Page;kind:FeedbackKind }
   | { operation:'bugReport';organizationId:string;kind:FeedbackKind;title:string;description:string;pagePath:string;requestId:string }
   | { operation: 'createEquipment'; organizationId: string; input: CreateEquipment }
@@ -61,7 +62,8 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
     if(evidence.rows.length)throw new ApiError(409,'Return evidence cannot be used as a catalog photo')
     if (!ready.rows.length) throw new ApiError(409, 'Complete a photo in this organization before attaching it')
   }
-  async function dispatch(client: DatabaseClient, identity: Identity, request: ApiRequest, intentOnly=false): Promise<unknown> {
+  // `photoStep` splits completePhoto so S3 finalization never runs with a transaction (and row lock) open.
+  async function dispatch(client: DatabaseClient, identity: Identity, request: ApiRequest, photoStep?: 'intent' | StoredPhoto): Promise<unknown> {
     if (request.operation === 'register') {
       // Email is attached only by the verified directory claim, which keeps it unique per account.
       const result = await client.query<User>(`INSERT INTO app.users (cognito_issuer, cognito_subject, display_name) VALUES ($1, $2, $3)
@@ -171,8 +173,8 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
       case 'reservations': {
         const readOrganization = await canReadOrganizationBookings()
         const result = await client.query<QueryResultRow & { id: string }>(`SELECT ${reservationColumns} FROM app.reservations r WHERE r.organization_id = $1
-          AND ($2::uuid IS NULL OR r.id > $2::uuid) AND ($4::boolean OR r.user_id = $5) AND ($4::boolean OR (r.status='confirmed' AND r.fulfillment_status<>'returned' AND (r.ends_at>now() OR r.fulfillment_status='checked_out'))) ORDER BY r.id LIMIT $3`,
-        [organizationId, request.page.after, request.page.limit + 1, readOrganization, user.id])
+          AND ($2::uuid IS NULL OR r.id > $2::uuid) AND ($4::boolean OR r.user_id = $5) AND (($4::boolean AND NOT $6::boolean) OR (r.status='confirmed' AND r.fulfillment_status<>'returned' AND (r.ends_at>now() OR r.fulfillment_status='checked_out'))) ORDER BY r.id LIMIT $3`,
+        [organizationId, request.page.after, request.page.limit + 1, readOrganization, user.id, request.open === true])
         return page(result.rows.map(row=>({...row,readOnly:membership.role==='member'&&row.userId!==user.id})), request.page.limit)
       }
       case 'reservation':
@@ -252,16 +254,17 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         const result = await client.query('SELECT id, uploaded_by AS "uploadedBy", staging_key AS "stagingKey", content_type AS "contentType", input_size AS "inputSize", status, width, height, stored_size AS size, expires_at AS "expiresAt", finalization_started_at AS "finalizationStartedAt" FROM app.photo_uploads WHERE organization_id = $1 AND id = $2 FOR UPDATE', [organizationId, request.photoId])
         const photo = result.rows[0]
         if (!photo || photo.uploadedBy !== user.id) throw new ApiError(404, 'Photo upload not found')
-        if (photo.status === 'ready') return { photoId: photo.id, width: photo.width, height: photo.height, size: photo.size }
+        if (photo.status === 'ready') return { ready: { photoId: photo.id, width: photo.width, height: photo.height, size: photo.size } }
+        if (photoStep && photoStep !== 'intent') {
+          // A concurrent completion may have won; it stored the same sanitized object.
+          await client.query('UPDATE app.photo_uploads SET status = $3, object_key = $4, width = $5, height = $6, stored_size = $7, sha256 = $8 WHERE organization_id = $1 AND id = $2 AND status = $9', [organizationId, photo.id, 'ready', photoStep.key, photoStep.width, photoStep.height, photoStep.size, photoStep.sha256, 'pending'])
+          return { ready: { photoId: photo.id, width: photoStep.width, height: photoStep.height, size: photoStep.size } }
+        }
         const expired=Date.parse(String(photo.expiresAt))<=now()
         if(expired&&!photo.finalizationStartedAt)throw new ApiError(409,'Photo upload expired; start a new upload')
-        if(intentOnly){
-          if(!photo.finalizationStartedAt)await client.query('UPDATE app.photo_uploads SET finalization_started_at=now() WHERE organization_id=$1 AND id=$2',[organizationId,photo.id])
-          return null
-        }
-        const stored = await storage.finalize({ id: photo.id, organizationId, stagingKey: photo.stagingKey, contentType: photo.contentType, inputSize: photo.inputSize },{recoverOnly:expired})
-        await client.query('UPDATE app.photo_uploads SET status = $3, object_key = $4, width = $5, height = $6, stored_size = $7, sha256 = $8 WHERE organization_id = $1 AND id = $2', [organizationId, photo.id, 'ready', stored.key, stored.width, stored.height, stored.size, stored.sha256])
-        return { photoId: photo.id, width: stored.width, height: stored.height, size: stored.size }
+        if(!photo.finalizationStartedAt)await client.query('UPDATE app.photo_uploads SET finalization_started_at=now() WHERE organization_id=$1 AND id=$2',[organizationId,photo.id])
+        const pending: PendingPhoto = { id: photo.id, organizationId, stagingKey: photo.stagingKey, contentType: photo.contentType, inputSize: photo.inputSize }
+        return { pending, expired }
       }
       case 'downloadPhoto': {
         if (!storage) throw new Error('Private photo storage is not configured')
@@ -271,13 +274,13 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
       }
     }
   }
-  async function execute(identity: Identity, request: ApiRequest, intentOnly=false): Promise<unknown> {
+  async function execute(identity: Identity, request: ApiRequest, photoStep?: 'intent' | StoredPhoto): Promise<unknown> {
       // Return deliberate HTTP failures outside withClient's driver-error redaction.
       // Roll back *before* returning an expected failure, including SQL conflicts.
       const outcome = await database.withClient(async client => {
         await client.query('BEGIN ISOLATION LEVEL READ COMMITTED')
         try {
-          const value = await dispatch(client, identity, request, intentOnly)
+          const value = await dispatch(client, identity, request, photoStep)
           await client.query('COMMIT')
           return { value, error: null }
         } catch (error) {
@@ -294,8 +297,10 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
   return {
     async execute(identity:Identity,request:ApiRequest){
       if(request.operation==='completePhoto'){
-        const ready=await execute(identity,request,true)
-        if(ready)return ready
+        const intent=await execute(identity,request,'intent') as {ready:unknown}|{pending:PendingPhoto;expired:boolean}
+        if('ready' in intent)return intent.ready
+        const stored=await storage!.finalize(intent.pending,{recoverOnly:intent.expired})
+        return (await execute(identity,request,stored) as {ready:unknown}).ready
       }
       return execute(identity,request)
     },

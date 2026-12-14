@@ -36,7 +36,7 @@ export default function ScanHandoff({subject,reservations,ready=true,operator,ap
     const item=items.find(i=>sameEquipmentCode(i.equipmentCode,trimmed));setCamera(false);setCode(item?trimmed:'');setScan(null);setError('');
     if(!item){setScan({unknown:trimmed});return true}
     setBusy(true)
-    allPages(after=>api.reservations(organizationId,{limit:100,after})).then(rows=>setScan({label:trimmed.toUpperCase(),item,handoff:handoffFor(item,rows,Date.now())})).catch(e=>setError(equipmentError(e,'load'))).finally(()=>setBusy(false))
+    allPages(after=>api.reservations(organizationId,{limit:100,after,open:true})).then(rows=>setScan({label:trimmed.toUpperCase(),item,handoff:handoffFor(item,rows,Date.now())})).catch(e=>setError(equipmentError(e,'load'))).finally(()=>setBusy(false))
     return true
   },[ready,items,api,organizationId])
   const input=useLabelInput((!scan||'unknown' in scan)&&!busy&&!pending,lookUp)

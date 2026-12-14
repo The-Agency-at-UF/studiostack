@@ -2,10 +2,8 @@
 import {useEffect,useRef,useState} from 'react'
 import {allPages,useLiveOrganization} from './live'
 import {getCached} from '../../api/cache'
+import {isOverdue} from '../../equipment/reservationPolicy'
 import type {EquipmentReservation} from '../../types/equipment'
-
-/** A confirmed checkout past its return time. Matches the overdue alert sweep in backend/alerts/records.ts. */
-export const isOverdueReservation=(r:EquipmentReservation,now=Date.now())=>r.status==='confirmed'&&r.fulfillmentStatus==='checked_out'&&Date.parse(r.endsAt)<now
 
 const REFRESH_MS=60000
 
@@ -24,8 +22,8 @@ export function useOverdueReservations():number|null{
   useEffect(()=>{
     if(!api||!organizationId){setCount(0);return}
     let active=true
-    const accept=(rows:EquipmentReservation[])=>{if(active){known.current=organizationId;setCount(rows.filter(r=>isOverdueReservation(r)).length)}}
-    const load=()=>{const cached=freshReservations(organizationId);if(cached){accept(cached);return}allPages(after=>api.reservations(organizationId,{limit:100,after})).then(accept).catch(()=>{if(active&&known.current!==organizationId)setCount(null)})}
+    const accept=(rows:EquipmentReservation[])=>{if(active){known.current=organizationId;setCount(rows.filter(r=>isOverdue(r)).length)}}
+    const load=()=>{const cached=freshReservations(organizationId);if(cached){accept(cached);return}allPages(after=>api.reservations(organizationId,{limit:100,after,open:true})).then(accept).catch(()=>{if(active&&known.current!==organizationId)setCount(null)})}
     load()
     const timer=setInterval(load,REFRESH_MS)
     return()=>{active=false;clearInterval(timer)}

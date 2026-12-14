@@ -179,6 +179,12 @@ describe('guarded schema migrations', () => {
     expect(migration.sql).toContain('UNIQUE (cognito_issuer, cognito_subject)')
     expect(migration.sql).toContain('REFERENCES app.organization_memberships(organization_id, user_id)')
   })
+  it('gives every migration from 046 on its own numeric prefix', async () => {
+    // 042-044 were applied in production with shared prefixes and must stay as they are.
+    const prefixes = (await loadMigrations()).map(m => Number(m.name.slice(0, 3)))
+    const reused = prefixes.filter((prefix, i) => prefix >= 46 && prefixes.indexOf(prefix) !== i)
+    expect(reused).toEqual([])
+  })
   it('applies a migration transactionally and skips it on subsequent runs', async () => {
     const { database, client } = fixture()
     const migrations = await loadMigrations()
@@ -235,7 +241,7 @@ describe('private database Lambda connection check', () => {
 describe('scheduled retention', () => {
   it('runs the fixed purge functions in one transaction and returns the existing counts', async () => {
     const { client } = fixture()
-    const counts = { photoUploads: 1, joinCodeAttempts: 2, readAlerts: 3 }
+    const counts = { photoUploads: 1, joinCodeAttempts: 2, readAlerts: 3, productionDeliveries: 4, bugReportDeliveries: 5, emailFeedback: 6 }
     client.query.mockImplementation(async (sql: string) => ({ rows: sql.includes('purge_expired_rows') ? [counts] : [], rowCount: 0 }))
     expect(await retentionTask(client as unknown as DatabaseClient, {})).toEqual(counts)
     expect(client.query.mock.calls.map(([sql])=>sql)).toEqual([

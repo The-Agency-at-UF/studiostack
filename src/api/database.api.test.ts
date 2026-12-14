@@ -9,6 +9,7 @@ import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda'
 import { apiConfiguration, createDatabaseApiHandler, databaseApiRoutes, bugReportRoutes, onboardingRoutes, retiredRoutes, databaseApiScope } from '../../backend/database/api'
 import { ApiError, constraintError, createEquipment, updateEquipment, createReservation, pagination } from '../../backend/database/api-validation'
 import { createApiRepository } from '../../backend/database/api-repository'
+import { reservationList } from '../../backend/equipment/validation'
 import type { Identity } from '../../backend/database/api-repository'
 import type { createDatabase } from '../../backend/database/client'
 import { databaseApiInfrastructure } from '../../infra/database/api-resources'
@@ -203,11 +204,48 @@ describe('tenant authorization and atomic repository operations', () => {
     expect(insert[0]).not.toMatch(/SET[^]*email\s*=/)
     expect(insert[1]).not.toContain('someone@example.org')
   })
+  it('finalizes a photo with no transaction open, then marks only a pending row ready', async () => {
+    let open = 0, status = 'pending'
+    const statements: string[] = []
+    const query = vi.fn(async (sql: string) => {
+      statements.push(sql)
+      if (sql.startsWith('BEGIN')) open++
+      if (sql === 'COMMIT' || sql === 'ROLLBACK') open--
+      let rows: unknown[] = []
+      if (sql.includes('FROM app.users WHERE') || sql.startsWith('INSERT INTO app.users')) rows = [user]
+      else if (sql.includes('SELECT m.role FROM')) rows = [{ role: 'admin' }]
+      else if (sql.includes('FROM app.photo_uploads WHERE')) rows = [{ id: itemId, uploadedBy: userId, stagingKey: 'staging/x', contentType: 'image/jpeg', inputSize: 10, status, expiresAt: new Date(now + 60000).toISOString(), finalizationStartedAt: null }]
+      return { rows, rowCount: rows.length }
+    })
+    const finalize = vi.fn(async () => { expect(open).toBe(0); return { key: `photos/${org}/${itemId}.jpg`, width: 8, height: 6, size: 40, sha256: 'a'.repeat(64) } })
+    const database = { withClient: async (operation: (client: { query: typeof query }) => Promise<unknown>) => operation({ query }) } as unknown as Pick<ReturnType<typeof createDatabase>, 'withClient'>
+    const repository = createApiRepository(database, () => now, { finalize } as never)
+    expect(await repository.execute(identity, { operation: 'completePhoto', organizationId: org, photoId: itemId })).toEqual({ photoId: itemId, width: 8, height: 6, size: 40 })
+    expect(finalize).toHaveBeenCalledOnce()
+    expect(statements.filter(sql => sql.startsWith('BEGIN'))).toHaveLength(2)
+    expect(statements.find(sql => sql.startsWith('UPDATE app.photo_uploads SET status'))).toContain('AND status = $9')
+    status = 'ready'; finalize.mockClear()
+    await repository.execute(identity, { operation: 'completePhoto', organizationId: org, photoId: itemId })
+    expect(finalize).not.toHaveBeenCalled()
+  })
   it('restricts regular reservation lists to the caller', async () => {
     const { repository, query } = repoFixture()
     await repository.execute(identity, { operation: 'reservations', organizationId: org, page: { limit: 50, after: null } })
     const select = query.mock.calls.find(call => call[0].includes('($4::boolean OR r.user_id = $5)'))!
-    expect(select[1]).toEqual([org, null, 51, false, userId])
+    expect(select[1]).toEqual([org, null, 51, false, userId, false])
+  })
+  it('applies the open-reservation predicate when asked, even for leadership', async () => {
+    const { repository, query } = repoFixture()
+    await repository.execute(identity, { operation: 'reservations', organizationId: org, page: { limit: 50, after: null }, open: true })
+    const select = query.mock.calls.find(call => call[0].includes('NOT $6::boolean'))!
+    expect(select[0]).toContain("r.status='confirmed' AND r.fulfillment_status<>'returned' AND (r.ends_at>now() OR r.fulfillment_status='checked_out')")
+    expect(select[1]).toEqual([org, null, 51, false, userId, true])
+  })
+  it('accepts only open=1 alongside the page parameters', () => {
+    expect(reservationList({ open: '1', limit: '100' })).toEqual({ page: { limit: 100, after: null }, open: true })
+    expect(reservationList({})).toEqual({ page: { limit: 50, after: null }, open: false })
+    for (const params of [{ open: 'true' }, { open: '0' }, { open: '' }, { closed: '1' }]) expect(() => reservationList(params)).toThrow(ApiError)
+    expect(() => pagination({ open: '1' })).toThrow('Invalid query parameters')
   })
   it('locks equipment before checking overlaps, then inserts everything in one transaction', async () => {
     const { repository, query } = repoFixture()

@@ -101,8 +101,8 @@ export function feedbackKind(value: unknown): FeedbackKind {
   if (value === undefined || value === 'bug' || value === 'feature') return value ?? 'bug'
   throw new ApiError(400, 'Invalid feedback kind')
 }
-export function pagination(params: Record<string, string | undefined> = {}) {
-  if (Object.keys(params).some(key => !['limit', 'after'].includes(key))) throw new ApiError(400, 'Invalid query parameters')
+export function pagination(params: Record<string, string | undefined> = {}, filters: string[] = []) {
+  if (Object.keys(params).some(key => !['limit', 'after', ...filters].includes(key))) throw new ApiError(400, 'Invalid query parameters')
   if (params.limit !== undefined && !/^[1-9]\d{0,2}$/.test(params.limit)) throw new ApiError(400, 'Invalid page size')
   const limit = Number(params.limit ?? 50)
   if (limit > 100) throw new ApiError(400, 'Page size must be at most 100')
