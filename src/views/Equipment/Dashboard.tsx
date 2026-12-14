@@ -1,5 +1,5 @@
 'use client'
-import {useCallback,useEffect,useState,type ReactNode} from 'react'
+import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react'
 import { PageHeader, Button, MoreLink, Skeleton, TableRegion, ButtonLink } from '../../components/workspace/WorkspaceUI'
 import Link from 'next/link'
 import {HiOutlinePlus} from 'react-icons/hi2'
@@ -20,9 +20,12 @@ function DashboardWorkspace({api,org,admin,statistics,production}:{api:DatabaseA
  const [alerts,setAlerts]=useState(()=>getCached<AppAlert[]>(cacheKey+':alerts'))
  const [loading,setLoading]=useState(true),[globalError,setGlobalError]=useState(''),[errors,setErrors]=useState<SectionErrors>({})
  const [retrying,setRetrying]=useState<string|null>(null)
+ // Only the newest load may write, so a response for a previous organization never lands after a switch.
+ const generation=useRef(0)
 
  const load=useCallback(async()=>{
   if(statistics&&!admin)return
+  const current=++generation.current
   setLoading(true);setGlobalError('')
   const [itemsRes,bookingsRes,reportsRes,alertsRes]=await Promise.allSettled([
     allPages(after=>api.inventory(org,{limit:100,after})),
@@ -30,6 +33,7 @@ function DashboardWorkspace({api,org,admin,statistics,production}:{api:DatabaseA
     allPages(after=>api.reports(org).list(after)),
     allPages(after=>api.alerts(org).list(after))
   ])
+  if(current!==generation.current)return
   const errs:SectionErrors={}
 
   if(itemsRes.status==='fulfilled'){setItems(itemsRes.value);setCached(cacheKey+':items',itemsRes.value)}else{errs.items=equipmentError(itemsRes.reason)}
@@ -41,7 +45,11 @@ function DashboardWorkspace({api,org,admin,statistics,production}:{api:DatabaseA
   setLoading(false)
  },[api,org,admin,statistics,cacheKey])
 
- useEffect(()=>{void load()},[load])
+ useEffect(()=>{
+  const lifecycle=generation
+  void load()
+  return()=>{lifecycle.current++}
+ },[load])
  async function refresh(){await load()}
 
  async function retrySection(section:'items'|'bookings'|'reports'|'alerts'){

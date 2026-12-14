@@ -1,4 +1,4 @@
-import {cleanup,render,screen,within} from '@testing-library/react'
+import {act,cleanup,render,screen,within} from '@testing-library/react'
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import LiveDashboard from './Dashboard'
 import {invalidateCache} from '../../api/cache'
@@ -27,4 +27,19 @@ it('LOGIC-026: does not cache failed reports and alerts as empty lists',async()=
  expect(screen.queryByText('No open equipment reports.')).not.toBeInTheDocument()
  expect(screen.queryByText('You’re caught up.')).not.toBeInTheDocument()
  expect(within(screen.getByLabelText('Live workspace summary')).getByText('Open equipment reports').parentElement).not.toHaveTextContent('0')
+})
+
+it('ignores a slow load from a previous workspace client after it changes',async()=>{
+ let finishOld:(value:unknown)=>void=()=>{}
+ const oldApi=m.api
+ m.inventory.mockReturnValueOnce(new Promise(resolve=>{finishOld=resolve}))
+ const view=render(<LiveDashboard/>)
+ const fresh={...oldApi,inventory:vi.fn().mockResolvedValue(page([{id:'tripod',name:'Tripod',category:'Support',status:'available',checkedOut:false}]))}
+ m.api=fresh
+ try {
+  view.rerender(<LiveDashboard/>)
+  await screen.findByLabelText('Live workspace summary')
+  await act(async()=>{finishOld(page([{id:'old',name:'Old org camera',category:'Cameras',status:'available',checkedOut:false},{id:'old-2',name:'Old org lens',category:'Cameras',status:'available',checkedOut:false}]))})
+  expect(within(screen.getByLabelText('Live workspace summary')).getByText('Available equipment').parentElement).toHaveTextContent('1')
+ } finally { m.api=oldApi }
 })
