@@ -327,6 +327,37 @@ it('protects unsaved brief edits during app navigation while permitting step cha
   }finally{destination.remove()}
 })
 
+it('holds tab close only while a brief is dirty and follows a blocked link once edits are discarded',async()=>{
+  const user=userEvent.setup();renderPreview();
+  const unloadBlocked=()=>{const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);return event.defaultPrevented}
+  await user.click(await screen.findByRole('button',{name:'New brief'}));
+  expect(unloadBlocked()).toBe(false)
+  await user.type(await screen.findByLabelText('Project name * (required)'),'Unsaved title');
+  expect(unloadBlocked()).toBe(true)
+  const destination=document.createElement('a');destination.href='/inventory/';document.body.append(destination);
+  const followed=vi.fn((event:MouseEvent)=>event.preventDefault());destination.addEventListener('click',followed)
+  try{
+    expect(destination.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,button:0}))).toBe(false);expect(followed).not.toHaveBeenCalled()
+    await user.click(within(await screen.findByRole('dialog',{name:'Discard unsaved changes?'})).getByRole('button',{name:'Discard changes'}))
+    await waitFor(()=>expect(followed).toHaveBeenCalledTimes(1))
+    expect(unloadBlocked()).toBe(false)
+    expect(Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(key=>key?.startsWith('studiostack.brief-draft.'))).toEqual([])
+  }finally{destination.remove()}
+})
+
+it('offers to restore brief edits left unsaved when the tab closed',async()=>{
+  const user=userEvent.setup();const first=renderPreview();
+  await user.click(await screen.findByRole('button',{name:'New brief'}));
+  await user.type(await screen.findByLabelText('Project name * (required)'),'Recovered title');
+  const stashed=()=>Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).find(key=>key?.startsWith('studiostack.brief-draft.'))
+  await waitFor(()=>expect(stashed()).toBeDefined())
+  const id=stashed()!.slice('studiostack.brief-draft.'.length)
+  first.unmount();window.history.replaceState(null,'','/production/?brief='+id);renderPreview()
+  await user.click(await screen.findByRole('button',{name:'Restore edits'}))
+  expect(await screen.findByLabelText('Project name * (required)')).toHaveValue('Recovered title')
+  expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+})
+
 it('lets a preview Production Lead save confirmed crew on an approved shoot',async()=>{
  const api=createPreviewProductionClient('preview-reviewer'),brief=await api.get('preview-brief');await api.action(brief.id,{action:'approve',version:brief.version,requestId:crypto.randomUUID()});
  const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'});

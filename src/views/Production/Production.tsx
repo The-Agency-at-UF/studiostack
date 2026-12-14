@@ -19,6 +19,7 @@ import type { ApiMember } from '../../types/database-api'
 import type { ProductionClient } from '../../api/production'
 import { SearchableSelect } from '../../components/workspace/SearchableSelect'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
+import { useUnsavedGuard } from '../../components/workspace/useUnsavedGuard'
 import BriefClientField from './BriefClientField'
 import ClientAccounts,{DeletedClientAccounts} from './ClientAccounts'
 import {clientDeletable} from './clientPermissions'
@@ -195,22 +196,7 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
     return () => { active = false; generation.current = effectGeneration + 1 }
   }, [refresh,api,cached])
   useEffect(()=>{const guard=(event:Event)=>{if(!dirty)return;event.preventDefault();const proceed=(event as CustomEvent<{proceed?:()=>void}>).detail?.proceed;if(proceed)setPendingLeave(()=>proceed)};window.addEventListener('preview-account-change',guard);return()=>window.removeEventListener('preview-account-change',guard)},[dirty])
-  useEffect(() => { const unload = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = '' } }; window.addEventListener('beforeunload', unload); return () => window.removeEventListener('beforeunload', unload) }, [dirty])
-  useEffect(() => {
-    if (!dirty) return
-    const guardNavigation = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-      const target = event.target instanceof Element ? event.target.closest('a[href]') : null
-      if (!(target instanceof HTMLAnchorElement) || target.target === '_blank' || target.hasAttribute('download')) return
-      const next = new URL(target.href, window.location.href)
-      if (next.origin === window.location.origin && next.pathname === window.location.pathname && next.search === window.location.search) return
-      event.preventDefault(); event.stopPropagation()
-      // Follow the link again once the guard is gone, so client-side routing still applies.
-      setPendingLeave(() => () => window.setTimeout(() => { if (target.isConnected) target.click(); else window.location.assign(next.href) }, 0))
-    }
-    document.addEventListener('click', guardNavigation, true)
-    return () => document.removeEventListener('click', guardNavigation, true)
-  }, [dirty])
+  useUnsavedGuard(dirty, proceed => setPendingLeave(() => proceed))
   /** Runs `go` now, or after the person confirms discarding unsaved edits. */
   const leaveThen = (go: () => void) => { if (dirty || reviewDraft) setPendingLeave(() => go); else go() }
   const discardAndLeave = () => { const go = pendingLeave; setPendingLeave(null); if (selected) clearDraft(selected.id); setDirty(false); setReviewDraft(false); setRestorable(null); go?.() }
