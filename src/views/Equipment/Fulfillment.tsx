@@ -22,7 +22,8 @@ import { dateTimeLabel, statusLabel, titleCase } from '../../format'
 type CachedFulfillment = { rows: EquipmentReservation[]; items: EquipmentRecord[] }
 export default function LiveFulfillment(){const context=useLiveOrganization();return context?<FulfillmentWorkspace subject={context.subject} operator={context.operator} key={context.organization.id} api={context.api} organizationId={context.organization.id} checkInArea={context.organization.checkInArea??null} admin={context.admin}/>:<main className="administration"><h1>Pickup & return</h1><p>Select an active organization in your account.</p></main>}
 /** Which reservations the desk can act on right now, in the order they're needed. */
-function handoffGroup(r:EquipmentReservation,now:number):'overdue'|'ready'|'out'|'later'|'closed'{
+type HandoffGroup='overdue'|'ready'|'out'|'later'|'closed'
+function handoffGroup(r:EquipmentReservation,now:number):HandoffGroup{
   if(r.status!=='confirmed'||r.fulfillmentStatus==='returned')return 'closed'
   if(r.fulfillmentStatus==='checked_out')return Date.parse(r.endsAt)<now?'overdue':'out'
   if(Date.parse(r.endsAt)<=now)return 'closed'
@@ -43,9 +44,12 @@ function FulfillmentWorkspace({subject,operator,api,organizationId,checkInArea,a
   const [scanning,setScanning]=useState(()=>typeof window==='undefined'||!new URLSearchParams(window.location.search).get('reservation'))
   const router=useRouter()
   const lifecycle=useMemo(()=>api.equipment(organizationId),[api,organizationId])
+  // Closed rows are only fetched while the desk asks to see them.
+  const closedShown=useRef(showClosed)
+  closedShown.current=showClosed
   const load=useCallback(async()=>{
     const [rows,items]=await Promise.all([
-      allPages(after=>api.reservations(organizationId,{limit:100,after})),
+      allPages(after=>api.reservations(organizationId,{limit:100,after,open:!closedShown.current})),
       allPages(after=>api.inventory(organizationId,{limit:100,after}))
     ])
     return {rows,items}
@@ -67,13 +71,16 @@ function FulfillmentWorkspace({subject,operator,api,organizationId,checkInArea,a
       if(initial){
         const id=new URLSearchParams(window.location.search).get('reservation')
         if(id&&value.rows.some(r=>r.id===id))setSelected(id)
+        // A link to a closed reservation still opens it, with its history.
+        else if(id)void api.reservation(organizationId,id).then(row=>{if(generation.current!==request)return;setRows(list=>list.some(r=>r.id===row.id)?list:[...list,row]);setSelected(row.id)}).catch(()=>undefined)
       }
     }catch(e){
       if(generation.current===request)setError('Inventory may be out of date. '+equipmentError(e,'load'))
     }finally{
       if(generation.current===request){setRefreshing(false);setLoading(false)}
     }
-  },[load,cacheKey])
+  },[load,cacheKey,api,organizationId])
+  useEffect(()=>{if(showClosed)void refresh()},[showClosed,refresh])
   useEffect(()=>{
     void refresh(true)
     const online=()=>void refresh()
@@ -85,13 +92,16 @@ function FulfillmentWorkspace({subject,operator,api,organizationId,checkInArea,a
   const [historyAttempt,setHistoryAttempt]=useState(0)
   useEffect(()=>{let active=true;setHistory([]);setHistoryError('');if(!selected){setHistoryLoading(false);return}setHistoryLoading(true);allPages(after=>lifecycle.activity(selected,after)).then(value=>{if(active)setHistory(value)}).catch(()=>{if(active)setHistoryError('Equipment activity couldn’t load.')}).finally(()=>{if(active)setHistoryLoading(false)});return()=>{active=false}},[lifecycle,selected,current?.version,historyAttempt])
   const now=Date.now()
-  const grouped=(['overdue','ready','out','later','closed'] as const).map(group=>[group,rows.filter(r=>handoffGroup(r,now)===group).sort((a,b)=>group==='closed'?Date.parse(b.startsAt)-Date.parse(a.startsAt):Date.parse(group==='overdue'||group==='out'?a.endsAt:a.startsAt)-Date.parse(group==='overdue'||group==='out'?b.endsAt:b.startsAt))] as const).filter(([group,list])=>list.length&&(group!=='closed'||showClosed||list.some(r=>r.id===selected)))
-  const open=rows.filter(r=>handoffGroup(r,now)!=='closed').length
+  const byGroup:Record<HandoffGroup,EquipmentReservation[]>={overdue:[],ready:[],out:[],later:[],closed:[]}
+  for(const r of rows)byGroup[handoffGroup(r,now)].push(r)
+  const grouped=(['overdue','ready','out','later','closed'] as const).map(group=>[group,byGroup[group].sort((a,b)=>group==='closed'?Date.parse(b.startsAt)-Date.parse(a.startsAt):Date.parse(group==='overdue'||group==='out'?a.endsAt:a.startsAt)-Date.parse(group==='overdue'||group==='out'?b.endsAt:b.startsAt))] as const).filter(([group,list])=>list.length&&(group!=='closed'||showClosed||list.some(r=>r.id===selected)))
+  const open=rows.length-byGroup.closed.length
   async function saved(row:EquipmentReservation,receipt:Receipt,announce=true){
     invalidateCache(`fulfillment:${organizationId}`)
     invalidateCache(`reservations:${organizationId}`)
     invalidateCache(`inventory:${organizationId}`)
     invalidateCache(`dashboard:${organizationId}`)
+    invalidateCache(`calendar:${organizationId}`)
     if (receipt.conditions.some(serviceHold)) invalidateCache(`reports:${organizationId}`)
     setRows(value=>value.map(r=>r.id===row.id?row:r));
     setItems(previous=>applyReceipt(previous,receipt))

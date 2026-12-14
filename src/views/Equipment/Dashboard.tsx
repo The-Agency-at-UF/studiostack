@@ -1,9 +1,9 @@
 'use client'
-import {useCallback,useEffect,useState,type ReactNode} from 'react'
+import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react'
 import { PageHeader, Button, MoreLink, Skeleton, TableRegion, ButtonLink } from '../../components/workspace/WorkspaceUI'
 import Link from 'next/link'
 import {HiOutlinePlus} from 'react-icons/hi2'
-import {allPages,equipmentError,useLiveOrganization,type DatabaseApi} from './live'
+import {allPages,dashboardKey,equipmentError,useLiveOrganization,type DatabaseApi} from './live'
 import type {EquipmentRecord,EquipmentReport,EquipmentReservation} from '../../types/equipment'
 import type {AppAlert} from '../../types/alerts'
 import {reservationLabel} from './Reservations'
@@ -13,16 +13,18 @@ import { dateTimeLabel } from '../../format'
 type SectionErrors = { items?: string; bookings?: string; reports?: string; alerts?: string }
 export default function LiveDashboard({statistics=false,production}:{statistics?:boolean;production?:ReactNode}){const c=useLiveOrganization();if(c&&statistics&&!c.admin)return <main className="administration"><h1>Statistics</h1><p>Organization administrators can view organization statistics.</p></main>;return c?<DashboardWorkspace key={c.organization.id} api={c.api} org={c.organization.id} admin={c.admin} statistics={statistics} production={production}/>:<main className="administration"><h1>StudioStack</h1><p>Select an active organization in your account to open the workspace.</p></main>}
 function DashboardWorkspace({api,org,admin,statistics,production}:{api:DatabaseApi;org:string;admin:boolean;statistics:boolean;production?:ReactNode}){
- const cacheKey = `dashboard:${org}`
- const [items,setItems]=useState(()=>getCached<EquipmentRecord[]>(cacheKey+':items'))
- const [bookings,setBookings]=useState(()=>getCached<EquipmentReservation[]>(cacheKey+':bookings'))
- const [reports,setReports]=useState(()=>getCached<EquipmentReport[]>(cacheKey+':reports'))
- const [alerts,setAlerts]=useState(()=>getCached<AppAlert[]>(cacheKey+':alerts'))
+ const [items,setItems]=useState(()=>getCached<EquipmentRecord[]>(dashboardKey(org,'items')))
+ const [bookings,setBookings]=useState(()=>getCached<EquipmentReservation[]>(dashboardKey(org,'bookings')))
+ const [reports,setReports]=useState(()=>getCached<EquipmentReport[]>(dashboardKey(org,'reports')))
+ const [alerts,setAlerts]=useState(()=>getCached<AppAlert[]>(dashboardKey(org,'alerts')))
  const [loading,setLoading]=useState(true),[globalError,setGlobalError]=useState(''),[errors,setErrors]=useState<SectionErrors>({})
  const [retrying,setRetrying]=useState<string|null>(null)
+ // Only the newest load may write, so a response for a previous organization never lands after a switch.
+ const generation=useRef(0)
 
  const load=useCallback(async()=>{
   if(statistics&&!admin)return
+  const current=++generation.current
   setLoading(true);setGlobalError('')
   const [itemsRes,bookingsRes,reportsRes,alertsRes]=await Promise.allSettled([
     allPages(after=>api.inventory(org,{limit:100,after})),
@@ -30,27 +32,32 @@ function DashboardWorkspace({api,org,admin,statistics,production}:{api:DatabaseA
     allPages(after=>api.reports(org).list(after)),
     allPages(after=>api.alerts(org).list(after))
   ])
+  if(current!==generation.current)return
   const errs:SectionErrors={}
 
-  if(itemsRes.status==='fulfilled'){setItems(itemsRes.value);setCached(cacheKey+':items',itemsRes.value)}else{errs.items=equipmentError(itemsRes.reason)}
-  if(bookingsRes.status==='fulfilled'){setBookings(bookingsRes.value);setCached(cacheKey+':bookings',bookingsRes.value)}else{errs.bookings=equipmentError(bookingsRes.reason)}
-  if(reportsRes.status==='fulfilled'){setReports(reportsRes.value);setCached(cacheKey+':reports',reportsRes.value)}else{errs.reports=equipmentError(reportsRes.reason)}
-  if(alertsRes.status==='fulfilled'){setAlerts(alertsRes.value);setCached(cacheKey+':alerts',alertsRes.value)}else{errs.alerts=equipmentError(alertsRes.reason)}
+  if(itemsRes.status==='fulfilled'){setItems(itemsRes.value);setCached(dashboardKey(org,'items'),itemsRes.value)}else{errs.items=equipmentError(itemsRes.reason)}
+  if(bookingsRes.status==='fulfilled'){setBookings(bookingsRes.value);setCached(dashboardKey(org,'bookings'),bookingsRes.value)}else{errs.bookings=equipmentError(bookingsRes.reason)}
+  if(reportsRes.status==='fulfilled'){setReports(reportsRes.value);setCached(dashboardKey(org,'reports'),reportsRes.value)}else{errs.reports=equipmentError(reportsRes.reason)}
+  if(alertsRes.status==='fulfilled'){setAlerts(alertsRes.value);setCached(dashboardKey(org,'alerts'),alertsRes.value)}else{errs.alerts=equipmentError(alertsRes.reason)}
   setErrors(errs)
   if(itemsRes.status==='rejected'||bookingsRes.status==='rejected'){setGlobalError(errs.items||errs.bookings||'The service is unavailable. Refresh to check whether your changes were saved.')}
   setLoading(false)
- },[api,org,admin,statistics,cacheKey])
+ },[api,org,admin,statistics])
 
- useEffect(()=>{void load()},[load])
+ useEffect(()=>{
+  const lifecycle=generation
+  void load()
+  return()=>{lifecycle.current++}
+ },[load])
  async function refresh(){await load()}
 
  async function retrySection(section:'items'|'bookings'|'reports'|'alerts'){
   setRetrying(section)
   try{
-    if(section==='items'){const res=await allPages(after=>api.inventory(org,{limit:100,after}));setItems(res);setCached(cacheKey+':items',res);setErrors(p=>({...p,items:undefined}))}
-    else if(section==='bookings'){const res=await allPages(after=>api.reservations(org,{limit:100,after}));setBookings(res);setCached(cacheKey+':bookings',res);setErrors(p=>({...p,bookings:undefined}))}
-    else if(section==='reports'){const res=await allPages(after=>api.reports(org).list(after));setReports(res);setCached(cacheKey+':reports',res);setErrors(p=>({...p,reports:undefined}))}
-    else if(section==='alerts'){const res=await allPages(after=>api.alerts(org).list(after));setAlerts(res);setCached(cacheKey+':alerts',res);setErrors(p=>({...p,alerts:undefined}))}
+    if(section==='items'){const res=await allPages(after=>api.inventory(org,{limit:100,after}));setItems(res);setCached(dashboardKey(org,'items'),res);setErrors(p=>({...p,items:undefined}))}
+    else if(section==='bookings'){const res=await allPages(after=>api.reservations(org,{limit:100,after}));setBookings(res);setCached(dashboardKey(org,'bookings'),res);setErrors(p=>({...p,bookings:undefined}))}
+    else if(section==='reports'){const res=await allPages(after=>api.reports(org).list(after));setReports(res);setCached(dashboardKey(org,'reports'),res);setErrors(p=>({...p,reports:undefined}))}
+    else if(section==='alerts'){const res=await allPages(after=>api.alerts(org).list(after));setAlerts(res);setCached(dashboardKey(org,'alerts'),res);setErrors(p=>({...p,alerts:undefined}))}
   }catch(e){setErrors(p=>({...p,[section]:equipmentError(e)}))}
   finally{setRetrying(null)}
  }

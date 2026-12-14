@@ -23,10 +23,10 @@ import {equipmentCategories,type EquipmentCategory} from '../../types/database-a
 import {generatedEquipmentCode} from './equipmentCode'
 import {PhotoThumbnail} from './EquipmentPhoto'
 import {defaultPickup,isMissed} from '../../equipment/reservationTiming'
+import {isOverdue} from '../../equipment/reservationPolicy'
 
 const HOUR=3600000,DAY=86400000
 export const reservationLabel=(r:EquipmentReservation)=>r.status==='cancelled'?'Cancelled':r.fulfillmentStatus==='checked_out'?'Checked out':r.fulfillmentStatus==='returned'?'Returned':isMissed(r)?'Missed pickup':'Reserved'
-const isOverdue=(r:EquipmentReservation)=>r.status==='confirmed'&&r.fulfillmentStatus==='checked_out'&&Date.parse(r.endsAt)<Date.now()
 const statusTone=(r:EquipmentReservation)=>isOverdue(r)?'overdue':r.status==='cancelled'?'cancelled':r.fulfillmentStatus==='checked_out'?'out':r.fulfillmentStatus==='returned'?'returned':isMissed(r)?'cancelled':'reserved'
 const statusText=(r:EquipmentReservation)=>isOverdue(r)?'Overdue':reservationLabel(r)
 const timeLabel=(iso:string)=>new Date(iso).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})
@@ -132,23 +132,26 @@ function ReservationWorkspace({api,organizationId,admin,create}:{api:DatabaseApi
   const setFlowDirty=useCallback((value:boolean)=>{if(flowDirty.current!==value){flowDirty.current=value;rerender(n=>n+1)}},[])
   useEffect(()=>{const pop=()=>viewFromUrl.current();window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop)},[])
   const clientName=(id?:string|null)=>id?clients.find(c=>c.id===id)?.name??'Client account':'Internal use'
-  const overdue=rows.filter(isOverdue),locked=!admin&&overdue.some(r=>!r.readOnly)
+  const overdue=rows.filter(r=>isOverdue(r)),locked=!admin&&overdue.some(r=>!r.readOnly)
   const current=view.name==='detail'?rows.find(r=>r.id===view.id):undefined
   async function refresh(){setError('');setLoading(true);try{accept(await load())}catch(e){setError(equipmentError(e,'load'))}finally{setLoading(false)}}
   function equipmentAdded(item:EquipmentRecord){setInventory(list=>[...list.filter(i=>i.id!==item.id),item]);for(const key of ['inventory','reservations','dashboard','reports','fulfillment','calendar'])invalidateCache(`${key}:${organizationId}`)}
   function clientAdded(client:ClientAccount){setClients(list=>[...list.filter(c=>c.id!==client.id),client]);invalidateCache(`reservations:${organizationId}`);invalidateCache(`production:${organizationId}`)}
-  async function saved(row:EquipmentReservation,message='Reservation saved.'){setRows(list=>[row,...list.filter(r=>r.id!==row.id)]);if(create){toast.success(message,{id:'reservation'});invalidateCache(`reservations:${organizationId}`);invalidateCache('dashboard:');router.replace(`/reservations/?reservation=${encodeURIComponent(row.id)}`);return}open({name:'detail',id:row.id});toast.success(message,{id:'reservation'});invalidateCache(`reservations:${organizationId}`);invalidateCache('dashboard:');try{accept(await load())}catch(e){setError(equipmentError(e))}}
+  async function saved(row:EquipmentReservation,message='Reservation saved.'){setRows(list=>[row,...list.filter(r=>r.id!==row.id)]);if(create){toast.success(message,{id:'reservation'});invalidateCache(`reservations:${organizationId}`);invalidateCache('dashboard:');invalidateCache(`calendar:${organizationId}`);router.replace(`/reservations/?reservation=${encodeURIComponent(row.id)}`);return}open({name:'detail',id:row.id});toast.success(message,{id:'reservation'});invalidateCache(`reservations:${organizationId}`);invalidateCache('dashboard:');invalidateCache(`calendar:${organizationId}`);try{accept(await load())}catch(e){setError(equipmentError(e))}}
   // Optimistic: the booking reads as cancelled at once; the previous booking returns if the server rejects the cancellation.
-  async function cancel(){if(!current||busy)return;const previous=current;setBusy(true);setError('');toast.dismiss('reservation');invalidateCache(`reservations:${organizationId}`);invalidateCache('dashboard:');setRows(list=>list.map(r=>r.id===previous.id?{...r,status:'cancelled'}:r))
+  async function cancel(){if(!current||busy)return;const previous=current;setBusy(true);setError('');toast.dismiss('reservation');invalidateCache(`reservations:${organizationId}`);invalidateCache('dashboard:');invalidateCache(`calendar:${organizationId}`);setRows(list=>list.map(r=>r.id===previous.id?{...r,status:'cancelled'}:r))
     let row:EquipmentReservation;try{row=await api.cancelReservation(organizationId,previous.id,previous.version)}catch(e){setRows(list=>list.map(r=>r.id===previous.id?previous:r));toast.error(`The reservation was not cancelled. ${equipmentError(e)}`,{id:'reservation'});setBusy(false);return}
     try{await saved(row,'Reservation cancelled.')}finally{setBusy(false)}}
 
   const needle=search.trim().toLowerCase()
-  const matches=rows.filter(r=>
+  const nameById=useMemo(()=>new Map(inventory.map(i=>[i.id,i.name.toLowerCase()])),[inventory])
+  const matches=useMemo(()=>rows.filter(r=>
     (!clientFilter||r.clientAccountId===clientFilter)&&
     (!equipmentFilter||r.equipmentIds.includes(equipmentFilter))&&
-    (!needle||r.name.toLowerCase().includes(needle)||r.equipmentIds.some(id=>inventory.find(i=>i.id===id)?.name.toLowerCase().includes(needle))))
-  const count=(t:Tab)=>matches.filter(r=>tabOf(r)===t).length
+    (!needle||r.name.toLowerCase().includes(needle)||r.equipmentIds.some(id=>nameById.get(id)?.includes(needle)))),[rows,clientFilter,equipmentFilter,needle,nameById])
+  // Not memoized: tabOf reads the clock (missed pickups), so counts stay as fresh as the rows rendered below.
+  const counts:Record<Tab,number>={upcoming:0,out:0,history:0}
+  for(const r of matches)counts[tabOf(r)]++
   const anchor=(r:EquipmentReservation)=>tab==='out'?r.endsAt:r.startsAt
   const shown=matches.filter(r=>tabOf(r)===tab).sort((a,b)=>tab==='history'?Date.parse(b.startsAt)-Date.parse(a.startsAt):Date.parse(anchor(a))-Date.parse(anchor(b)))
   const {pageRows,pagination}=usePagination(shown,[organizationId,tab,clientFilter,equipmentFilter,needle])
@@ -173,7 +176,7 @@ function ReservationWorkspace({api,organizationId,admin,create}:{api:DatabaseApi
     {messages}
     {overdue.length>0&&<div className="rsv-overdue" role="status"><span aria-hidden="true"/><p>{overdue.length===1?<><b>{overdue[0].name}</b> is overdue. It was due back {dateLabel(overdue[0].endsAt)} at {timeLabel(overdue[0].endsAt)}.</>:<><b>{overdue.length} bookings</b> are overdue.</>}</p><button type="button" className="rsv-link" onClick={()=>overdue.length===1?open({name:'detail',id:overdue[0].id}):setTab('out')}>Review</button></div>}
     {loading&&!rows.length?<Skeleton label="Loading reservations…" variant="row" count={4}/>:!rows.length&&!error?<div className="rsv-empty"><h2>No reservations yet</h2><p>When someone books equipment it shows up here by pickup day, so you always know what goes out and what comes back.</p><button type="button" className="rsv-button rsv-primary" disabled={locked} onClick={()=>open({name:'new'})}><Plus/>Book gear</button></div>:rows.length>0&&<>
-      <div className="rsv-tabs ws-pill-tabs" role="tablist" aria-label="Reservations" onKeyDown={tabKeys}><TabPill id="reservations"/>{([['upcoming','Upcoming'],['out','Out now'],['history','History']] as const).filter(([value])=>admin||value!=='history').map(([value,label])=><button type="button" role="tab" key={value} id={`rsv-tab-${value}`} aria-controls="rsv-panel" aria-selected={tab===value} tabIndex={tab===value?0:-1} onClick={()=>setTab(value)}>{label}<span><span className="ws-sr-only">, </span>{count(value)}</span></button>)}</div>
+      <div className="rsv-tabs ws-pill-tabs" role="tablist" aria-label="Reservations" onKeyDown={tabKeys}><TabPill id="reservations"/>{([['upcoming','Upcoming'],['out','Out now'],['history','History']] as const).filter(([value])=>admin||value!=='history').map(([value,label])=><button type="button" role="tab" key={value} id={`rsv-tab-${value}`} aria-controls="rsv-panel" aria-selected={tab===value} tabIndex={tab===value?0:-1} onClick={()=>setTab(value)}>{label}<span><span className="ws-sr-only">, </span>{counts[value]}</span></button>)}</div>
       <div className="rsv-filters" role="group" aria-label="Reservation filters">
         <Field label="Search" className="rsv-filter-search">
           <input type="search" className="rsv-input" value={search} placeholder="Booking or equipment name" onChange={e=>setSearch(e.target.value)}/>

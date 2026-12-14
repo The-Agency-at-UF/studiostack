@@ -7,7 +7,7 @@ import { ApiError } from './api-validation'
 import {objectAlreadyWritten,objectUnavailable} from './private-object'
 
 export interface PendingPhoto { id: string; organizationId: string; stagingKey: string; contentType: 'image/jpeg' | 'image/webp'; inputSize: number }
-interface StoredPhoto { key: string; width: number; height: number; size: number; sha256: string }
+export interface StoredPhoto { key: string; width: number; height: number; size: number; sha256: string }
 export interface PhotoStorage {
   signUpload(photo: PendingPhoto): Promise<{ url: string; fields: Record<string, string> }>
   finalize(photo: PendingPhoto, options?: {recoverOnly?:boolean}): Promise<StoredPhoto>

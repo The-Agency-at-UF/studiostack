@@ -1,7 +1,20 @@
 import {useEffect,useRef,useState} from 'react'
-import {endTabSession} from './cognito'
+import {clearSignIn,endTabSession} from './cognito'
 
 const changeKey='studiostack.account-change'
+const activityKey='studiostack.shared-device.last-activity'
+const IDLE_MS=180000
+const markActivity=(at:number)=>{try{localStorage.setItem(activityKey,String(at))}catch{/* Storage unavailable */}}
+const forgetActivity=()=>{try{localStorage.removeItem(activityKey)}catch{/* Storage unavailable */}}
+/** Run before restoring a session: a shared device left idle past the lock time must not reopen the last operator's session. */
+export function expireIdleSharedDevice(now=Date.now()){
+  let last:number
+  try{last=Number(localStorage.getItem(activityKey))}catch{return false}
+  if(!last||now-last<IDLE_MS)return false
+  forgetActivity()
+  clearSignIn()
+  return true
+}
 export function announceAccountChange(){
   try{localStorage.setItem(changeKey,crypto.randomUUID())}catch{/* Storage unavailable */}
 }
@@ -13,12 +26,13 @@ export function useSharedDevice(active:boolean,monitorIdle:boolean,onExpire:()=>
     setWarning(false)
     if(!active)return
     let last=Date.now(),expired=false
+    if(monitorIdle)markActivity(last)
     let timer:number|undefined
     function check(){
       if(!monitorIdle||expired)return
       window.clearTimeout(timer)
       const elapsed=Date.now()-last
-      if(elapsed>=180000){
+      if(elapsed>=IDLE_MS){
         expired=true
         actions.current.onExpire()
         return
@@ -27,13 +41,14 @@ export function useSharedDevice(active:boolean,monitorIdle:boolean,onExpire:()=>
       timer=window.setTimeout(check,(elapsed>=120000?180000:120000)-elapsed)
     }
     function activity(event:Event){
-      if(Date.now()-last>=180000&&monitorIdle){
+      if(Date.now()-last>=IDLE_MS&&monitorIdle){
         event.preventDefault()
         event.stopImmediatePropagation()
         check()
         return
       }
       last=Date.now()
+      if(monitorIdle)markActivity(last)
       check()
     }
     const changed=()=>actions.current.onSwitch()
@@ -52,6 +67,8 @@ export function useSharedDevice(active:boolean,monitorIdle:boolean,onExpire:()=>
     document.addEventListener('visibilitychange',check)
     check()
     return ()=>{
+      // Leaving shared-device monitoring (sign-out, expiry or a normal page) drops the marker; closing the tab keeps it.
+      forgetActivity()
       window.clearTimeout(timer)
       for(const name of events)window.removeEventListener(name,activity,true)
       window.removeEventListener('storage',storage)
