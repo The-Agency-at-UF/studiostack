@@ -108,7 +108,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
   }
   if (request.resource === 'briefs' && request.method === 'GET' && !request.briefId) {
     const { page } = request
-    const result = await client.query(`SELECT ${columns} FROM app.production_briefs b JOIN app.users u ON u.id = b.owner_id WHERE b.organization_id = $1 AND b.deleted_at IS NULL AND ($2::uuid IS NULL OR b.id > $2) AND ($4::boolean OR b.owner_id = $5 OR ($6::boolean AND b.status <> 'draft')) ORDER BY b.id LIMIT $3`, [organizationId, page.after, page.limit + 1, admin, user.id, true])
+    const result = await client.query(`SELECT ${columns} FROM app.production_briefs b JOIN app.users u ON u.id = b.owner_id WHERE b.organization_id = $1 AND b.deleted_at IS NULL AND ($2::uuid IS NULL OR b.id > $2) AND ($4::boolean OR b.owner_id = $5 OR b.status <> 'draft') ORDER BY b.id LIMIT $3`, [organizationId, page.after, page.limit + 1, admin, user.id])
     const visible=result.rows.slice(0,page.limit),assignments=await crew(visible.map(b=>b.id))
     const items = visible.map(b => ({ ...b, crew:assignments.filter(a=>a.briefId===b.id),events: [], attachments: [] }))
     return { items, nextCursor: result.rows.length > page.limit ? items[items.length - 1].id : null }
