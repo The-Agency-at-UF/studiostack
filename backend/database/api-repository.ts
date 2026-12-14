@@ -31,7 +31,8 @@ export type ApiRequest =
   | { operation: 'register'; displayName: string | null }
   | { operation: 'completeOnboarding' }
   | { operation: 'organizations'; page: Page }
-  | { operation: 'members' | 'inventory' | 'reservations'; organizationId: string; page: Page }
+  | { operation: 'members' | 'inventory'; organizationId: string; page: Page }
+  | { operation: 'reservations'; organizationId: string; page: Page; open?: boolean }
   | { operation:'bugReports';organizationId:string;page:Page;kind:FeedbackKind }
   | { operation:'bugReport';organizationId:string;kind:FeedbackKind;title:string;description:string;pagePath:string;requestId:string }
   | { operation: 'createEquipment'; organizationId: string; input: CreateEquipment }
@@ -171,8 +172,8 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
       case 'reservations': {
         const readOrganization = await canReadOrganizationBookings()
         const result = await client.query<QueryResultRow & { id: string }>(`SELECT ${reservationColumns} FROM app.reservations r WHERE r.organization_id = $1
-          AND ($2::uuid IS NULL OR r.id > $2::uuid) AND ($4::boolean OR r.user_id = $5) AND ($4::boolean OR (r.status='confirmed' AND r.fulfillment_status<>'returned' AND (r.ends_at>now() OR r.fulfillment_status='checked_out'))) ORDER BY r.id LIMIT $3`,
-        [organizationId, request.page.after, request.page.limit + 1, readOrganization, user.id])
+          AND ($2::uuid IS NULL OR r.id > $2::uuid) AND ($4::boolean OR r.user_id = $5) AND (($4::boolean AND NOT $6::boolean) OR (r.status='confirmed' AND r.fulfillment_status<>'returned' AND (r.ends_at>now() OR r.fulfillment_status='checked_out'))) ORDER BY r.id LIMIT $3`,
+        [organizationId, request.page.after, request.page.limit + 1, readOrganization, user.id, request.open === true])
         return page(result.rows.map(row=>({...row,readOnly:membership.role==='member'&&row.userId!==user.id})), request.page.limit)
       }
       case 'reservation':

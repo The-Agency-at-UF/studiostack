@@ -25,7 +25,7 @@ export function useOverdueReservations():number|null{
     if(!api||!organizationId){setCount(0);return}
     let active=true
     const accept=(rows:EquipmentReservation[])=>{if(active){known.current=organizationId;setCount(rows.filter(r=>isOverdueReservation(r)).length)}}
-    const load=()=>{const cached=freshReservations(organizationId);if(cached){accept(cached);return}allPages(after=>api.reservations(organizationId,{limit:100,after})).then(accept).catch(()=>{if(active&&known.current!==organizationId)setCount(null)})}
+    const load=()=>{const cached=freshReservations(organizationId);if(cached){accept(cached);return}allPages(after=>api.reservations(organizationId,{limit:100,after,open:true})).then(accept).catch(()=>{if(active&&known.current!==organizationId)setCount(null)})}
     load()
     const timer=setInterval(load,REFRESH_MS)
     return()=>{active=false;clearInterval(timer)}

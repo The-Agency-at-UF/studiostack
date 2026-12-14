@@ -1420,6 +1420,9 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await workflow(late,r.id,'return',{version:out.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:item.id,label:item.equipmentCode,condition:'good'}]})
     await workflow(owner,adminOld.id,'return',{version:adminOut.version,requestId:randomUUID(),location:onCampus,conditions:[{equipmentId:adminItem.id,label:adminItem.equipmentCode,condition:'good'}]})
     expect(await nearBooking(await equipment(),late)).toMatchObject({status:'confirmed'})
+    const listed=async(open:boolean)=>((await repository.execute(owner,{operation:'reservations',organizationId,page:{limit:100,after:null},open}) as ApiPage<ApiReservation>).items.map(row=>row.id))
+    expect(await listed(false)).toContain(adminOld.id)
+    expect(await listed(true)).not.toContain(adminOld.id)
   })
   it('planning: readiness flags reach submitters and admins, retain denial reasons and hide member activity',async()=>{
     let b=await command(member,await draft(),'submit');const hold={id:randomUUID(),startsAt:new Date(Date.now()+86400000).toISOString(),endsAt:new Date(Date.now()+90000000).toISOString()}

@@ -44,9 +44,12 @@ function FulfillmentWorkspace({subject,operator,api,organizationId,checkInArea,a
   const [scanning,setScanning]=useState(()=>typeof window==='undefined'||!new URLSearchParams(window.location.search).get('reservation'))
   const router=useRouter()
   const lifecycle=useMemo(()=>api.equipment(organizationId),[api,organizationId])
+  // Closed rows are only fetched while the desk asks to see them.
+  const closedShown=useRef(showClosed)
+  closedShown.current=showClosed
   const load=useCallback(async()=>{
     const [rows,items]=await Promise.all([
-      allPages(after=>api.reservations(organizationId,{limit:100,after})),
+      allPages(after=>api.reservations(organizationId,{limit:100,after,open:!closedShown.current})),
       allPages(after=>api.inventory(organizationId,{limit:100,after}))
     ])
     return {rows,items}
@@ -68,13 +71,16 @@ function FulfillmentWorkspace({subject,operator,api,organizationId,checkInArea,a
       if(initial){
         const id=new URLSearchParams(window.location.search).get('reservation')
         if(id&&value.rows.some(r=>r.id===id))setSelected(id)
+        // A link to a closed reservation still opens it, with its history.
+        else if(id)void api.reservation(organizationId,id).then(row=>{if(generation.current!==request)return;setRows(list=>list.some(r=>r.id===row.id)?list:[...list,row]);setSelected(row.id)}).catch(()=>undefined)
       }
     }catch(e){
       if(generation.current===request)setError('Inventory may be out of date. '+equipmentError(e,'load'))
     }finally{
       if(generation.current===request){setRefreshing(false);setLoading(false)}
     }
-  },[load,cacheKey])
+  },[load,cacheKey,api,organizationId])
+  useEffect(()=>{if(showClosed)void refresh()},[showClosed,refresh])
   useEffect(()=>{
     void refresh(true)
     const online=()=>void refresh()
