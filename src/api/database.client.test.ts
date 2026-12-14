@@ -20,6 +20,21 @@ describe('authenticated database browser client', () => {
     expect(fetcher.mock.calls.map(([url,init])=>[String(url),init.method,init.body])).toEqual([['https://example.com/account/onboarding/searches','POST',JSON.stringify({query:'agency'})],['https://example.com/me/onboarding','POST','{}']])
   })
 
+  it('lists open reservations, falling back to the full list when the API predates open=1',async()=>{
+    const page=new Response(JSON.stringify({items:[],nextCursor:null}))
+    const fetcher=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({error:'Invalid query parameters'}),{status:400})).mockResolvedValueOnce(page)
+    const client=createDatabaseApiClient({baseUrl:'https://example.com',getAccessToken:async()=> 'token',fetch:fetcher})
+    expect(await client.reservations('org',{limit:100,open:true})).toEqual({items:[],nextCursor:null})
+    expect(fetcher.mock.calls.map(([url])=>String(url))).toEqual(['https://example.com/organizations/org/reservations?limit=100&open=1','https://example.com/organizations/org/reservations?limit=100'])
+  })
+
+  it('surfaces other open-reservation errors instead of widening the list',async()=>{
+    const fetcher=vi.fn().mockResolvedValue(new Response(JSON.stringify({error:'Invalid reservation filter'}),{status:400}))
+    const client=createDatabaseApiClient({baseUrl:'https://example.com',getAccessToken:async()=> 'token',fetch:fetcher})
+    await expect(client.reservations('org',{open:true})).rejects.toMatchObject({status:400})
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
   it('asks for bug reports by default and feature requests when named',async()=>{
     const fetcher=vi.fn().mockImplementation(async()=>new Response(JSON.stringify({items:[],nextCursor:null})))
     const client=createDatabaseApiClient({baseUrl:'https://example.com',getAccessToken:async()=> 'token',fetch:fetcher})

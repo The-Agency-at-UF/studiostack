@@ -130,7 +130,15 @@ export function createDatabaseApiClient(options: ClientOptions) {
     inventory: (org: string, page?: PageOptions) => request<ApiPage<EquipmentRecord>>(paged(path(org, 'inventory'), page)),
     createEquipment: (org: string, input: CreateEquipment) => request<EquipmentRecord>(path(org, 'inventory'), 'POST', input),
     updateEquipment: (org: string, itemId: string, input: UpdateEquipment) => revisionedWrite<EquipmentRecord>(path(org, `inventory/${encodeURIComponent(itemId)}`), 'PATCH', input),
-    reservations: (org: string, page?: PageOptions & { open?: boolean }) => { const resource = paged(path(org, 'reservations'), page); return request<ApiPage<EquipmentReservation>>(page?.open ? `${resource}${resource.includes('?') ? '&' : '?'}open=1` : resource) },
+    reservations: (org: string, page?: PageOptions & { open?: boolean }) => {
+      const resource = paged(path(org, 'reservations'), page)
+      if (!page?.open) return request<ApiPage<EquipmentReservation>>(resource)
+      // shortcut: an API older than open=1 rejects the parameter, so read the full list (every caller filters it again); drop once every API has the filter.
+      return request<ApiPage<EquipmentReservation>>(`${resource}${resource.includes('?') ? '&' : '?'}open=1`).catch(error => {
+        if (!(error instanceof DatabaseApiClientError) || error.status !== 400 || (error.payload as { error?: string } | null)?.error !== 'Invalid query parameters') throw error
+        return request<ApiPage<EquipmentReservation>>(resource)
+      })
+    },
     reservation: (org: string, id: string) => request<EquipmentReservation>(path(org, `reservations/${encodeURIComponent(id)}`)),
     createReservation: (org: string, input: CreateReservation) => request<EquipmentReservation>(path(org, 'reservations'), 'POST', input),
     cancelReservation: (org: string, id: string, version:number) => revisionedWrite<EquipmentReservation>(path(org, `reservations/${encodeURIComponent(id)}/cancel`), 'POST', {version}),
