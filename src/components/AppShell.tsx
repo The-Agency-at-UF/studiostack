@@ -22,7 +22,7 @@ import type { ApiOrganization, ApiUser } from '../types/database-api'
 import type {SignedInUser} from '../auth/cognito'
 import type { LoginProvider } from '../auth/providers'
 
-import {announceAccountChange,useSharedDevice} from '../auth/sharedDevice'
+import {announceAccountChange,expireIdleSharedDevice,useSharedDevice} from '../auth/sharedDevice'
 import {discardHandoff,pausedHandoff} from '../equipment/pausedHandoff'
 
 type Mode = 'signed-out' | 'authenticated' | 'preview'
@@ -99,7 +99,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           announceAccountChange()
           return account
         }
-        if (!isPreview()) { const user=await restoreSession();if(user)return loadAccount(user) }
+        if (!isPreview()) { expireIdleSharedDevice();const user=await restoreSession();if(user)return loadAccount(user) }
         return { mode: isPreview() ? 'preview' : 'signed-out', label: isPreview() ? 'demo@studiostack.com' : '', admin: isPreview(), organizations: [] }
       })()
     }

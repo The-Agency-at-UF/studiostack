@@ -175,6 +175,25 @@ describe('Session boundary', () => {
     expect(await screen.findByText('authenticated/saved@example.test/false/token')).toBeInTheDocument()
     expect(mocks.replace).not.toHaveBeenCalledWith('/login/')
   })
+  it('signs out a shared device idle past the lock time before restoring its session',async()=>{
+    mocks.pathname='/check-in-out/'
+    mocks.storedSession={token:'operator-token',user:{label:'operator@example.test',subject:'sub-1',expiresAt:Date.now()+900_000}}
+    mocks.clear.mockImplementationOnce(()=>{mocks.storedSession=null})
+    localStorage.setItem('studiostack.shared-device.last-activity',String(Date.now()-181_000))
+    render(<AppShell><Controls /></AppShell>)
+    await vi.waitFor(()=>expect(mocks.restore).toHaveBeenCalled())
+    expect(mocks.clear.mock.invocationCallOrder[0]).toBeLessThan(mocks.restore.mock.invocationCallOrder[0])
+    await vi.waitFor(()=>expect(mocks.replace).toHaveBeenCalledWith('/login/'))
+    expect(screen.queryByText(/authenticated\//)).toBeNull()
+  })
+  it('restores a shared device used within the lock time',async()=>{
+    mocks.pathname='/check-in-out/'
+    mocks.storedSession={token:'operator-token',user:{label:'operator@example.test',subject:'sub-1',expiresAt:Date.now()+900_000}}
+    localStorage.setItem('studiostack.shared-device.last-activity',String(Date.now()-60_000))
+    render(<AppShell><Controls /></AppShell>)
+    expect(await screen.findByText('authenticated/operator@example.test/false/token')).toBeInTheDocument()
+    expect(mocks.clear).not.toHaveBeenCalled()
+  })
   it('redirects to root when completeSignIn finishes without a return path', async () => {
     render(<AppShell><Controls /></AppShell>)
     fireEvent.click(await screen.findByRole('button', { name: 'Complete Sign In' }))
