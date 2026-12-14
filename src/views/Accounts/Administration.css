@@ -1,4 +1,4 @@
-.administration { max-width:1200px;margin:32px auto;padding:32px;background:var(--surface);color:var(--ink); }
+.administration { max-width:1200px;margin:var(--space-8) auto;padding:var(--space-8);background:var(--surface);color:var(--ink); }
 .administration header { display:flex;justify-content:space-between;align-items:center;gap:24px;padding-bottom:24px; }
 .administration h1 { font-size:var(--text-title);line-height:1.2;font-weight:var(--weight-medium);letter-spacing:-.8px; }
 .administration header p:last-child { margin-top:10px;color:var(--muted);font-size:var(--text-sm); }
@@ -7,7 +7,7 @@
 .administration-form { display:flex;align-items:flex-end;flex-wrap:wrap;gap:16px; }
 .administration label { display:flex;flex-direction:column;gap:7px;font-size:var(--text-sm); }
 .administration input { border:1px solid var(--line-control);border-radius:var(--radius-pill);background:var(--surface);padding:10px 12px;color:var(--ink);max-width:100%; }
-.administration button { background:var(--accent);color:var(--on-frame);border-radius:var(--radius-pill);padding:10px 16px;font-size:var(--text-sm);transition:background var(--motion-fast),scale var(--motion-press) var(--ease-out); }
+.administration button { background:var(--accent);color:var(--on-frame);border-radius:var(--radius-pill);padding:var(--space-2) var(--space-4);font-size:var(--text-sm);transition:background var(--motion-fast),scale var(--motion-press) var(--ease-out); }
 .administration button:hover { background:var(--accent-hover); }
 .administration button:disabled { opacity:.45;cursor:default; }
 /* Bare inline messages only; :where() keeps these at zero specificity so Notice and component classes win. */
@@ -23,7 +23,7 @@
 .administration-actions { display:flex;gap:10px; }
 .administration .administration-checkbox { flex-direction:row;align-items:center; }
 .administration-checkbox input { width:16px;height:16px;accent-color:var(--accent); }
-@media(max-width:767px){.administration{margin:16px;padding:20px}.administration h1{font-size:var(--text-xl)}.administration-list li{align-items:flex-start;flex-direction:column}.administration-form label{width:100%}.administration-actions{flex-wrap:wrap}}
+@media(max-width:767px){.administration{margin:var(--space-4);padding:var(--space-6) var(--space-4)}.administration h1{font-size:var(--text-xl)}.administration-list li{align-items:flex-start;flex-direction:column}.administration-form label{width:100%}.administration-actions{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.administration button{transition:none}}
 .administration.workspace-surface { background:var(--surface); }
 .administration.workspace-surface header h1 { font-family:var(--font-ui);font-size:clamp(38px,4vw,58px);font-weight:var(--weight-bold);line-height:.95;letter-spacing:-.055em; }
