@@ -9,7 +9,7 @@ import {softHoldsFor} from '../../production/readiness'
 import type {ProductionBrief} from '../../types/production'
 import type {DatesSetArg} from '@fullcalendar/core'
 import {HiOutlinePlus} from 'react-icons/hi2'
-import {allPages,equipmentError,useLiveOrganization,type DatabaseApi} from './live'
+import {allPages,dashboardKey,equipmentError,useLiveOrganization,type DatabaseApi} from './live'
 import type {EquipmentAvailability,EquipmentRecord,EquipmentReservation} from '../../types/equipment'
 import {getCached,setCached} from '../../api/cache'
 import { Button, Field, PageHeader, Select, Notice, Skeleton, ButtonLink } from '../../components/workspace/WorkspaceUI'
@@ -31,10 +31,8 @@ function CalendarWorkspace({api,org,admin}:{api:DatabaseApi;org:string;admin:boo
  const day=usePickedDay()
  const cachedInventory = getCached<EquipmentRecord[]>(`inventory:${org}`)
  const cachedReservations = getCached<{ bookings: EquipmentReservation[] }>(`reservations:${org}`)
- const cachedDashboard = getCached<{ items: EquipmentRecord[]; bookings: EquipmentReservation[] }>(`dashboard:${org}`)
-
- const initialItems = cachedInventory ?? cachedDashboard?.items ?? []
- const initialBookings = cachedReservations?.bookings ?? cachedDashboard?.bookings ?? []
+ const initialItems = cachedInventory ?? getCached<EquipmentRecord[]>(dashboardKey(org,'items')) ?? []
+ const initialBookings = cachedReservations?.bookings ?? getCached<EquipmentReservation[]>(dashboardKey(org,'bookings')) ?? []
 
  const [window,setWindow]=useState<{start:string;end:string}|null>(null),[items,setItems]=useState<EquipmentRecord[]>(initialItems),[bookings,setBookings]=useState<EquipmentReservation[]>(initialBookings),[availability,setAvailability]=useState<EquipmentAvailability[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true),[selected,setSelected]=useState(''),[equipment,setEquipment]=useState(''),[reload,setReload]=useState(0),[now,setNow]=useState(()=>Date.now()),[reservationsFailed,setReservationsFailed]=useState(false)
  const [briefs,setBriefs]=useState<ProductionBrief[]>([]),[confirmed,setConfirmed]=useState(true),[holds,setHolds]=useState(admin)

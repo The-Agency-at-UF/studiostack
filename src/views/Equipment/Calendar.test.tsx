@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import LiveEquipmentCalendar from './Calendar'
 import {setCached} from '../../api/cache'
+import {dashboardKey} from './live'
 const m=vi.hoisted(()=>({availability:vi.fn(),inventory:vi.fn(),reservations:vi.fn(),api:{} as Record<string,unknown>}))
 m.api={inventory:m.inventory,reservations:m.reservations,equipment:()=>({availability:m.availability})}
 vi.mock('./live',async()=>({...await vi.importActual('./live'),useLiveOrganization:()=>({api:m.api,organization:{id:'org'}})}))
@@ -17,6 +18,14 @@ describe('Live equipment calendar',()=>{
    const first=render(<LiveEquipmentCalendar/>);await screen.findByRole('button',{name:'My campaign'});first.unmount()
    render(<LiveEquipmentCalendar/>);expect(screen.getByText('2026-11-01T00:00:00.000Z/timeGridWeek')).toBeInTheDocument()
    await screen.findByRole('button',{name:'My campaign'})
+ })
+ it('keeps equipment and booking names from the Dashboard snapshot when the lists fail to reload',async()=>{
+   setCached(dashboardKey('org','items'),[{id:'camera',name:'Cached camera',equipmentCode:'CAM-9'}])
+   setCached(dashboardKey('org','bookings'),[{...row,name:'Cached campaign'}])
+   m.inventory.mockRejectedValue(new Error('offline'));m.reservations.mockRejectedValue(new Error('offline'))
+   render(<LiveEquipmentCalendar/>)
+   expect(screen.getByRole('option',{name:'Cached camera (CAM-9)'})).toBeInTheDocument()
+   expect(await screen.findByRole('button',{name:'Cached campaign'})).toBeInTheDocument()
  })
  it('loads only the visible window and keeps other borrower details private',async()=>{render(<LiveEquipmentCalendar/>);expect(await screen.findByRole('button',{name:'My campaign'})).toBeInTheDocument();expect(screen.getByRole('button',{name:'Reserved equipment'})).toBeInTheDocument();expect(m.availability).toHaveBeenCalledWith('2026-10-01T00:00:00.000Z','2026-11-08T00:00:00.000Z',undefined)})
  it('links owned bookings to their real reservation and hides that action for foreign bookings',async()=>{const u=userEvent.setup();render(<LiveEquipmentCalendar/>);await u.click(await screen.findByRole('button',{name:'My campaign'}));expect(screen.getByRole('link',{name:/View reservation/})).toHaveAttribute('href','/reservations?reservation=mine');await u.click(screen.getByRole('button',{name:'Reserved equipment'}));expect(screen.queryByRole('link',{name:/View reservation/})).not.toBeInTheDocument();expect(screen.getByLabelText('Selected equipment booking')).toHaveTextContent('Camera')})

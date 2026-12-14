@@ -95,6 +95,7 @@ function FulfillmentWorkspace({subject,operator,api,organizationId,checkInArea,a
     invalidateCache(`reservations:${organizationId}`)
     invalidateCache(`inventory:${organizationId}`)
     invalidateCache(`dashboard:${organizationId}`)
+    invalidateCache(`calendar:${organizationId}`)
     if (receipt.conditions.some(serviceHold)) invalidateCache(`reports:${organizationId}`)
     setRows(value=>value.map(r=>r.id===row.id?row:r));
     setItems(previous=>applyReceipt(previous,receipt))
