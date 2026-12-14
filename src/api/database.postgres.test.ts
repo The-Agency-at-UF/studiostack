@@ -1216,17 +1216,26 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await operator.query(`INSERT INTO app.join_code_attempts(user_id,attempted_at) VALUES($1,${old}),($1,now())`,[profiles.outsider.id])
     const alert=(read:string,status='skipped')=>operator.query(`INSERT INTO app.user_alerts(organization_id,recipient_id,kind,title,message,target_path,dedupe_key,read_at,email_status) VALUES($1,$2,'report_update','Old','Old alert','/reservations/?reservation='||gen_random_uuid(),gen_random_uuid()::text,${read},$3) RETURNING id`,[organizationId,profiles.owner.id,status])
     const purged=(await alert(ancient)).rows[0].id,kept=[(await alert("now()-interval '10 days'")).rows[0].id,(await alert(ancient,'pending')).rows[0].id]
+    const feedback=(created:string,delivery:string|null=null)=>operator.query(`INSERT INTO app.email_feedback_events(id,kind,receipt_hash,delivery_id,created_at) VALUES(gen_random_uuid(),'bounce',repeat('a',64),$1,${created}) RETURNING id`,[delivery]).then(r=>r.rows[0].id as string)
+    const staleFeedback=await feedback("now()-interval '91 days'"),recentFeedback=await feedback("now()-interval '89 days'"),suppressing=await feedback("now()-interval '91 days'")
+    const activeFeedback=await feedback("now()-interval '91 days'",kept[1])
+    const [finished,unresolved]=(await operator.query('SELECT id FROM app.production_outbox ORDER BY id LIMIT 2')).rows.map(r=>r.id as string)
+    const age=(id:string,status:string)=>operator.query("UPDATE app.production_outbox SET status=$2,lease_token=NULL,lease_until=NULL,created_at=now()-interval '91 days' WHERE id=$1",[id,status])
+    await age(finished,'sent');await age(unresolved,'uncertain')
+    await operator.query("INSERT INTO app.email_suppressions(email_hash,reason,event_id) VALUES(encode(sha256(gen_random_uuid()::text::bytea),'hex'),'bounce',$1)",[suppressing])
     const connection=new pg.Client({connectionString})
     try{
       await connection.connect();await connection.query('SET ROLE "studiostack_dev_app"')
       await expect(connection.query('DELETE FROM app.join_code_attempts')).rejects.toMatchObject({code:'42501'})
-      expect(await retentionTask(connection,{})).toEqual({photoUploads:1,joinCodeAttempts:1,readAlerts:1})
-      expect(await retentionTask(connection,{})).toEqual({photoUploads:0,joinCodeAttempts:0,readAlerts:0})
+      expect(await retentionTask(connection,{})).toMatchObject({photoUploads:1,joinCodeAttempts:1,readAlerts:1,productionDeliveries:1,emailFeedback:1})
+      expect(await retentionTask(connection,{})).toEqual({photoUploads:0,joinCodeAttempts:0,readAlerts:0,productionDeliveries:0,bugReportDeliveries:0,emailFeedback:0})
     }finally{await connection.end()}
     expect((await operator.query('SELECT id FROM app.photo_uploads WHERE id=ANY($1::uuid[])',[[expired,recent]])).rows.map(r=>r.id)).toEqual([recent])
     expect((await operator.query('SELECT id FROM app.user_alerts WHERE id=ANY($1::uuid[]) ORDER BY id',[[purged,...kept]])).rows.map(r=>r.id)).toEqual([...kept].sort())
     expect(Number((await operator.query('SELECT count(*) FROM app.join_code_attempts WHERE user_id=$1',[profiles.outsider.id])).rows[0].count)).toBeGreaterThan(0)
     expect((await operator.query("SELECT has_function_privilege('public','app.purge_expired_rows()','EXECUTE') AS public")).rows[0].public).toBe(false)
+    expect((await operator.query('SELECT id FROM app.production_outbox WHERE id=ANY($1::uuid[])',[[finished,unresolved]])).rows.map(r=>r.id)).toEqual([unresolved])
+    expect((await operator.query('SELECT id FROM app.email_feedback_events WHERE id=ANY($1::uuid[]) ORDER BY id',[[staleFeedback,recentFeedback,suppressing,activeFeedback]])).rows.map(r=>r.id)).toEqual([recentFeedback,suppressing,activeFeedback].sort())
   })
   it('accounts: one account per verified email across deleted, moved and already-used sign-ins',async()=>{
     const email=`${randomUUID()}@example.org`,me=(who:Identity)=>repository.execute(who,{operation:'me'}),orgs=(who:Identity)=>repository.execute(who,{operation:'organizations',page:listPage})

@@ -241,7 +241,7 @@ describe('private database Lambda connection check', () => {
 describe('scheduled retention', () => {
   it('runs the fixed purge functions in one transaction and returns the existing counts', async () => {
     const { client } = fixture()
-    const counts = { photoUploads: 1, joinCodeAttempts: 2, readAlerts: 3 }
+    const counts = { photoUploads: 1, joinCodeAttempts: 2, readAlerts: 3, productionDeliveries: 4, bugReportDeliveries: 5, emailFeedback: 6 }
     client.query.mockImplementation(async (sql: string) => ({ rows: sql.includes('purge_expired_rows') ? [counts] : [], rowCount: 0 }))
     expect(await retentionTask(client as unknown as DatabaseClient, {})).toEqual(counts)
     expect(client.query.mock.calls.map(([sql])=>sql)).toEqual([
