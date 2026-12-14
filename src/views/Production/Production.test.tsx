@@ -348,12 +348,16 @@ it('converts a selected pitch into a visible draft with its client account',asyn
 
 it('creates and selects a client inside a brief without saving or discarding other draft edits',async()=>{
  const user=userEvent.setup();renderPreview();await user.click(await screen.findByRole('button',{name:'New brief'}));
- expect(screen.queryByRole('button',{name:'Add client'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('option',{name:'+ Add a new client account…'})).not.toBeInTheDocument();
  await user.selectOptions(screen.getByRole('combobox',{name:'Preview account'}),'preview-reviewer');
  await user.click(await screen.findByRole('button',{name:'New brief'}));
  await user.type(await screen.findByLabelText('Project name * (required)'),'Example unsaved client brief');
- await user.click(screen.getByRole('button',{name:'Add client'}));
- await user.type(screen.getByLabelText('New client account name'),'Example inline client{Enter}');
+ await user.selectOptions(screen.getByLabelText('Client account'),'+ Add a new client account…');
+ const dialog=screen.getByRole('dialog',{name:'Add a client account'});
+ await user.click(within(dialog).getByRole('button',{name:'Create & select client'}));
+ expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a client account name.');
+ await user.type(within(dialog).getByLabelText('Client account name'),'Example inline client{Enter}');
+ await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
  await waitFor(()=>expect(screen.getByLabelText('Client account')).toHaveDisplayValue('Example inline client'));
  expect(screen.getByLabelText('Client * (required)')).toHaveValue('Example inline client');
  expect(screen.getByLabelText('Project name * (required)')).toHaveValue('Example unsaved client brief');

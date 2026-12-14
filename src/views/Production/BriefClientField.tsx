@@ -1,16 +1,17 @@
 import {useEffect,useRef,useState} from 'react'
-import {HiOutlinePlus} from 'react-icons/hi2'
 import type {ProductionClient} from '../../api/production'
 import type {ClientAccount} from '../../types/production'
-import {Select} from '../../components/workspace/WorkspaceUI'
+import {Field,FieldError,Select} from '../../components/workspace/WorkspaceUI'
+import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 
-/** Adds a shared client without leaving or saving the brief being edited. */
+const NEW_CLIENT='__new-client'
+
+/** Adds a shared client from the dropdown without leaving or saving the brief being edited. */
 export default function BriefClientField({clients,value,canAdd,disabled,api,onSelect,onCreated,onCreatingChange}:{onCreatingChange:(creating:boolean)=>void;clients:ClientAccount[];value:string;canAdd:boolean;disabled:boolean;api:ProductionClient;onSelect:(client:ClientAccount|undefined)=>void;onCreated:(client:ClientAccount)=>void}) {
  const [adding,setAdding]=useState(false),[name,setName]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
- const active=useRef(true),pending=useRef(false),focusOnClose=useRef(false),addButton=useRef<HTMLButtonElement>(null)
+ const active=useRef(true),pending=useRef(false)
  useEffect(()=>{active.current=true;return()=>{active.current=false;onCreatingChange(false)}},[onCreatingChange])
- useEffect(()=>{if(!adding&&!busy&&focusOnClose.current){focusOnClose.current=false;addButton.current?.focus()}},[adding,busy])
- function close(){focusOnClose.current=true;setAdding(false);setName('');setError('')}
+ function close(){setAdding(false);setName('');setError('')}
  async function add(){
   if(pending.current||disabled||!canAdd)return
   const trimmed=name.trim()
@@ -23,12 +24,11 @@ export default function BriefClientField({clients,value,canAdd,disabled,api,onSe
   finally{pending.current=false;if(active.current){setBusy(false);onCreatingChange(false)}}
  }
  return <div className="production-brief-client">
-  <div className="production-brief-client-heading"><label htmlFor="brief-client-account">Client account</label>{canAdd&&<button ref={addButton} type="button" className="production-brief-client-add" disabled={disabled||busy} aria-expanded={adding} aria-controls="brief-new-client" onClick={()=>adding?close():setAdding(true)}><HiOutlinePlus aria-hidden="true"/>Add client</button>}</div>
-  <Select id="brief-client-account" value={value} disabled={disabled||busy} onChange={e=>onSelect(clients.find(c=>c.id===e.target.value))}><option value="">Choose an account or enter a client below</option>{clients.filter(c=>!c.deletedAt||c.id===value).map(c=><option key={c.id} value={c.id}>{c.name}{c.deletedAt?' (Deleted)':''}</option>)}</Select>
-  {adding&&<div id="brief-new-client" className="production-brief-client-editor" role="group" aria-label="New client account">
-   <label>New client account name<input autoFocus value={name} disabled={disabled||busy} maxLength={160} autoComplete="organization" aria-invalid={Boolean(error)} aria-describedby={error?'brief-new-client-error':undefined} onChange={e=>{setName(e.target.value);setError('')}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void add()}else if(e.key==='Escape'){e.preventDefault();if(!busy)close()}}}/></label>
-   <div className="production-brief-client-actions"><button type="button" className="production-primary" disabled={disabled||busy} onClick={()=>void add()}>{busy?'Adding client…':'Create & select client'}</button><button type="button" disabled={busy} onClick={close}>Cancel</button></div>
-   {error&&<p id="brief-new-client-error" role="alert">{error}</p>}
-  </div>}
+  <label htmlFor="brief-client-account">Client account</label>
+  <Select id="brief-client-account" value={value} disabled={disabled||busy} onChange={e=>{if(e.target.value===NEW_CLIENT)setAdding(true);else onSelect(clients.find(c=>c.id===e.target.value))}}><option value="">Choose an account or enter a client below</option>{clients.filter(c=>!c.deletedAt||c.id===value).map(c=><option key={c.id} value={c.id}>{c.name}{c.deletedAt?' (Deleted)':''}</option>)}{canAdd&&<option value={NEW_CLIENT}>+ Add a new client account…</option>}</Select>
+  {adding&&<ConfirmDialog title="Add a client account" description="Client accounts are shared across your organization. The new client is selected on this brief, and your other brief changes stay as they are." confirmLabel="Create & select client" busyLabel="Adding client…" tone="default" busy={busy} onCancel={close} onConfirm={()=>void add()}>
+   <Field label="Client account name"><input value={name} disabled={busy} maxLength={160} autoComplete="organization" aria-invalid={Boolean(error)} aria-describedby={error?'brief-new-client-error':undefined} onChange={e=>{setName(e.target.value);setError('')}}/></Field>
+   {error&&<FieldError id="brief-new-client-error"><span role="alert">{error}</span></FieldError>}
+  </ConfirmDialog>}
  </div>
 }
