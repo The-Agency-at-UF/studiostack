@@ -28,7 +28,7 @@
 .equipment-scan-feedback[data-kind=alert] { color:var(--danger); }
 .equipment-condition-row { border-bottom:1px solid var(--line);padding:12px 0 22px;display:grid;gap:14px; }
 .equipment-condition-row small,.equipment-history small { display:block;color:var(--muted);font-size:var(--text-xs);margin-top:5px; }
-.equipment-condition-row textarea { border:1px solid var(--line-control);padding:12px;min-height:88px;resize:vertical; }
+.equipment-condition-row textarea { border:1px solid var(--line-control);padding:var(--space-3);min-height:88px;resize:vertical; }
 .equipment-history li { border-bottom:1px solid var(--line);padding:16px 0;font-size:var(--text-sm); }
 .equipment-history li.is-sending { opacity:.6; }
 .equipment-history p { margin-top:12px; }
@@ -36,7 +36,7 @@
 @media(max-width:1023px){.equipment-handoff-layout{grid-template-columns:1fr}}
 .equipment-report-description { white-space:pre-wrap;font-size:var(--text-sm);margin:16px 0;overflow-wrap:anywhere; }
 .equipment-report-inspector h3 { font-weight:600;margin:18px 0 12px;font-size:var(--text-sm); }
-.equipment-report-inspector textarea { border:1px solid var(--line-control);padding:12px;min-height:100px;resize:vertical; }
+.equipment-report-inspector textarea { border:1px solid var(--line-control);padding:var(--space-3);min-height:100px;resize:vertical; }
 .equipment-report-inspector .equipment-photo { display:block;width:100%;aspect-ratio:4/3;max-height:none;object-fit:cover;margin:var(--space-4) 0;border-radius:var(--radius-panel);background:var(--surface-subtle); }
 .equipment-layout:has(.equipment-report-inspector) { grid-template-columns:minmax(0,1fr) minmax(300px,460px); }
 @media(max-width:1023px){.equipment-layout:has(.equipment-report-inspector){grid-template-columns:1fr}}
