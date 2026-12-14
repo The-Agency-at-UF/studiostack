@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useId, useRef } from 'react'
+import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { closeWithExit } from './closeWithExit'
 
@@ -20,9 +21,11 @@ type ConfirmDialogProps = {
   returnFocus?: () => HTMLElement | null | undefined
   onCancel: () => void
   onConfirm: () => void
+  /** Fields asked for before confirming (e.g. a name). The first input gets focus; Enter in it confirms. */
+  children?: ReactNode
 }
 
-export default function ConfirmDialog({ title, description, subject, confirmLabel, cancelLabel = 'Cancel', busy = false, busyLabel, tone = 'danger', returnFocus, onCancel, onConfirm }: ConfirmDialogProps) {
+export default function ConfirmDialog({ title, description, subject, confirmLabel, cancelLabel = 'Cancel', busy = false, busyLabel, tone = 'danger', returnFocus, onCancel, onConfirm, children }: ConfirmDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const fallback = useRef(returnFocus)
@@ -36,7 +39,8 @@ export default function ConfirmDialog({ title, description, subject, confirmLabe
     const element = dialog.current!
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
     element.showModal()
-    cancel.current?.focus()
+    const field = element.querySelector('input')
+    if (field) field.focus(); else cancel.current?.focus()
     return () => {
       element.close()
       const target = trigger?.isConnected ? trigger : fallback.current?.()
@@ -54,6 +58,7 @@ export default function ConfirmDialog({ title, description, subject, confirmLabe
       <h2 id={`${id}-title`}>{title}</h2>
       {subject && <p id={`${id}-subject`} className="ws-confirm-subject">{subject}</p>}
       <p id={`${id}-description`}>{description}</p>
+      {children && <div className="ws-confirm-fields" onKeyDown={event => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement) { event.preventDefault(); if (!busyNow.current) onConfirm() } }}>{children}</div>}
     </div>
     <div className="ws-confirm-actions">
       <button ref={cancel} type="button" disabled={busy} onClick={dismiss}>{cancelLabel}</button>

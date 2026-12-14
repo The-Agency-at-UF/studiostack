@@ -291,12 +291,6 @@
 .production-attachments ul.production-resource-list li { display:block; }
 
 .production-brief-client { display:flex; flex-direction:column; gap:var(--space-2); min-width:0; }
-.production-brief-client-heading { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); }
-.production-page .production-brief-client-add { display:inline-flex; align-items:center; gap:var(--space-1); color:var(--accent); border:0; padding:var(--space-1) var(--space-2); white-space:nowrap; }
-.production-brief-client-add svg { width:var(--space-4); height:var(--space-4); }
-.production-brief-client-editor { display:flex; flex-direction:column; gap:var(--space-3); padding:var(--space-3) 0; }
-.production-brief-client-actions { display:flex; flex-wrap:wrap; gap:var(--space-2); }
-.production-brief-client-editor p { margin:0; color:var(--danger); font-size:var(--text-sm); }
 
 .production-brief-downloads { padding-block:var(--space-1); margin-bottom:var(--space-6); scroll-margin-top:var(--space-6); }
 .production-brief-downloads summary { cursor:pointer; font-weight:var(--weight-medium); line-height:var(--control-height); }

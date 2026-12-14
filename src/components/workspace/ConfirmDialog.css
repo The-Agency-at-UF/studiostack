@@ -61,3 +61,9 @@
 .ws-feedback-icon.is-error { color: var(--danger); }
 .ws-feedback-trigger { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); border: 0; background: transparent; color: inherit; font: inherit; font-weight: var(--weight-medium); cursor: pointer; }
 .ws-feedback-trigger svg { width: var(--icon-md); height: var(--icon-md); }
+.ws-confirm-fields { margin-top: var(--space-5); }
+.ws-confirm-fields input { width: 100%; min-height: var(--control-height); padding: var(--space-2) var(--space-4); border: 1px solid var(--line-control); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--text-sm); caret-color: var(--accent); }
+.ws-confirm-fields input:focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
+.ws-confirm-fields input[aria-invalid=true] { border-color: var(--danger); }
+.ws-confirm-fields .ws-field-error { margin: 0; }
+@media (max-width: 767px) { .ws-confirm-fields input { font-size: var(--text-base); } }
