@@ -10,7 +10,7 @@ The verified UF email address is the approved sender for now. SES production acc
 
 ## Database and secrets
 
-RDS backups and point-in-time recovery protect database records. Restore to a separate private cluster first, verify the recovery time, schema, permissions and data, and separately review an application cutover. Do not overwrite the existing cluster or casually reverse applied migrations. RDS backups do not include uploaded object contents.
+RDS backups and point-in-time recovery protect database records. Restore to a separate private RDS instance first, verify the recovery time, schema, permissions and data, and separately review an application cutover. Do not overwrite the existing instance or casually reverse applied migrations. RDS backups do not include uploaded object contents.
 
 The application reads its restricted database login from Secrets Manager and refreshes cached credentials. Automatic rotation of that application credential is **not configured**. The RDS master secret is a separate credential and its rotation does not rotate the application login. Do not change only one side of the application credential: doing so can make the app unavailable. Use a reviewed, tested coordinated rotation with a rollback plan, least privilege, and no master-secret access for the runtime. Preserve the previous working secret version until the new login is confirmed and recovery is planned.
 

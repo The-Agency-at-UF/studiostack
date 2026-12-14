@@ -23,7 +23,7 @@ The feature is developed and verified in development first. No production migrat
 ## Release procedure
 
 1. Pin the reviewed commit and run typecheck, lint, unit/UI tests, disposable PostgreSQL tests and the production build. Review schema and role changes.
-2. Record current production Lambda code/configuration, API routes, CORS and resource policies for rollback. Verify production backup retention and restore a recent backup to a separate private cluster if recovery has not been tested.
+2. Record current production Lambda code/configuration, API routes, CORS and resource policies for rollback. Verify production backup retention and restore a recent backup to a separate private RDS instance if recovery has not been tested.
 3. Generate fresh packages and route/grant templates. Obtain explicit production rollout authorization. The existing generic production migration requires `--apply --allow-production`; the development deployment scripts intentionally refuse production.
 4. Apply reviewed migrations and production grants using temporary maintenance credentials over the existing private network. Remove the maintenance function/role and endpoint master-secret permissions in a `finally` cleanup. Never give runtime master-secret access.
 5. Deploy the production API Lambda and JWT routes with explicit production API/pool/client IDs; preserve unrelated Lambda configuration/routes. Do not install the old connection-only package over the API runtime.
@@ -33,7 +33,7 @@ The feature is developed and verified in development first. No production migrat
 
 ## Rollback and operating limits
 
-Prefer rolling application code forward. If rolling back, keep the additive tables/history and disable the decision signal/recovery schedule before reverting API/frontend code. Restore prior Lambda/API configuration only from recorded evidence. Do not drop new tables or reverse a production schema change casually. Any database restore uses a new private cluster and requires a separately reviewed cutover; S3 object recovery is separate.
+Prefer rolling application code forward. If rolling back, keep the additive tables/history and disable the decision signal/recovery schedule before reverting API/frontend code. Restore prior Lambda/API configuration only from recorded evidence. Do not drop new tables or reverse a production schema change casually. Any database restore uses a new private RDS instance and requires a separately reviewed cutover; S3 object recovery is separate.
 
 Review the account's low Lambda concurrency quota, dev throttles and database connection limits before production traffic. The database currently opens/closes one connection per operation. Monitor connection pressure, API latency, pending/uncertain delivery age, Lambda errors, object growth and actual service costs. CloudWatch alarms are created without an invented notification recipient; attach the approved operational destination before launch.
 

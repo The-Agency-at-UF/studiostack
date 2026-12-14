@@ -29,19 +29,24 @@ This folder is the starting point for product, design, and historical StudioStac
 
 The active application lives in the repository root.
 
-## Database foundation
+## Database and operations
 
-- [Aurora environments, credentials and identity/group schema](aurora-databases.md)
+- [Database environments: Aurora dev, RDS prod](aurora-databases.md)
+- [Operations and recovery runbook](operations-runbook.md)
+- [Copy production into dev](dev-prod-copy.md)
 - [Private database Lambda connection foundation](database-lambda-deployment.md)
-
-- [Authenticated database API MVP](database-api.md)
-
+- [Authenticated database API](database-api.md)
 - [Organization-scoped private photo extension](private-photos.md)
-
+- [S3 photo integration](s3-photos.md)
 - [Dev-only deployment, verification and restore drill](dev-rollout.md)
+- [Forensic application and business logic audit](forensic-logic-audit.md)
 
-## Account and inventory previews
+## Workspace and equipment
 
+- [The Agency workspace](agency-workspace.md)
+- [Production planning and equipment workflow](production-planning.md)
+- [Gear station rollout and field check](gear-station.md)
+- [Local preview](local-preview.md)
 - [Organization/account preview](organization-preview.md)
 - [Inventory QR and photo capture](inventory-capture.md)
 - [Cognito login and provider readiness](login.md)
