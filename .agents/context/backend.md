@@ -1,7 +1,5 @@
 # StudioStack Backend & Data Invariants (Never Cut)
 
-Read this before modifying `src/auth/`, `src/api/`, `backend/`, `infra/`, `scripts/`, or scanner/upload workflows.
-
 ## Session & Tenant Isolation
 - Preserve Cognito token verification and shared-device expiry in `src/auth/{cognito,sharedDevice}.ts`.
 - Preserve API identity, token issuer, client, use, expiry, subject, and scope checks in `backend/database/api.ts`.
@@ -23,7 +21,8 @@ Read this before modifying `src/auth/`, `src/api/`, `backend/`, `infra/`, `scrip
 ## Database Integrity
 - Keep applied migrations immutable and checksum-verified (`backend/database/migrations.ts`).
 - Preserve production target verification (`scripts/production-database.ts`) and the production write fence (`assertProductionWritesOpen` in `scripts/configure-production-capacity.ts`).
+- Scripts that change production are dry runs by default and need an explicit flag. New ones call `guardProductionApply()` (`scripts/prod-aws.ts`) first, which requires exactly `--apply-prod` and the production AWS account. Production web publishes go through `.github/workflows/release-production.yml`.
+- Production is the RDS instance `studiostack-prod-pg`; dev is the Aurora cluster `studiostack-dev-db`. The Aurora prod cluster `studiostack-prod-db` is deleted; never target it.
 
-## Backend Verification
-- Standard: `npm run lint`, `npm run typecheck`, `npm run typecheck:aws`, `npm test`
-- Database / auth / storage: `npm run test:database`, `npx vitest run src/api/photo-storage.test.ts src/api/dev-auth.test.ts`, and `npm run test:database:postgres` (disposable Docker PostgreSQL 17)
+## Extra Verification
+For SQL, RLS, storage or auth changes, also run `npm run test:database:postgres` (disposable Docker PostgreSQL 17). The rest of the database suite already runs in `npm test`.
