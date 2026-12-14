@@ -1,7 +1,7 @@
 'use client'
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {useRouter} from 'next/navigation'
-import {allPages,equipmentError,useLiveOrganization,type DatabaseApi} from './live'
+import {allPages,dashboardKey,equipmentError,useLiveOrganization,type DatabaseApi} from './live'
 import type {AppAlert} from '../../types/alerts'
 import {getCached,setCached,invalidateCache} from '../../api/cache'
 import {Skeleton,LoadError,Notice,Button} from '../../components/workspace/WorkspaceUI'
@@ -16,9 +16,9 @@ function AlertsWorkspace({api,org}:{api:DatabaseApi;org:string}){
  const router=useRouter(),client=useMemo(()=>api.alerts(org),[api,org])
  const cacheKey = `alerts:${org}`
  const cached = getCached<CachedAlerts>(cacheKey)
- const cachedDashboard = getCached<{ alerts: AppAlert[] }>(`dashboard:${org}`)
+ const cachedDashboard = getCached<AppAlert[]>(dashboardKey(org,'alerts'))
 
- const initialRows = cached?.rows ?? cachedDashboard?.alerts ?? []
+ const initialRows = cached?.rows ?? cachedDashboard ?? []
 
  const [rows,setRows]=useState<AppAlert[]>(initialRows),[loading,setLoading]=useState(!cached && !cachedDashboard),[pending,setPending]=useState<ReadonlySet<string>>(()=>new Set()),[error,setError]=useState(''),[unreadOnly,setUnread]=useState(false)
  const load=useCallback(async()=>({rows:await allPages(after=>client.list(after))}),[client])

@@ -6,6 +6,8 @@ import {createDatabaseApiClient,DatabaseApiClientError} from '../../api/database
 import {serverMessage,type FailureKind} from '../../api/errorText'
 import {authConfiguration} from '../../auth/cognito'
 export {allPages} from '../../api/scoped'
+/** The one cache key per Dashboard section: Dashboard writes these arrays, Calendar and Alerts read them as fallbacks. */
+export const dashboardKey=(org:string,section:'items'|'bookings'|'reports'|'alerts')=>`dashboard:${org}:${section}`
 export type DatabaseApi=ReturnType<typeof createDatabaseApiClient>
 export function useLiveOrganization(){const session=useAppSession(),organization=session.organizations?.find(o=>o.id===session.selectedOrganizationId)??session.organizations?.[0]
   const api=useMemo(()=>session.mode==='authenticated'&&session.getAccessToken?createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:session.getAccessToken}):null,[session.mode,session.getAccessToken])
