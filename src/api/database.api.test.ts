@@ -204,6 +204,30 @@ describe('tenant authorization and atomic repository operations', () => {
     expect(insert[0]).not.toMatch(/SET[^]*email\s*=/)
     expect(insert[1]).not.toContain('someone@example.org')
   })
+  it('finalizes a photo with no transaction open, then marks only a pending row ready', async () => {
+    let open = 0, status = 'pending'
+    const statements: string[] = []
+    const query = vi.fn(async (sql: string) => {
+      statements.push(sql)
+      if (sql.startsWith('BEGIN')) open++
+      if (sql === 'COMMIT' || sql === 'ROLLBACK') open--
+      let rows: unknown[] = []
+      if (sql.includes('FROM app.users WHERE') || sql.startsWith('INSERT INTO app.users')) rows = [user]
+      else if (sql.includes('SELECT m.role FROM')) rows = [{ role: 'admin' }]
+      else if (sql.includes('FROM app.photo_uploads WHERE')) rows = [{ id: itemId, uploadedBy: userId, stagingKey: 'staging/x', contentType: 'image/jpeg', inputSize: 10, status, expiresAt: new Date(now + 60000).toISOString(), finalizationStartedAt: null }]
+      return { rows, rowCount: rows.length }
+    })
+    const finalize = vi.fn(async () => { expect(open).toBe(0); return { key: `photos/${org}/${itemId}.jpg`, width: 8, height: 6, size: 40, sha256: 'a'.repeat(64) } })
+    const database = { withClient: async (operation: (client: { query: typeof query }) => Promise<unknown>) => operation({ query }) } as unknown as Pick<ReturnType<typeof createDatabase>, 'withClient'>
+    const repository = createApiRepository(database, () => now, { finalize } as never)
+    expect(await repository.execute(identity, { operation: 'completePhoto', organizationId: org, photoId: itemId })).toEqual({ photoId: itemId, width: 8, height: 6, size: 40 })
+    expect(finalize).toHaveBeenCalledOnce()
+    expect(statements.filter(sql => sql.startsWith('BEGIN'))).toHaveLength(2)
+    expect(statements.find(sql => sql.startsWith('UPDATE app.photo_uploads SET status'))).toContain('AND status = $9')
+    status = 'ready'; finalize.mockClear()
+    await repository.execute(identity, { operation: 'completePhoto', organizationId: org, photoId: itemId })
+    expect(finalize).not.toHaveBeenCalled()
+  })
   it('restricts regular reservation lists to the caller', async () => {
     const { repository, query } = repoFixture()
     await repository.execute(identity, { operation: 'reservations', organizationId: org, page: { limit: 50, after: null } })
