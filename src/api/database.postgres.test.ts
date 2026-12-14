@@ -1610,7 +1610,8 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const payload = {version:checkedOut.version,requestId:randomUUID(),location:onCampus,conditions:items.map(i=>({equipmentId:i.id,label:i.equipmentCode,condition:'damaged',notes}))}
     expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThanOrEqual(384*1024)
     await expect(workflow(owner,r.id,'return',payload)).resolves.toMatchObject({fulfillmentStatus:'returned'})
-    const history = await workflow<ApiPage<{kind:string;details:{conditions?:{notes:string}[]}}>>(owner,r.id,'activity',undefined,'GET')
+    // 50 damaged items add 50 report events, so the default page of 50 can miss 'returned' (ids sort randomly).
+    const history = await workflow<ApiPage<{kind:string;details:{conditions?:{notes:string}[]}}>>(owner,r.id,'activity',undefined,'GET',{limit:'100'})
     expect(history.items.find(event=>event.kind==='returned')?.details.conditions).toEqual(items.map(()=>expect.objectContaining({notes})))
   })
   it('LOGIC-006 and LOGIC-007: a pending provider deletion blocks profile reuse and prunes former Production roles', async () => {
