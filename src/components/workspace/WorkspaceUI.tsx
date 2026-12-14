@@ -1,6 +1,7 @@
 import { TabPill } from './TabPill'
 import { tabId, tabKeys, tabsPanelId } from './tabs'
 import Link from 'next/link'
+import { forwardRef } from 'react'
 import { SwapText } from './SwapText'
 import type { ButtonHTMLAttributes, ComponentProps, HTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 
@@ -10,9 +11,9 @@ export function PageHeader({ title, actions }: { title: string; actions?: ReactN
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-solid' | 'quiet' | 'link'
 const buttonClass = (variant: ButtonVariant, className: string) => `ws-button ws-button-${variant} ${className}`.trim()
 /** The one button primitive. Use variant="primary" for the single main action of a view. */
-export function Button({ variant = 'secondary', className = '', type = 'button', children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
-  return <button type={type} className={buttonClass(variant, className)} {...props}>{typeof children === 'string' ? <SwapText>{children}</SwapText> : children}</button>
-}
+export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }>(function Button({ variant = 'secondary', className = '', type = 'button', children, ...props }, ref) {
+  return <button ref={ref} type={type} className={buttonClass(variant, className)} {...props}>{typeof children === 'string' ? <SwapText>{children}</SwapText> : children}</button>
+})
 export { SwapText }
 /** A "see everything" link beside a section heading; its chevron opens into an arrow on hover and focus. */
 export function MoreLink({ children, ...props }: ComponentProps<typeof Link>) {
