@@ -52,7 +52,6 @@
 .rsv-filters .ws-field { flex:1 1 20ch; min-width:0; }
 .rsv-filters .rsv-filter-search { flex:2 1 32ch; }
 .rsv .rsv-filters .rsv-input { height:var(--control-height); font-size:var(--text-sm); }
-.rsv-filters .ws-select { appearance:none; width:100%; padding-inline:var(--space-3) var(--space-8); background-image:var(--ws-chevron); text-overflow:ellipsis; }
 .rsv-filters .rsv-link { min-height:var(--control-height); }
 .rsv-day { margin-bottom:var(--space-6); }
 .rsv-day h2 { font-size:var(--text-sm); font-weight:var(--weight-bold); color:var(--muted); margin:0 0 var(--space-2) var(--space-1); letter-spacing:0; }
