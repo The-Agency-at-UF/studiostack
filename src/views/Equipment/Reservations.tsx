@@ -3,6 +3,7 @@ import {reservationInstants,reservationLocalTime as localTime} from '../../equip
 import { TabPill } from '../../components/workspace/TabPill'
 import {Select,Skeleton,Notice,Button,Field} from '../../components/workspace/WorkspaceUI'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
+import {SearchableSelect} from '../../components/workspace/SearchableSelect'
 import {useUnsavedGuard} from '../../components/workspace/useUnsavedGuard'
 import {tabKeys} from '../../components/workspace/tabs'
 import {DatabaseApiClientError} from '../../api/database'
@@ -177,18 +178,8 @@ function ReservationWorkspace({api,organizationId,admin,create}:{api:DatabaseApi
         <Field label="Search" className="rsv-filter-search">
           <input type="search" className="rsv-input" value={search} placeholder="Booking or equipment name" onChange={e=>setSearch(e.target.value)}/>
         </Field>
-        <Field label="Equipment">
-          <Select value={equipmentFilter} onChange={e=>setEquipmentFilter(e.target.value)}>
-            <option value="">All equipment</option>
-            {inventory.map(i=><option key={i.id} value={i.id}>{i.name} ({i.equipmentCode})</option>)}
-          </Select>
-        </Field>
-        <Field label="Client account">
-          <Select value={clientFilter} onChange={e=>setClientFilter(e.target.value)}>
-            <option value="">All client accounts</option>
-            {clients.map(c=><option key={c.id} value={c.id}>{c.name}{c.deletedAt?' (Deleted)':''}</option>)}
-          </Select>
-        </Field>
+        <SearchableSelect label="Equipment" allLabel="All equipment" placeholder="Search equipment" value={equipmentFilter} onChange={setEquipmentFilter} options={inventory.map(i=>[i.id,`${i.name} (${i.equipmentCode})`])}/>
+        <SearchableSelect label="Client account" allLabel="All client accounts" placeholder="Search client accounts" value={clientFilter} onChange={setClientFilter} options={clients.map(c=>[c.id,`${c.name}${c.deletedAt?' (Deleted)':''}`])}/>
         {filtered&&<button type="button" className="rsv-link" onClick={()=>{setSearch('');setEquipmentFilter('');setClientFilter('')}}>Clear filters</button>}
       </div>
       <div id="rsv-panel" role="tabpanel" aria-labelledby={`rsv-tab-${tab}`}>
