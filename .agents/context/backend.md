@@ -22,7 +22,7 @@ Read this before modifying `src/auth/`, `src/api/`, `backend/`, `infra/`, `scrip
 
 ## Database Integrity
 - Keep applied migrations immutable and checksum-verified (`backend/database/migrations.ts`).
-- Preserve production target verification and cutover write fences (`scripts/production-database.ts`, `scripts/cutover-prod-to-rds.ts`).
+- Preserve production target verification (`scripts/production-database.ts`) and the production write fence (`assertProductionWritesOpen` in `scripts/configure-production-capacity.ts`).
 
 ## Backend Verification
 - Standard: `npm run lint`, `npm run typecheck`, `npm run typecheck:aws`, `npm test`
