@@ -16,8 +16,8 @@
 
 Use existing house primitives and repository invariants before writing new abstractions, raw HTML controls, or adding dependencies. To keep session context lean, read only the relevant reference file(s) before editing:
 
-- **Frontend / UI / CSS (`app/`, `src/components/`, `src/views/`, `src/styles/`):** Read `.agents/context/frontend.md` plus `.agents/skills/gradientdeck/SKILL.md` (`references/extend.md`, `references/craft.md`).
+- **Frontend / UI / CSS (`app/`, `src/components/`, `src/views/`, `src/styles/`):** Read `.agents/context/frontend.md`. For design work use the project's gradientdeck skill, not `impeccable` (its documenter rewrites `DESIGN.md`).
 - **Auth / API / Backend / DB / Scanner / Storage (`src/auth/`, `src/api/`, `backend/`, `infra/`, `scripts/`):** Read `.agents/context/backend.md`.
 - **Refactors, cleanup passes, or touching Accounts/Production/Equipment views:** Read `.agents/context/drift.md`.
 
-Standard verification before finishing: `npm run lint`, `npm run typecheck`, `npm run typecheck:aws`, `npm test`, `npm run build` (plus `npm run test:integration` for UI flows and the database test suite in `.agents/context/backend.md` for SQL/RLS/storage/auth changes).
+Standard verification before finishing (matches CI): `npm run lint`, `npm run typecheck`, `npm run typecheck:aws`, `npm test` (includes integration and database tests), `npm run build`. For SQL/RLS/storage/auth changes, also run the extra check in `.agents/context/backend.md`.

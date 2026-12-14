@@ -64,14 +64,6 @@ If the licensed Gentona files are unavailable, use a documented web-safe substit
 
 The approved October 30, 2026 overhaul uses a black navigation frame and calm white operational surfaces. `DESIGN.md` records the product direction. `src/styles/tokens.css` is the shared source of truth; `src/styles/workspace.css` applies it to current and legacy route surfaces.
 
-| Token | Value | Use |
-| --- | --- | --- |
-| `--frame` | `#000000` | Navigation and authentication brand panel |
-| `--surface` | `#FFFFFF` | Working surfaces |
-| `--paper` | `#F5F5F7` | Neutral canvas |
-| `--ink` | `#19171E` | Operational text |
-| `--accent` | `#5302D8` | Primary actions and selected views |
-| `--accent-light` | `#AB9BFF` | Active markers and focus on black |
-| `--accent-soft` | `#F0EBFF` | Subtle selection and information backgrounds |
+Token names and values live only in `src/styles/tokens.css`; this document does not copy them. The frame is black, working surfaces are white on a cool neutral canvas, and `#5302D8` / `#AB9BFF` carry actions and focus.
 
-The neutral and semantic shades are product choices, not new official Agency colors. Red retains error/destructive meaning, while success and warning have explicit text labels. Gentona remains preferred; no licensed font files are supplied, so the application consistently uses the documented Franklin Gothic/Arial fallback. Gradients are limited to the authentication brand area. Routine workspaces do not use decorative blobs, graph-paper backgrounds or offset shadows.
+The neutral and semantic shades are product choices, not new official Agency colors. Red retains error/destructive meaning, while success and warning have explicit text labels. Gentona remains preferred; no licensed font files are supplied, so the workspace consistently uses the documented Franklin Gothic/Arial fallback (the public `/about` site's exception is recorded in `DESIGN.md`). Gradients are limited to the authentication brand area. Routine workspaces do not use decorative blobs, graph-paper backgrounds or offset shadows.
