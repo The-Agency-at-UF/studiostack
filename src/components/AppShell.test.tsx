@@ -9,7 +9,7 @@ import PasswordForm from '../views/LogIn/PasswordForm'
 import { useAppSession } from '../context/AppSessionContext'
 
 const mocks = vi.hoisted(() => ({
-  passwordSignIn:vi.fn(), pathname: '/login/', push: vi.fn(), replace: vi.fn(), finish: vi.fn(), me:vi.fn(),register: vi.fn(), organizations: vi.fn(),restore:vi.fn(),
+  passwordSignIn:vi.fn(), pathname: '/login/', push: vi.fn(), replace: vi.fn(), finish: vi.fn(), me:vi.fn(),register: vi.fn(), organizations: vi.fn(),reservations:vi.fn(),restore:vi.fn(),
   preview: false, clear: vi.fn(), forget:vi.fn(),token: vi.fn(), storedSession: null as { token: string; user: { label: string; subject: string; expiresAt: number } } | null,
 }))
 vi.mock('next/navigation', () => ({ usePathname: () => mocks.pathname, useRouter: () => ({ push: mocks.push, replace: mocks.replace }) }))
@@ -23,7 +23,7 @@ vi.mock('../auth/cognito', () => ({
   enterPreview: () => { mocks.preview = true }, signInUrl: vi.fn(), logoutUrl: () => 'https://provider.example.test/logout',
 }))
 vi.mock('../auth/password', () => ({passwordSignIn:mocks.passwordSignIn,passwordError:()=> 'Email or password is incorrect.',passwordRules:()=>true}))
-vi.mock('../api/database', () => ({ DatabaseApiClientError: class extends Error {constructor(public status:number){super('API error')}}, createDatabaseApiClient: () => ({me:mocks.me, register: mocks.register, organizations: mocks.organizations }) }))
+vi.mock('../api/database', () => ({ DatabaseApiClientError: class extends Error {constructor(public status:number){super('API error')}}, createDatabaseApiClient: () => ({me:mocks.me, register: mocks.register, organizations: mocks.organizations, reservations: mocks.reservations }) }))
 function Controls() {
   const session = useAppSession()
   return <><output>{session.mode}/{session.email}/{String(session.isAdmin)}/{session.getAccessToken ? 'token' : 'no-token'}</output>
@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.clearAllMocks(); mocks.pathname = '/login/'; mocks.preview = false; mocks.storedSession = null
   localStorage.clear(); window.history.replaceState(null, '', '/login/')
   sessionStorage.clear();mocks.restore.mockImplementation(async()=>mocks.storedSession?.user??null)
-  mocks.me.mockResolvedValue({}); mocks.register.mockResolvedValue({}); mocks.organizations.mockResolvedValue({ items: [{ id: 'org-1', name: 'Studio', role: 'member' }] })
+  mocks.me.mockResolvedValue({}); mocks.register.mockResolvedValue({}); mocks.organizations.mockResolvedValue({ items: [{ id: 'org-1', name: 'Studio', role: 'member' }] }); mocks.reservations.mockResolvedValue({ items: [], nextCursor: null })
   mocks.finish.mockResolvedValue({ label: 'member@example.test', subject: 'member-subject', expiresAt: Date.now() + 900_000 })
 })
 afterEach(cleanup)
@@ -52,6 +52,16 @@ describe('Session boundary', () => {
       expect(screen.queryByText('Opening StudioStack…')).not.toBeInTheDocument()
     }
     expect(mocks.me).toHaveBeenCalledTimes(1);expect(mocks.organizations).toHaveBeenCalledTimes(1)
+  })
+  it('counts overdue reservations once instead of on every route change',async()=>{
+    mocks.pathname='/'
+    mocks.storedSession={token:'saved-token',user:{label:'member@example.test',subject:'member',expiresAt:Date.now()+900000}}
+    const view=render(<AppShell><Controls/></AppShell>)
+    await screen.findByText('authenticated/member@example.test/false/token')
+    await vi.waitFor(()=>expect(mocks.reservations).toHaveBeenCalledTimes(1))
+    for(const route of ['/reservations/','/check-in-out/','/calendar/','/']){mocks.pathname=route;view.rerender(<AppShell><Controls/></AppShell>)}
+    await act(async()=>{await Promise.resolve()})
+    expect(mocks.reservations).toHaveBeenCalledTimes(1)
   })
   it('never turns old local admin flags into an authenticated session', async () => {
     localStorage.setItem('email', 'old@example.test'); localStorage.setItem('isAdmin', 'true')

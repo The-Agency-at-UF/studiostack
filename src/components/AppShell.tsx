@@ -37,9 +37,9 @@ async function loadAccount(user:SignedInUser):Promise<Boot>{
 function takeReturnPath(){const value=sessionStorage.getItem('studiostack.return');sessionStorage.removeItem('studiostack.return');if(!value||value.length>2048)return null;try{const url=new URL(value,window.location.origin);return url.origin===window.location.origin&&!url.pathname.startsWith('//')&&url.pathname!=='/login/'&&url.pathname!=='/login'?url.pathname+url.search+url.hash:null}catch{return null}}
 const BugReportPopup = dynamic(() => import('./BugReportPopup'), { ssr: false })
 
-/** Rendered inside the session provider so the sidebar can count overdue reservations; recounts on each navigation. */
+/** Rendered inside the session provider so the sidebar can count overdue reservations. */
 function WorkspaceHeader(props: Omit<ComponentProps<typeof Header>, 'overdueReservations'>) {
-  const overdue = useOverdueReservations(usePathname() ?? undefined)
+  const overdue = useOverdueReservations()
   return <Header {...props} overdueReservations={overdue} />
 }
 
@@ -58,11 +58,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const loginPage = pathname === '/login' || pathname === '/login/'
   // Onboarding uses the sign-in frame, so it renders without the workspace header.
   const welcomePage = pathname === '/welcome' || pathname === '/welcome/'
-  const loginPageRef = useRef(loginPage)
+  const loginPageRef = useRef(loginPage), pathnameRef = useRef(pathname)
   loginPageRef.current = loginPage
+  pathnameRef.current = pathname
   const [mode, setMode] = useState<Mode>('signed-out')
   const [previewPersonId,setPreviewPerson]=useState(()=>availablePreviewPerson(readPreview('studiostack.preview.person',()=>defaultPreviewPerson))),[previewRevision,setPreviewRevision]=useState(0)
-  const choosePreviewPerson=useCallback((id:string)=>{const identity=previewIdentity(id);writePreview('studiostack.preview.person',id);invalidateCache();setPreviewPerson(id);if(identity.status!=='active')router.push('/welcome/');else if(pathname==='/welcome'||pathname==='/welcome/')router.push('/')},[router,pathname])
+  const choosePreviewPerson=useCallback((id:string)=>{const identity=previewIdentity(id);writePreview('studiostack.preview.person',id);invalidateCache();setPreviewPerson(id);if(identity.status!=='active')router.push('/welcome/');else if(pathnameRef.current==='/welcome'||pathnameRef.current==='/welcome/')router.push('/')},[router])
   const [previewLogoUrl,setPreviewLogoUrl]=useState<string>()
   useEffect(()=>{let active=true;if(mode==='preview'){const id=readWorkspace().settings.logoPhotoId;if(id)void previewFileUrl(previewPhotoKey(id)).then(file=>{if(active)setPreviewLogoUrl(file.url)}).catch(()=>{if(active)setPreviewLogoUrl(undefined)});else setPreviewLogoUrl(undefined)}return()=>{active=false}},[mode,previewRevision])
   const [email, setEmail] = useState('')
