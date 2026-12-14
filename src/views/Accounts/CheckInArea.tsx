@@ -7,7 +7,7 @@ import type {OrganizationSettings} from '../../types/accounts'
 import {sliderMeters,sliderPosition,SLIDER_STEPS as STEPS} from './checkInRadius'
 import {checkInRadiusLimits,formatDistance,normalizeCheckInArea,type CheckInArea} from '../../types/campus'
 import {currentLocation,LocationError} from '../../api/location'
-import {FieldError} from '../../components/workspace/WorkspaceUI'
+import {Button,FieldError} from '../../components/workspace/WorkspaceUI'
 import {firstProblem,invalidProps,isBlank,type FieldProblem} from '../../components/workspace/fieldCheck'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import {useUnsavedGuard} from '../../components/workspace/useUnsavedGuard'
@@ -55,7 +55,7 @@ export default function CheckInAreaForm({settings,busy,run}:{settings:Organizati
     <div className="check-in-details">
       <div className="administration-field"><label>Place name<input name="label" maxLength={80} value={label} placeholder="Weimer Hall" disabled={off} onChange={e=>{setLabel(e.target.value);setProblem(null)}} {...invalidProps(problem,'label','check-in')}/><small className="administration-field-hint">Members see it in messages, like “within 500 m of Weimer Hall.”</small></label>{fieldError('label')}</div>
       <label className="check-in-toggle"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>{setEnabled(e.target.checked);setProblem(null)}}/><span><strong>Only allow check-out and return inside this area</strong><small className="administration-field-hint">Members share their location when they check equipment out or return it. With this off, handoffs work anywhere and no one is asked for their location.</small></span></label>
-      <div className="check-in-tools"><button ref={locate} type="button" className="administration-secondary" disabled={off||locating} onClick={useMyLocation} aria-describedby={!showMap&&problem?.field==='center'?'check-in-center-error':undefined}>{locating?'Finding your location…':'Use my current location'}</button></div>
+      <div className="check-in-tools"><Button ref={locate} type="button" disabled={off||locating} onClick={useMyLocation} aria-describedby={!showMap&&problem?.field==='center'?'check-in-center-error':undefined}>{locating?'Finding your location…':'Use my current location'}</Button></div>
       {locateError&&<p role="alert">{locateError}</p>}
     </div>
     <div className={`check-in-place${enabled?'':' is-off'}`}>
@@ -67,8 +67,8 @@ export default function CheckInAreaForm({settings,busy,run}:{settings:Organizati
     </div>
     <div className="administration-form-footer">
       {dirty&&<span className="administration-dirty">Unsaved changes</span>}
-      <button type="reset" className="administration-secondary" disabled={busy||!dirty}>Discard</button>
-      <button type="submit" className="ws-button-primary" disabled={busy||!dirty}>Save check-in area</button>
+      <Button type="reset" disabled={busy||!dirty}>Discard</Button>
+      <Button type="submit" variant="primary" disabled={busy||!dirty}>Save check-in area</Button>
     </div>
   </form></>
 }

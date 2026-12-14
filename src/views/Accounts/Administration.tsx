@@ -8,7 +8,7 @@ import {authConfiguration} from '../../auth/cognito'
 import {useAppSession} from '../../context/AppSessionContext'
 import type {ApiPage} from '../../types/database-api'
 import type {JoinCode,OrganizationInvitation,OrganizationSettings,OrganizationActivity,PendingAccessRequest,WorkspaceDomain} from '../../types/accounts'
-import {FieldError,Skeleton,LoadError} from '../../components/workspace/WorkspaceUI'
+import {Button,FieldError,Skeleton,LoadError} from '../../components/workspace/WorkspaceUI'
 import {firstProblem,invalidProps,isBlank,notWholeNumber,type FieldProblem} from '../../components/workspace/fieldCheck'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import {useUnsavedGuard} from '../../components/workspace/useUnsavedGuard'
@@ -108,7 +108,7 @@ export default function Administration() {
           <header className="administration-panel-header"><h2 id="invitations-title">Invitations &amp; requests</h2></header>
           <AccessRequests key={org} busy={busy} run={run} requests={requests}/>
           {invitations.length>0&&<div className="administration-group">{requests.length>0&&<h3>Invitations</h3>}
-            <ul className="administration-list">{invitationPage.pageRows.map(i=>{const pending=i.status==='pending'&&Date.parse(i.expiresAt)>Date.now();return <li key={i.id}><div><strong>{i.displayName}</strong><span>{i.email} ({i.role==='admin'?'Admin':'Member'})</span><small>{pending?`Waiting to accept. ${({queued:'Email queued',sending:'Email sending',sent:'Email sent',skipped:'Email skipped',failed:'Email failed to send',uncertain:'Email delivery unconfirmed'} as const)[i.deliveryStatus]}. Expires ${dateLabel(i.expiresAt)}`:i.status==='accepted'?'Joined':i.status==='revoked'?'Revoked':'Expired'}</small></div>{pending&&<div className="administration-actions">{['failed','uncertain'].includes(i.deliveryStatus)&&<button className="administration-secondary" disabled={busy} onClick={()=>void run(`retry:${i.id}:${i.version}`,(c,requestId)=>c.retryInvitation(i.id,{version:i.version,requestId}))}>Retry delivery</button>}<button className="administration-quiet administration-danger" disabled={busy} onClick={()=>setPending({title:'Revoke this invitation?',subject:`${i.displayName} (${i.email})`,description:'The link in their email stops working. You can invite them again later.',confirmLabel:'Revoke invitation',returnFocus:()=>document.getElementById('invitations-title'),go:()=>void run(`revoke:${i.id}:${i.version}`,(c,requestId)=>c.revokeInvitation(i.id,{version:i.version,requestId}),{apply:l=>({...l,invitations:l.invitations.map(v=>v.id===i.id?{...v,status:'revoked'}:v)}),settle:(l,saved)=>({...l,invitations:settled(l.invitations,'id',saved)})})})}>Revoke invitation<span className="ws-sr-only"> for {i.displayName}</span></button></div>}</li>})}</ul>
+            <ul className="administration-list">{invitationPage.pageRows.map(i=>{const pending=i.status==='pending'&&Date.parse(i.expiresAt)>Date.now();return <li key={i.id}><div><strong>{i.displayName}</strong><span>{i.email} ({i.role==='admin'?'Admin':'Member'})</span><small>{pending?`Waiting to accept. ${({queued:'Email queued',sending:'Email sending',sent:'Email sent',skipped:'Email skipped',failed:'Email failed to send',uncertain:'Email delivery unconfirmed'} as const)[i.deliveryStatus]}. Expires ${dateLabel(i.expiresAt)}`:i.status==='accepted'?'Joined':i.status==='revoked'?'Revoked':'Expired'}</small></div>{pending&&<div className="administration-actions">{['failed','uncertain'].includes(i.deliveryStatus)&&<Button disabled={busy} onClick={()=>void run(`retry:${i.id}:${i.version}`,(c,requestId)=>c.retryInvitation(i.id,{version:i.version,requestId}))}>Retry delivery</Button>}<Button variant="quiet" className="administration-quiet administration-danger" disabled={busy} onClick={()=>setPending({title:'Revoke this invitation?',subject:`${i.displayName} (${i.email})`,description:'The link in their email stops working. You can invite them again later.',confirmLabel:'Revoke invitation',returnFocus:()=>document.getElementById('invitations-title'),go:()=>void run(`revoke:${i.id}:${i.version}`,(c,requestId)=>c.revokeInvitation(i.id,{version:i.version,requestId}),{apply:l=>({...l,invitations:l.invitations.map(v=>v.id===i.id?{...v,status:'revoked'}:v)}),settle:(l,saved)=>({...l,invitations:settled(l.invitations,'id',saved)})})})}>Revoke invitation<span className="ws-sr-only"> for {i.displayName}</span></Button></div>}</li>})}</ul>
             <Pagination label="Invitations" pagination={invitationPage.pagination}/>
             {invitations.some(i=>i.status==='pending'&&i.deliveryStatus==='uncertain')&&<p className="administration-hint">When delivery is unconfirmed the email may still have arrived. Check with the teammate before retrying.</p>}
           </div>}
@@ -155,7 +155,7 @@ function SettingsForm({settings,busy,run,logoUrl,uploadLogo}:{settings:Organizat
       <div className="administration-logo-controls">
         <div className="administration-actions">
           <label className="administration-logo-pick">{shownLogo?'Replace logo':'Upload logo'}<input type="file" accept="image/*,.heic,.heif,.avif" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)setLogo(file);e.target.value=''}}/></label>
-          {shownLogo&&<button type="button" className="administration-quiet administration-danger" disabled={busy} onClick={()=>setLogo(null)}>Remove logo</button>}
+          {shownLogo&&<Button type="button" variant="quiet" className="administration-quiet administration-danger" disabled={busy} onClick={()=>setLogo(null)}>Remove logo</Button>}
         </div>
         <small>{logo===undefined?'A square image works best. Members see it next to the organization name.':logo?'New logo selected. Save settings to apply it.':'The logo will be removed when you save settings.'}</small>
       </div>
@@ -165,8 +165,8 @@ function SettingsForm({settings,busy,run,logoUrl,uploadLogo}:{settings:Organizat
     <div className="administration-field"><label>Maximum reservation days<span className="administration-days"><input name="days" type="number" inputMode="numeric" min={1} max={90} step={1} defaultValue={settings.reservationDays} required {...invalidProps(problem,'days','settings')}/><span aria-hidden="true">days</span></span></label>{error('days')}</div>
     <div className="administration-form-footer">
       {dirty&&<span className="administration-dirty">Unsaved changes</span>}
-      <button type="reset" className="administration-secondary" disabled={busy||!dirty}>Discard</button>
-      <button type="submit" className="ws-button-primary" disabled={busy}>Save settings</button>
+      <Button type="reset" disabled={busy||!dirty}>Discard</Button>
+      <Button type="submit" variant="primary" disabled={busy}>Save settings</Button>
     </div>
   </form></>
 }
