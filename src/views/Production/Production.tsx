@@ -7,6 +7,7 @@ import { usePagination } from '../../components/workspace/usePagination'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useAppSession } from '../../context/AppSessionContext'
+import { allPages } from '../../api/scoped'
 import { createDatabaseApiClient } from '../../api/database'
 import { authConfiguration } from '../../auth/cognito'
 import {createPreviewDatabaseApi} from '../../preview/database'
@@ -145,25 +146,9 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
     setAccess(a)
 
     const [briefsRes, deliveriesRes, clientsRes] = await Promise.allSettled([
-      (async () => {
-        const all: ProductionBrief[] = []
-        let after: string | undefined
-        do { const p = await api.list(after); all.push(...p.items); after = p.nextCursor ?? undefined } while (after)
-        return all
-      })(),
-      (async () => {
-        if (!a.canAdminister && !a.canReview && !a.isExecutive) return []
-        const outbox: Delivery[] = []
-        let after: string | undefined
-        do { const p = await api.deliveries(after); outbox.push(...p.items); after = p.nextCursor ?? undefined } while (after)
-        return outbox
-      })(),
-      (async () => {
-        const accounts: ClientAccount[] = []
-        let after: string | undefined
-        do { const p = await api.clients(after); accounts.push(...p.items); after = p.nextCursor ?? undefined } while (after)
-        return accounts
-      })()
+      allPages(api.list),
+      a.canAdminister || a.canReview || a.isExecutive ? allPages(api.deliveries) : Promise.resolve([]),
+      allPages(api.clients),
     ])
 
     if (stale()) return
@@ -236,7 +221,15 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
     }
     catch (e) { if (g === generation.current) toast.error(errorText(e), { id: 'production', action: { label: 'Reload', onClick: () => reloadRef.current() } }); return false } finally { if (g === generation.current) setBusy(false) }
   }
-  const reload = () => leaveThen(() => void (selected ? load(selected.id) : run(async () => { await refresh() }, null)))
+  const retryWorkspace = async () => {
+    if (busy) return
+    const current = generation.current
+    setBusy(true); setError('')
+    try { await refresh() }
+    catch (e) { if (current === generation.current) setError(errorText(e, 'load')) }
+    finally { if (current === generation.current) setBusy(false) }
+  }
+  const reload = () => leaveThen(() => void (selected ? load(selected.id) : retryWorkspace()))
   const reloadRef = useRef(reload); reloadRef.current = reload
   const save = () => {
     if (!selected) return
@@ -280,8 +273,7 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
   const briefsPage = usePagination(filtered, [organizationId, person, tab, query, filter, clientFilter, authorFilter])
   const loadMembers = useCallback(async (): Promise<ApiMember[]> => {
     if (preview) return (await api!.people()).items
-    const people: ApiMember[] = []; let after: string | undefined
-    do { const p = await api!.people(after); people.push(...p.items); after = p.nextCursor ?? undefined } while (after)
+    const people = await allPages(api!.people)
     return people.filter(p => p.status === 'active')
   }, [preview,api])
   const inspector=!(editable&&selected?.status==='draft')
@@ -352,7 +344,7 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
       <div className="production-empty">
         <h2>Production workspace unavailable</h2>
         <p>The production workspace could not be loaded. Check your connection or try again.</p>
-        <button className="production-primary" disabled={busy} onClick={() => void run(async () => { await refresh() }, null)}>Retry loading workspace</button>
+        <button className="production-primary" disabled={busy} onClick={() => void retryWorkspace()}>Retry loading workspace</button>
       </div>
     ) : tab === 'ideas' ? <IdeaBoard key={organizationId+person} api={api} access={access} clients={clients} onBrief={idea=>{setTab('briefs');void run(async c=>{
       const data={...emptyBrief(),projectName:idea.title,clientAccountId:idea.clientAccountId,client:clients.find(c=>c.id===idea.clientAccountId)?.name??'',fields:{...emptyBrief().fields,concept:idea.pitch}}
@@ -361,7 +353,7 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
       request.done()
       return created
     },'Brief created from the idea.')}} /> : tab === 'clients' ? <><ClientAccounts key={organizationId+person} clients={clients} api={api} database={access.canAdminister?database:null} organizationId={organizationId||'preview'} canManage={access.canReview} canDelete={c=>clientDeletable(c,access.userId,access.canAdminister)} onRefresh={refresh}/>{!access.canAdminister&&clients.some(c=>c.deletedAt&&clientDeletable(c,access.userId,false))&&<DeletedClientAccounts key={'deleted'+organizationId+person} clients={clients} api={api} canRestore={c=>access.canAdminister||clientDeletable(c,access.userId,false)} onRefresh={refresh}/>}</> : tab === 'settings' ? <><ProductionSettingsForm key={organizationId + person} api={api} loadMembers={loadMembers} onSaved={refresh} />{}</> : tab === 'decisions' ? <DecisionFeed key={organizationId+person} api={api} briefs={briefs} deliveries={deliveries} deliveriesFailed={deliveriesFailed} access={access} preview={preview} onOpen={id => { setTab('briefs'); void open(id) }} onRefresh={refresh} /> : <>
-      {!selected && briefsError && <LoadError what="Briefs" message={briefsError} onRetry={() => void run(async () => { await refresh() }, null)} retrying={busy} />}
+      {!selected && briefsError && <LoadError what="Briefs" message={briefsError} onRetry={() => void retryWorkspace()} retrying={busy} />}
       {!selected && !briefsError && (tab === 'calendar' ? <ProductionCalendar key={organizationId+person} viewKey={organizationId+person} showSoftHoldsByDefault={access.canAdminister||access.canReview} briefs={byClient} onOpen={id => void open(id)} filter={<SearchableSelect className="production-client-filter" label="Client" allLabel="All clients" placeholder="Search clients" value={clientFilter} onChange={setClientFilter} options={clientOptions} />} /> : <>
         <div className="production-toolbar"><Field className="production-search" label="Search briefs"><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Project, client, or author" /></Field><SearchableSelect className="production-client-filter" label="Client" allLabel="All clients" placeholder="Search clients" value={clientFilter} onChange={setClientFilter} options={clientOptions} /><SearchableSelect className="production-client-filter" label="Requested by" allLabel="All people" placeholder="Search people" value={authorFilter} onChange={setAuthorFilter} options={authors} /><label>Status<Select value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All statuses</option>{Object.entries(statusLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</Select></label></div>
         <div className="production-filter-summary" aria-live="polite"><span>{filtered.length} {filtered.length===1?'brief':'briefs'}{query||filter!=='all'||clientFilter||authorFilter?' (Filters applied)':''}</span>{(query||filter!=='all'||clientFilter||authorFilter)&&<button onClick={()=>{setQuery('');setFilter('all');setClientFilter('');setAuthorFilter('')}}>Clear filters</button>}</div>

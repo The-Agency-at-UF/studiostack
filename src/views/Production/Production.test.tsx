@@ -90,6 +90,22 @@ describe('production workspace',()=>{
     expect(screen.getByRole('button',{name:'New brief'})).toBeInTheDocument()
     expect(screen.queryByRole('tab',{name:'Briefs'})).not.toBeInTheDocument()
   })
+  it('stops a repeated brief cursor and lets a member retry without fetching deliveries',async()=>{
+    let pages=0
+    const fetcher=vi.fn(async(url:string)=>{
+      if(url.endsWith('/access'))return Response.json({userId:'member',canReview:false,canAdminister:false,isExecutive:false})
+      if(url.includes('/briefs?') && ++pages<=2)return Response.json({items:[],nextCursor:'same'})
+      return Response.json({items:[],nextCursor:null})
+    })
+    vi.stubGlobal('fetch',fetcher)
+    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'paging-org',name:'Agency',slug:'agency',role:'member'}]}}><Production /></AppSessionProvider>)
+    expect(await screen.findByText('Briefs couldn’t load.')).toBeVisible()
+    expect(pages).toBe(2)
+    await userEvent.click(screen.getByRole('button',{name:'Retry'}))
+    expect(await screen.findByRole('heading',{name:'Start with a brief'})).toBeVisible()
+    expect(pages).toBe(3)
+    expect(fetcher.mock.calls.some(([url])=>url.includes('/deliveries?'))).toBe(false)
+  })
   it('finishes loading once with production caching enabled and keeps tabs usable',async()=>{
     invalidateCache()
     let accessCalls=0
