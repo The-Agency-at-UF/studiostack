@@ -308,6 +308,36 @@ describe('production workspace',()=>{
     const confirm = await screen.findByRole('dialog', { name: 'Approve this brief?' })
     expect(confirm).toHaveTextContent(`Confirmed shoot: ${day(0)} – ${day(2)}`)
   })
+  it('approves without claiming dates when several proposals remain open',async()=>{
+    const lead=createPreviewProductionClient('preview-reviewer'), user=userEvent.setup()
+    const softHolds=[1,2].map(day=>({
+      id:crypto.randomUUID(),startsAt:new Date(Date.now()+day*86400000).toISOString(),
+      endsAt:new Date(Date.now()+day*86400000+3600000).toISOString(),
+    }))
+    await lead.action('preview-brief',{action:'propose_dates',softHolds,version:1,requestId:crypto.randomUUID()})
+    renderPreview()
+    await screen.findByRole('button',{name:'Campus stories'})
+    await user.selectOptions(screen.getByRole('combobox',{name:/Preview account/}),'preview-reviewer')
+    await screen.findByRole('tab',{name:'Decisions & delivery'})
+    await user.click(screen.getByRole('button',{name:'Campus stories'}))
+    await user.click(await screen.findByRole('button',{name:'Review & decide'}))
+    await user.click(screen.getByRole('button',{name:'Approve brief'}))
+    await user.click(within(await screen.findByRole('dialog',{name:'Approve this brief?'})).getByRole('button',{name:'Approve brief'}))
+    expect(await screen.findByText('Brief approved.',{selector:'.ws-toast p'})).toBeVisible()
+    expect(await lead.get('preview-brief')).toMatchObject({status:'approved',shootStartsAt:null})
+  })
+  it('shows a scheduling decision made before the first approval',async()=>{
+    const lead=createPreviewProductionClient('preview-reviewer'), user=userEvent.setup()
+    const scheduled=await lead.action('preview-brief',{action:'schedule',softHoldId:'projected',version:1,requestId:crypto.randomUUID()})
+    expect(scheduled).toMatchObject({status:'submitted',submission:1})
+    renderPreview()
+    await screen.findByRole('button',{name:'Campus stories'})
+    await user.selectOptions(screen.getByRole('combobox',{name:/Preview account/}),'preview-reviewer')
+    await user.click(await screen.findByRole('tab',{name:'Decisions & delivery'}))
+    const decision=within(await screen.findByRole('article'))
+    expect(decision.getByText('Dates updated')).toBeVisible()
+    expect(decision.getByText(/^Confirmed shoot:/)).toBeVisible()
+  })
   it('lets configured Production leadership approve and confirms the proposed dates',async()=>{
     const user=userEvent.setup();renderPreview();await screen.findByRole('button',{name:'Campus stories'})
     await user.selectOptions(screen.getByRole('combobox',{name:/Preview account/}),'preview-reviewer');await screen.findByRole('tab',{name:'Decisions & delivery'})
