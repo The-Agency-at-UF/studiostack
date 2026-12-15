@@ -15,8 +15,8 @@ type ScannedHandoff={kind:'checkout'|'return';reservation:EquipmentReservation}|
 /** Picks the reservation a scanned item belongs to: its open checkout when it is out, otherwise the earliest pickup that is open now. */
 export function handoffFor(item:EquipmentRecord,reservations:EquipmentReservation[],now:number):ScannedHandoff{
   const relevant=reservations.filter(r=>r.status==='confirmed'&&r.equipmentIds.includes(item.id))
-  if(relevant.length&&relevant.every(r=>r.readOnly))return {kind:'none',reason:'View only. Ask the borrower or an organization administrator to complete this handoff.'}
-  const mine=reservations.filter(r=>!r.readOnly&&r.status==='confirmed'&&r.equipmentIds.includes(item.id))
+  const mine=relevant.filter(r=>!r.readOnly)
+  if(relevant.length&&!mine.length)return {kind:'none',reason:'View only. Ask the borrower or an organization administrator to complete this handoff.'}
   if(item.checkedOut){const reservation=mine.find(r=>r.fulfillmentStatus==='checked_out');return reservation?{kind:'return',reservation}:{kind:'none',reason:`${item.name} is checked out on a reservation you cannot return. Ask a Production Lead or organization admin to return it.`}}
   if(item.status!=='available')return {kind:'none',reason:`${item.name} is ${item.status==='maintenance'?'in maintenance':'archived'} and cannot be checked out.`}
   const upcoming=mine.filter(r=>r.fulfillmentStatus==='reserved'&&Date.parse(r.endsAt)>now).sort((a,b)=>Date.parse(a.startsAt)-Date.parse(b.startsAt)),ready=upcoming.find(r=>Date.parse(r.startsAt)<=now+15*60000)

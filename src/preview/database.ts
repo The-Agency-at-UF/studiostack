@@ -38,9 +38,16 @@ function validateBooking(s:PreviewWorkspace,person:string,input:CreateReservatio
 export function createPreviewDatabaseApi(person=defaultPreviewPerson):PreviewDatabase {
  const current=()=>{const s=readWorkspace();memberFor(person,s);return s}
  const production=createPreviewProductionClient(person)
- const leadership=(s:PreviewWorkspace)=>previewAdmin(person,s)||readPreviewProductionState(s).settings.reviewerIds.includes(person)
- const reservation=(s:PreviewWorkspace,id:string,write=false)=>{const row=s.reservations.find(r=>r.id===id)??missing();if(!previewAdmin(person,s)&&row.userId!==person&&(write||!leadership(s))||!leadership(s)&&history(row))return missing();return row}
- const inventory=(s:PreviewWorkspace)=>s.inventory.map(i=>({...i,checkedOut:s.reservations.some(r=>r.status==='confirmed'&&r.fulfillmentStatus==='checked_out'&&r.equipmentIds.includes(i.id))}))
+ const reservationAccess=(s:PreviewWorkspace)=>{
+  const admin=previewAdmin(person,s)
+  return {admin,lead:admin||readPreviewProductionState(s).settings.reviewerIds.includes(person)}
+ }
+ const reservation=(s:PreviewWorkspace,id:string,write=false)=>{
+  const row=s.reservations.find(r=>r.id===id)??missing(),{admin,lead}=reservationAccess(s)
+  if(!admin&&row.userId!==person&&(write||!lead))return missing()
+  if(!lead&&history(row))return missing()
+  return row
+ }
  const mutate=<T>(input:unknown,requestId:string,run:(s:PreviewWorkspace)=>T)=>mutateWorkspace(s=>{memberFor(person,s);return previewReceipt(s,person,requestId,input,()=>run(s))})
  const handoff=(id:string,input:FulfillReservation,returning:boolean)=>mutate({id,input:{...input,location:undefined},returning},input.requestId,s=>{
   const r=reservation(s,id,true);previewVersion(r,input.version)
@@ -79,10 +86,18 @@ export function createPreviewDatabaseApi(person=defaultPreviewPerson):PreviewDat
   organizations,
   members:async()=>page(current().members),
   accounts:()=>createPreviewAccounts(person),production:()=>production,
-  inventory:async()=>page(inventory(current())),
+  inventory:async()=>{
+   const s=current()
+   const checkedOut=new Set(s.reservations.filter(r=>r.status==='confirmed'&&r.fulfillmentStatus==='checked_out').flatMap(r=>r.equipmentIds))
+   return page(s.inventory.map(i=>({...i,checkedOut:checkedOut.has(i.id)})))
+  },
   createEquipment:async(_org,input)=>mutateWorkspace(s=>{requirePreviewAdmin(person,s);if(s.inventory.some(i=>i.equipmentCode.toUpperCase()===input.equipmentCode.toUpperCase()))throw new PreviewError('Equipment code already exists.');if(input.photoId&&!s.photos[input.photoId]?.ready)throw new PreviewError('Complete the photo upload first.');const row:EquipmentRecord={...input,id:input.equipmentCode,name:text(input.name,120),status:'available',condition:'good',version:1,checkedOut:false,photoId:input.photoId??null,createdAt:new Date().toISOString()};s.inventory.push(row);return row}),
   updateEquipment:async(_org,id,input)=>mutateWorkspace(s=>{requirePreviewAdmin(person,s);const row=s.inventory.find(i=>i.id===id)??missing();previewVersion(row,input.version);if(input.status&&input.status!=='available'&&s.reservations.some(r=>r.status==='confirmed'&&r.fulfillmentStatus!=='returned'&&r.equipmentIds.includes(id)&&(Date.parse(r.endsAt)>Date.now()||r.fulfillmentStatus==='checked_out')))throw new PreviewError('Cancel bookings and return equipment before archiving or taking it out of service.');if(input.status==='available'&&row.condition==='damaged')throw new PreviewError('Record a repaired condition before restoring service.');if(input.status==='available'&&s.reports.some(r=>r.equipmentId===id&&r.severity==='high'&&r.status!=='resolved'))throw new PreviewError('Resolve high-severity reports before restoring service.');if(input.photoId&&!s.photos[input.photoId]?.ready)throw new PreviewError('Complete the photo upload first.');Object.assign(row,input,{version:row.version+1});return row}),
-  reservations:async(_org:string,options?:{open?:boolean})=>{const s=current();return page(s.reservations.filter(r=>(leadership(s)&&!options?.open)||(leadership(s)||r.userId===person)&&!history(r)).map(r=>({...r,readOnly:!previewAdmin(person,s)&&r.userId!==person})))},
+  reservations:async(_org:string,options?:{open?:boolean})=>{
+   const s=current(),{admin,lead}=reservationAccess(s)
+   const visible=s.reservations.filter(r=>lead ? !options?.open||!history(r) : r.userId===person&&!history(r))
+   return page(visible.map(r=>({...r,readOnly:!admin&&r.userId!==person})))
+  },
   reservation:async(_org,id)=>{const s=current(),r=reservation(s,id);return {...structuredClone(r),readOnly:!previewAdmin(person,s)&&r.userId!==person}},
   createReservation:async(_org,input)=>mutate(input,input.requestId,s=>{validateBooking(s,person,input);const r:EquipmentReservation={...input,id:crypto.randomUUID(),userId:person,name:text(input.name,120),status:'confirmed',fulfillmentStatus:'reserved',version:1,createdAt:new Date().toISOString(),checkedOutAt:null,returnedAt:null};s.reservations.push(r);event(s,person,'reservation_created',{name:r.name},{reservationId:r.id});return r}),
   cancelReservation:async(_org,id,version)=>mutateWorkspace(s=>{memberFor(person,s);const r=s.reservations.find(r=>r.id===id)??missing();if(!previewAdmin(person,s)&&r.userId!==person)return missing();if(r.status==='cancelled'&&r.version===version+1)return r;previewVersion(r,version);if(r.fulfillmentStatus!=='reserved')throw new PreviewError('Return equipment before closing this reservation.');if(r.status!=='cancelled'){r.status='cancelled';r.version++;event(s,person,'reservation_cancelled',{}, {reservationId:id})}return r}),

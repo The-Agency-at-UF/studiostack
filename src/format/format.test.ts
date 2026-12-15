@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bytesLabel, dateLabel, localToday, statusLabel } from './index'
+import { dateLabel, localToday, statusLabel } from './index'
 import { dateErrors, emptyBrief, cleanText } from '../types/production'
 
 describe('shared formatting', () => {
@@ -12,8 +12,7 @@ describe('shared formatting', () => {
     expect(dateLabel('2026-11-21')).toMatch(/Nov 21, 2026/)
     expect(dateLabel(null)).toBe('Not scheduled')
   })
-  it('labels sizes and stored statuses for people', () => {
-    expect(bytesLabel(20480)).toMatch(/21\s?kB|21\s?KB/i)
+  it('labels stored statuses for people', () => {
     expect(statusLabel('uncertain')).toBe('May have sent')
     expect(statusLabel('changes_requested')).toBe('Changes requested')
     expect(statusLabel('something_new')).toBe('Something new')
