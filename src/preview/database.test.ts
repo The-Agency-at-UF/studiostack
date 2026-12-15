@@ -51,6 +51,17 @@ describe('complete isolated preview workflows',()=>{
   expect((await owner().equipment(org).activity(r.id)).items.map(e=>e.kind)).toEqual(expect.arrayContaining(['checked_out','returned']))
   expect(fetch).not.toHaveBeenCalled()
  })
+ it('checks overdue gear when a reviewer reschedules a missed pickup',async()=>{
+  const state=readWorkspace()
+  const missed=state.reservations.find(r=>r.id==='preview-pickup')!
+  const overdue=state.reservations.find(r=>r.id==='preview-overdue')!
+  missed.userId=overdue.userId='preview-reviewer'
+  missed.startsAt=overdue.startsAt
+  missed.endsAt=overdue.endsAt
+  writePreview(workspaceKey,state)
+  const api=createPreviewDatabaseApi('preview-reviewer').equipment(org)
+  await expect(api.edit(missed.id,{...booking('SD-BLUE'),version:missed.version})).rejects.toThrow(/overdue/)
+ })
  it('locks overdue members, lets owners bypass, clears the lock on return and hides member history',async()=>{
   const i=await item();await expect(author().createReservation(org,booking(i.id))).rejects.toThrow(/overdue/)
   expect(await owner().createReservation(org,booking(i.id))).toMatchObject({status:'confirmed'})

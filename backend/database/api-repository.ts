@@ -4,7 +4,7 @@ import {dispatchAlerts} from '../alerts/repository'
 import type {AlertRequest} from '../alerts/routes'
 import {dispatchReports} from '../equipment/reports'
 import type {ReportRequest} from '../equipment/report-routes'
-import {dispatchEquipment} from '../equipment/repository'
+import {dispatchEquipment, requireBookingEligibility} from '../equipment/repository'
 import type {EquipmentRequest} from '../equipment/routes'
 import {outstandingItem,reservationColumns} from '../equipment/columns'
 import { dispatchProduction, type ProductionRequest } from '../production/repository'
@@ -215,8 +215,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         const items = await client.query<{ id: string; status: string; condition: string }>('SELECT id, status, condition FROM app.inventory WHERE organization_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE', [organizationId, input.equipmentIds])
         if (items.rows.length !== input.equipmentIds.length || items.rows.some(item => !isServiceable(item))) throw new ApiError(409, 'Equipment is missing or out of service')
         const checkedAt = now()
-        const overdue = await client.query("SELECT id FROM app.reservations WHERE organization_id=$1 AND user_id=$2 AND status='confirmed' AND fulfillment_status='checked_out' AND ends_at<$3 LIMIT 1", [organizationId,user.id,new Date(checkedAt).toISOString()])
-        if (overdue.rows.length && !['owner','admin'].includes(membership.role)) throw new ApiError(409, 'Return your overdue equipment before making a new reservation')
+        await requireBookingEligibility(client, organizationId, user.id, membership.role, checkedAt)
         const policy=(await client.query('SELECT reservation_days AS days FROM app.organizations WHERE id=$1',[organizationId])).rows[0]
         if(!policy||Date.parse(input.endsAt)-Date.parse(input.startsAt)>policy.days*86400000)throw new ApiError(400,'Reservation exceeds the organization maximum length')
         if (Date.parse(input.startsAt) < checkedAt) throw new ApiError(400, 'Reservations must start in the future')
