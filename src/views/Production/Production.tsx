@@ -42,10 +42,11 @@ import { errorText } from '../../api/errorText'
 import { useToast } from '../../components/workspace/Toast'
 const ShootDatePicker = lazy(() => import('./ShootDatePicker'))
 const ProductionCalendar = dynamic(() => import('./ProductionCalendar'), { ssr: false, loading: () => <Skeleton label="Loading calendar…" variant="tile" count={6} /> })
+type SuccessMessage = string | ((brief: ProductionBrief) => string)
 /** What each review action tells the person once the server accepts it. */
-const actionDone: Record<BriefCommand['action'], string> = {
+const actionDone: Record<BriefCommand['action'], SuccessMessage> = {
   submit: 'Brief submitted for review.',
-  approve: 'Brief approved. Shoot dates are confirmed.',
+  approve: brief => brief.shootStartsAt ? 'Brief approved. Shoot dates are confirmed.' : 'Brief approved.',
   deny: 'Brief denied.',
   request_changes: 'Changes requested.',
   schedule: 'Confirmed shoot dates updated.',
@@ -219,7 +220,7 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
    * so the page unlocks without waiting for every brief, delivery and client to page in again.
    * Resolves true once the change is saved.
    */
-  const run = async (task: (client: ProductionClient) => Promise<ProductionBrief | void>, done: string | null) => {
+  const run = async (task: (client: ProductionClient) => Promise<ProductionBrief | void>, done: SuccessMessage | null) => {
     if (!api || busy) return false
     const g = generation.current
     selection.current++
@@ -228,7 +229,8 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
       const b = await task(api); if (g !== generation.current) return false
       if (b) { accept(b); setBriefs(list => [b, ...list.filter(item => item.id !== b.id)]) }
       mutation.current = null; invalidateCache(cacheKey)
-      if (done) toast.success(done, { id: 'production' })
+      const message = typeof done === 'function' ? b && done(b) : done
+      if (message) toast.success(message, { id: 'production' })
       refresh().catch(e => { if (g === generation.current) setError(errorText(e)) })
       return true
     }
@@ -336,7 +338,7 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
   return <main className={`production-page${calendarPage ? ' ws-calendar-page' : ''}${showingPrintPreview ? ' is-print-preview' : ''}`}>
     {pendingLeave && <ConfirmDialog title="Discard unsaved changes?" subject={form.projectName || 'Untitled brief'} description={dirty ? 'Your edits to this brief haven’t been saved. Save the draft first to keep them.' : 'Your comment hasn’t been posted yet.'} confirmLabel="Discard changes" cancelLabel="Keep editing" onCancel={() => setPendingLeave(null)} onConfirm={discardAndLeave} />}
     {pendingRemoval && <ConfirmDialog title="Remove this attachment?" subject={pendingRemoval.name} description="It will be removed from the current brief. Submitted revisions keep their files." confirmLabel="Remove attachment" onCancel={() => setPendingRemoval(null)} onConfirm={() => { const { briefId, id } = pendingRemoval; setPendingRemoval(null); void run(async client => { await client.discard(briefId,id); return client.get(briefId) }, 'Attachment removed.') }} />}
-    {pendingApprove && <ConfirmDialog tone="default" title="Approve this brief?" subject={pendingApprove.data.projectName || 'Untitled brief'} description={`${briefShootLabel(pendingApprove)}. The author and Executive Leadership Team are emailed about the decision.`} confirmLabel="Approve brief" cancelLabel="Keep reviewing" busy={busy} onCancel={() => setPendingApprove(null)} onConfirm={() => { const b = pendingApprove; setPendingApprove(null); void run(client => client.action(b.id, { action: 'approve', version: b.version, requestId: requestId(JSON.stringify({ approve: b.id, version: b.version })) }), 'Brief approved.') }} />}
+    {pendingApprove && <ConfirmDialog tone="default" title="Approve this brief?" subject={pendingApprove.data.projectName || 'Untitled brief'} description={`${briefShootLabel(pendingApprove)}. The author and Executive Leadership Team are emailed about the decision.`} confirmLabel="Approve brief" cancelLabel="Keep reviewing" busy={busy} onCancel={() => setPendingApprove(null)} onConfirm={() => { const b = pendingApprove; setPendingApprove(null); void run(client => client.action(b.id, { action: 'approve', version: b.version, requestId: requestId(JSON.stringify({ approve: b.id, version: b.version })) }), actionDone.approve) }} />}
     {pendingDelete && <ConfirmDialog title={pendingDelete.status === 'draft' ? 'Delete this draft?' : 'Delete this brief?'} subject={pendingDelete.data.projectName || 'Untitled brief'} description="It is removed for everyone in this organization, with its files. This can’t be undone." confirmLabel={pendingDelete.status === 'draft' ? 'Delete draft' : 'Delete brief'} cancelLabel="Keep it" busy={busy} onCancel={() => setPendingDelete(null)} onConfirm={() => void confirmDelete()} />}
     <PageHeader title={calendarPage ? 'Production calendar' : 'Briefs & production'} actions={<>{calendarPage&&<ButtonLink href="/production/">View briefs</ButtonLink>}{!selected&&(tab==='briefs'||calendarPage)&&<button className="production-primary" disabled={busy||!api||!access} ref={newBriefButton} onClick={newBrief}>New brief</button>}</>}/>
 
@@ -538,7 +540,7 @@ function ReviewPanel({ brief, access, busy, dirty, mode, onMode, onAction, onDra
   if (!canComment && !current && !brief.shootStartsAt) return null
   const reasonMissing = reasonMode && !comment.trim()
   return <section className="production-review">{pendingAction && <ConfirmDialog {...(pendingAction === 'deny' ? { title: 'Deny this production request?', description: 'Your reason will be recorded and emailed to the submitter and active ELT members.', confirmLabel: 'Deny brief', cancelLabel: 'Keep reviewing' } : pendingAction === 'approve' ? { tone: 'default' as const, title: 'Approve this brief?', description: `${hold ? 'The chosen soft hold is confirmed' : start && end ? `Confirmed shoot: ${calendarDate(start)} – ${calendarDate(end)}` : briefShootLabel(brief)}. The author and Executive Leadership Team are emailed.`, confirmLabel: approveLabel, cancelLabel: 'Keep reviewing' } : { title: 'Withdraw this request?', description: 'Any confirmed shoot will be removed from the calendar. You can reopen it as a draft later.', confirmLabel: 'Withdraw request', cancelLabel: 'Keep request' })} subject={brief.data.projectName || 'Untitled brief'} onCancel={() => setPendingAction(null)} onConfirm={() => { const next = pendingAction; setPendingAction(null); void send(next) }} />}
-    <p>{brief.shootStartsAt ? `Confirmed shoot: ${windowLabel(shootWindow(brief))}` : 'Shoot dates become confirmed when Production approves the brief.'}</p>
+    <p>{brief.shootStartsAt ? `Confirmed shoot: ${windowLabel(shootWindow(brief))}` : 'No shoot dates are confirmed.'}</p>
     {access.canAdminister && !access.notificationsConfigured && <p className="production-warning">Decisions appear in this workspace. An administrator must choose Executive Leadership Team members, and the sender email must be verified, before decision emails go out.</p>}
     {current && <div className="production-decision-modes" role="group" aria-label="Decision">{modes.map(m => <button key={m} type="button" aria-pressed={current === m} className={m === 'deny' ? 'is-deny' : undefined} disabled={busy} onClick={() => onMode(m)}>{modeLabels[m]}</button>)}</div>}
     {datesMode && <fieldset className="production-review-dates" disabled={busy}><legend>{brief.shootStartsAt ? 'Change confirmed dates' : 'Confirm shoot dates'}</legend>
@@ -616,7 +618,7 @@ const decisionCap = 50
 function DecisionFeed({ api, briefs, deliveries, deliveriesFailed, access, preview, onOpen, onRefresh }: { api: ProductionClient; briefs: ProductionBrief[]; deliveries: Delivery[]; deliveriesFailed: boolean; access: ProductionAccess; preview: boolean; onOpen: (id: string) => void; onRefresh: () => Promise<void> }) {
   const [events,setEvents] = useState<{ brief: ProductionBrief; event: BriefEvent }[]>([]), [failures,setFailures] = useState(0), [busy,setBusy] = useState(false), [loading,setLoading] = useState(true), [attempt,setAttempt] = useState(0)
   // Only briefs that can carry a decision are read, newest first, and at most 50 of them.
-  const decided = useMemo(() => briefs.filter(b => b.submission > 0 && !(b.status === 'submitted' && b.submission === 1)).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)), [briefs])
+  const decided = useMemo(() => briefs.filter(b => b.submission > 0 && (b.status !== 'submitted' || b.submission > 1 || b.shootStartsAt)).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)), [briefs])
   const shown = useMemo(() => decided.slice(0, decisionCap), [decided])
   // Retried deliveries read as queued until the outbox reloads; a rejected retry shows its real status again.
   const [retried,setRetried] = useState<Set<string>>(() => new Set())
