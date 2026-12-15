@@ -11,6 +11,12 @@ import {outstandingItem,reservationColumns,eventColumns} from './columns'
 import {checkInAreaColumn,isAdmin,pageOf,requestHash} from '../database/repository-utils'
 import type {PhotoStorage} from '../database/photo-storage'
 type Context={organizationId:string;user:{id:string};membership:{role:string}}
+export async function requireBookingEligibility(client:DatabaseClient, organizationId:string, userId:string, role:string, checkedAt:number) {
+  if (isAdmin(role)) return
+  const overdue = await client.query("SELECT id FROM app.reservations WHERE organization_id=$1 AND user_id=$2 AND status='confirmed' AND fulfillment_status='checked_out' AND ends_at<$3 LIMIT 1", [organizationId,userId,new Date(checkedAt).toISOString()])
+  if (overdue.rows.length) throw new ApiError(409, 'Return your overdue equipment before making a new reservation')
+}
+
 export async function dispatchEquipment(client:DatabaseClient,request:EquipmentRequest,context:Context,now:()=>number,storage?:PhotoStorage){
   const {organizationId:org,user,membership}=context,admin=isAdmin(membership.role)
   if(request.resource==='availability'){
@@ -58,6 +64,9 @@ export async function dispatchEquipment(client:DatabaseClient,request:EquipmentR
   let kind='',details:Record<string,unknown>={}
   if(editing){const checkedAt=now(),v=editReservation(request.body),sameStart=new Date(r.startsAt).getTime()===Date.parse(v.startsAt),sameItems=JSON.stringify([...r.equipmentIds].sort())===JSON.stringify(v.equipmentIds)
     if(Date.parse(v.endsAt)<=checkedAt||!sameStart&&Date.parse(v.startsAt)<checkedAt||r.fulfillmentStatus==='checked_out'&&(!sameStart||!sameItems))throw new ApiError(409,'Checked-out reservations can change their end time, but cannot change their start or equipment')
+    if (r.fulfillmentStatus === 'reserved' && new Date(r.endsAt).getTime() <= checkedAt) {
+      await requireBookingEligibility(client, org, user.id, membership.role, checkedAt)
+    }
     const days=(await client.query('SELECT reservation_days AS days FROM app.organizations WHERE id=$1',[org])).rows[0].days
     if(Date.parse(v.endsAt)-Date.parse(v.startsAt)>days*86400000)throw new ApiError(400,'Reservation exceeds the organization maximum length')
     if(v.equipmentIds.some(id=>!inventory.some(item=>item.id===id&&isServiceable(item))))throw new ApiError(409,'Selected equipment is unavailable')
