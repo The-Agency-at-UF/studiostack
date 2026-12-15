@@ -4,7 +4,6 @@ export const equipmentCategories = ['Camera & Accessories', 'Lights', 'Productio
 export type EquipmentCategory = typeof equipmentCategories[number]
 export const equipmentColors = ['red','orange','yellow','green','blue','purple','black','white'] as const
 export type EquipmentColor = typeof equipmentColors[number]
-export const equipmentStatusLabel = (status: EquipmentStatus) => status === 'retired' ? 'Archived' : status === 'maintenance' ? 'Maintenance' : 'Available'
 export type EquipmentStatus = 'available' | 'maintenance' | 'retired'
 export interface ApiUser { id: string; email: string | null; displayName: string | null; onboardedAt: string | null }
 export interface ApiOrganization { id: string; slug: string; name: string; role: 'owner' | 'admin' | 'member'; /** Hour-long private link to the workspace logo, or null when it has none. */ logoUrl?: string | null; /** Where members must be to check equipment out or return it; null when anywhere is fine. */ checkInArea?: CheckInArea | null }

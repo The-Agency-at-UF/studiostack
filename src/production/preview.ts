@@ -25,14 +25,14 @@ export function readPreviewProductionState(workspace=readWorkspace()): State {
     for(const member of brief.crew??[])member.name=normalizePreviewName(member.name)
   }
   for(const idea of state.ideas??[])idea.authorName=normalizePreviewName(idea.authorName)
-  if(state.demoVersion!==2){const sample=structuredClone(initial().briefs[0]),date=new Date(Date.now()+86400000).toISOString().slice(0,10);sample.id='preview-readiness-example';sample.data.projectName='Example: shoot readiness check';sample.data.fields.proposedStart=date;sample.data.fields.proposedEnd=date;sample.events=[];if(!state.briefs.some(b=>b.id===sample.id))state.briefs.push(sample);state.demoVersion=2}
+  if(state.demoVersion!==2){const sample=initial().briefs[0],date=new Date(Date.now()+86400000).toISOString().slice(0,10);sample.id='preview-readiness-example';sample.data.projectName='Example: shoot readiness check';sample.data.fields.proposedStart=date;sample.data.fields.proposedEnd=date;sample.events=[];if(!state.briefs.some(b=>b.id===sample.id))state.briefs.push(sample);state.demoVersion=2}
   return state
 }
 export function createPreviewProductionClient(person: string): ProductionClient {
   const load=readPreviewProductionState
-  const access = (state: State): ProductionAccess => ({ userId: person, canReview: previewAdmin(person)||state.settings.reviewerIds.includes(person), canAdminister: previewAdmin(person), isExecutive: state.settings.executiveIds.includes(person), notificationsConfigured: true })
-  const readable = (b: ProductionBrief, state: State) => person === b.ownerId || access(state).canAdminister || b.status !== 'draft'
-  function find(state: State, id: string) { memberFor(person);const brief = state.briefs.find(b => b.id === id); if (!brief || !readable(brief, state)) throw new Error('Brief not found'); return brief }
+  const access = (state: State, canAdminister = previewAdmin(person)): ProductionAccess => ({ userId: person, canReview: canAdminister||state.settings.reviewerIds.includes(person), canAdminister, isExecutive: state.settings.executiveIds.includes(person), notificationsConfigured: true })
+  const readable = (b: ProductionBrief, admin: boolean) => person === b.ownerId || admin || b.status !== 'draft'
+  function find(state: State, id: string) { const admin=previewAdmin(person), brief = state.briefs.find(b => b.id === id); if (!brief || !readable(brief, admin)) throw new Error('Brief not found'); return brief }
   const persist = (state: State, workspace=readWorkspace()) => { workspace.production=state;saveWorkspace(workspace) }
   const append = (brief:ProductionBrief,kind:string,comment='',section='',snapshot:BriefData|null=null,state?:State) => {
     brief.updatedAt=new Date().toISOString();const actor=memberFor(person),event={id:crypto.randomUUID(),actorId:person,actorName:actor.displayName??'Preview teammate',kind,comment,section,snapshot,attachments:snapshot?structuredClone(brief.attachments.filter(a=>a.status==='ready')):[],shootStartsAt:brief.shootStartsAt,shootEndsAt:brief.shootEndsAt,version:brief.version,createdAt:brief.updatedAt};brief.events.push(event)
@@ -43,7 +43,8 @@ export function createPreviewProductionClient(person: string): ProductionClient 
       }
     }
   }
-  const detail=(b:ProductionBrief,s:State)=>{const copy=structuredClone(b),a=access(s),active=new Set(readWorkspace().members.filter(m=>m.status==='active').map(m=>m.id));copy.crew=copy.crew?.filter(c=>active.has(c.userId));if(!a.canReview&&!a.canAdminister&&!a.isExecutive)copy.events=copy.events.filter(e=>['approved','denied','changes_requested'].includes(e.kind)).map(e=>({...e,snapshot:null,attachments:[]}));return copy}
+  const activeIds = (workspace = readWorkspace()) => new Set(workspace.members.filter(m => m.status === 'active').map(m => m.id))
+  const detail=(b:ProductionBrief,s:State)=>{const copy=structuredClone(b),a=access(s),active=activeIds();copy.crew=copy.crew?.filter(c=>active.has(c.userId));if(!a.canReview&&!a.canAdminister&&!a.isExecutive)copy.events=copy.events.filter(e=>['approved','denied','changes_requested'].includes(e.kind)).map(e=>({...e,snapshot:null,attachments:[]}));return copy}
   const canEdit=(b:ProductionBrief)=>canEditBrief(b, person)
 
   return {
@@ -62,8 +63,8 @@ export function createPreviewProductionClient(person: string): ProductionClient 
       if(!access(s).canReview||b.status!=='approved'||!b.shootStartsAt&&(b.data.productionTypes.some(t=>['Photography','Videography'].includes(t))||!b.data.crewRequests?.length))throw new Error('Approve and schedule the shoot first.');if(input.version!==b.version)throw new Error('Brief changed. Refresh before saving.')
       const requests=b.data.crewRequests??[],crew=input.assignments
       if(new Set(crew.map(a=>a.userId)).size!==crew.length||new Set(crew.filter(a=>a.crewRequestId).map(a=>a.crewRequestId)).size!==crew.filter(a=>a.crewRequestId).length)throw new Error('Choose each crew member and position once.')
-      for(const a of crew){memberFor(a.userId);const r=requests.find(r=>r.id===a.crewRequestId);if(requests.length&&(!r||r.role!==a.role))throw new Error('Fill a current requested position.');const start=r?.startsAt??b.shootStartsAt!,end=r?.endsAt??b.shootEndsAt!;for(const other of s.briefs.filter(other=>other.id!==b.id&&other.status==='approved'))for(const assigned of other.crew??[]){const shift=other.data.crewRequests?.find(r=>r.id===assigned.crewRequestId);if(assigned.userId===a.userId&&Date.parse(shift?.startsAt??other.shootStartsAt!)<Date.parse(end)&&Date.parse(shift?.endsAt??other.shootEndsAt!)>Date.parse(start))throw new Error('A crew member is assigned to an overlapping shift.')}}
-      const previous=b.crew??[];b.crew=crew.map(a=>({...a,name:memberFor(a.userId).displayName??'Preview teammate'}));b.version++;append(b,'crew_assigned')
+      for(const a of crew){memberFor(a.userId,workspace);const r=requests.find(r=>r.id===a.crewRequestId);if(requests.length&&(!r||r.role!==a.role))throw new Error('Fill a current requested position.');const start=r?.startsAt??b.shootStartsAt!,end=r?.endsAt??b.shootEndsAt!;for(const other of s.briefs.filter(other=>other.id!==b.id&&other.status==='approved'))for(const assigned of other.crew??[]){const shift=other.data.crewRequests?.find(r=>r.id===assigned.crewRequestId);if(assigned.userId===a.userId&&Date.parse(shift?.startsAt??other.shootStartsAt!)<Date.parse(end)&&Date.parse(shift?.endsAt??other.shootEndsAt!)>Date.parse(start))throw new Error('A crew member is assigned to an overlapping shift.')}}
+      const previous=b.crew??[];b.crew=crew.map(a=>({...a,name:memberFor(a.userId,workspace).displayName??'Preview teammate'}));b.version++;append(b,'crew_assigned')
       for(const recipient of new Set([...previous,...b.crew].map(a=>a.userId)))if(workspace.members.some(m=>m.id===recipient&&m.status==='active'))addPreviewAlert(workspace,recipient,'production_assignment','Production crew updated',`Review your assignment for ${b.data.projectName}.`,`/production/?brief=${b.id}`,`crew:${b.id}:${b.version}`)
       return detail(b,s)
       })
@@ -71,9 +72,15 @@ export function createPreviewProductionClient(person: string): ProductionClient 
       return result
     },
 
-    access: async () => {memberFor(person);return access(load())}, settings: async () => { const s = load(); if (!access(s).canAdminister) throw new Error('Administrator required'); return structuredClone(s.settings) },
+    access: async () => {const workspace=readWorkspace();return access(load(workspace),previewAdmin(person,workspace))}, settings: async () => { const s = load(); if (!access(s).canAdminister) throw new Error('Administrator required'); return structuredClone(s.settings) },
     saveSettings: async input => { const state = load(); if (!access(state).canAdminister) throw new Error('Administrator required'); for(const id of [...input.reviewerIds,...input.executiveIds])memberFor(id);if (input.version !== state.settings.version) throw new Error('Settings changed. Reload first.'); state.settings = { ...input, version: input.version + 1 }; persist(state); return structuredClone(state.settings) },
-    list: async () => { const s = load(); return { items: s.briefs.filter(b => readable(b,s)).map(b=>({...detail(b,s),events:[],attachments:[]})), nextCursor: null } },
+    list: async () => {
+      const workspace = readWorkspace(), admin = previewAdmin(person, workspace), active = activeIds(workspace)
+      const items = load(workspace).briefs.filter(b => readable(b, admin)).map(b => ({
+        ...b, crew: b.crew?.filter(c => active.has(c.userId)), events: [], attachments: [],
+      }))
+      return { items, nextCursor: null }
+    },
     get: async id => {const s=load();return detail(find(s,id),s)},
     create: async (data, requestId) => { const state = load(); const found = state.briefs.find(b => b.id === requestId); if (found) return structuredClone(found); const now = new Date().toISOString(); const brief: ProductionBrief = { id: requestId, organizationId: 'preview', ownerId: person, ownerName: memberFor(person).displayName??'Preview teammate', data: normalizedBrief(data), status: 'draft', version: 1, submission: 0, shootStartsAt: null, shootEndsAt: null, createdAt: now, updatedAt: now, events: [], attachments: [] }; append(brief, 'created'); state.briefs.push(brief); persist(state); return detail(brief,state) },
     save: async (id, data, expected) => { const state = load(), b = find(state,id); if (!canEdit(b)) throw new Error('This brief cannot be edited'); if (b.version !== expected) throw new Error('This brief changed. Reload first.'); const clean = normalizedBrief(data), invalid = dateErrors(clean, true)[0]; if (invalid) throw new Error(invalid.message); b.data = clean; b.version++; append(b,'saved'); persist(state); return detail(b,state) },

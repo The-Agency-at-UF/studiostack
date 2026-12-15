@@ -1,5 +1,5 @@
 'use client'
-import {createPreviewDatabaseApi} from './previewApi'
+import {createPreviewDatabaseApi} from '../../preview/database'
 import {useMemo} from 'react'
 import {useAppSession} from '../../context/AppSessionContext'
 import {createDatabaseApiClient,DatabaseApiClientError} from '../../api/database'
