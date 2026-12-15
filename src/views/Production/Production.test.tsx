@@ -16,6 +16,36 @@ function renderPreview(){return render(<PreviewHarness/>)}
 beforeEach(()=>{localStorage.clear();window.history.replaceState(null,'','/production/');vi.restoreAllMocks()})
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals()})
 describe('production workspace',()=>{
+  it('clears the brief and step when closing a direct link',async()=>{
+    window.history.replaceState(null,'','/production/?brief=preview-brief&step=summary')
+    renderPreview()
+    await userEvent.click(await screen.findByRole('button',{name:/Back to briefs/}))
+    await screen.findByRole('button',{name:'Campus stories'})
+    expect(window.location.search).toBe('')
+  })
+  it('protects a review reason on unload and browser Back until discarded',async()=>{
+    const user=userEvent.setup()
+    renderPreview()
+    await screen.findByRole('button',{name:'Campus stories'})
+    await user.selectOptions(screen.getByRole('combobox',{name:/Preview account/}),'preview-reviewer')
+    await screen.findByRole('tab',{name:'Decisions & delivery'})
+    await user.click(screen.getByRole('button',{name:'Campus stories'}))
+    await user.click(await screen.findByRole('button',{name:'Review & decide'}))
+    await user.type(screen.getByLabelText('Comment / decision reason'),'Please check the date')
+    expect(window.dispatchEvent(new Event('beforeunload',{cancelable:true}))).toBe(false)
+    const back=()=>{
+      window.history.replaceState(null,'','/production/')
+      fireEvent(window,new PopStateEvent('popstate'))
+    }
+    back()
+    await user.click(await screen.findByRole('button',{name:'Keep editing'}))
+    expect(screen.getByLabelText('Comment / decision reason')).toHaveValue('Please check the date')
+    expect(window.location.search).toContain('brief=preview-brief')
+    back()
+    await user.click(await screen.findByRole('button',{name:'Discard changes'}))
+    await screen.findByRole('button',{name:'Campus stories'})
+    expect(window.dispatchEvent(new Event('beforeunload',{cancelable:true}))).toBe(true)
+  })
   it('LOGIC-016: a delayed deep link cannot replace a draft opened and edited from the cached list',async()=>{
     invalidateCache()
     window.history.replaceState(null,'','/production/?brief=first')

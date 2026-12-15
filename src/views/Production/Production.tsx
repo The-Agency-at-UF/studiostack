@@ -130,7 +130,8 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
   const generation = useRef(0), mutation = useRef<{ key: string; id: string } | null>(null)
   const selection = useRef(0)
   const shownBrief = useRef(false), dirtyRef = useRef(false), selectedIdRef = useRef<string | null>(null)
-  dirtyRef.current = dirty; selectedIdRef.current = selected?.id ?? null
+  const hasUnsavedWork = dirty || reviewDraft
+  dirtyRef.current = hasUnsavedWork; selectedIdRef.current = selected?.id ?? null
   // Refreshes can overlap now that saves no longer wait for them; only the newest one may update the page.
   const refreshes = useRef(0)
   const requestId = (key: string) => { if (mutation.current?.key !== key) mutation.current = { key, id: crypto.randomUUID() }; return mutation.current.id }
@@ -195,10 +196,10 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
     }).catch(e => { if (mayOpenLink()) setError(errorText(e)) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; generation.current = effectGeneration + 1 }
   }, [refresh,api,cached])
-  useEffect(()=>{const guard=(event:Event)=>{if(!dirty)return;event.preventDefault();const proceed=(event as CustomEvent<{proceed?:()=>void}>).detail?.proceed;if(proceed)setPendingLeave(()=>proceed)};window.addEventListener('preview-account-change',guard);return()=>window.removeEventListener('preview-account-change',guard)},[dirty])
-  useUnsavedGuard(dirty, proceed => setPendingLeave(() => proceed))
+  useEffect(()=>{const guard=(event:Event)=>{if(!hasUnsavedWork)return;event.preventDefault();const proceed=(event as CustomEvent<{proceed?:()=>void}>).detail?.proceed;if(proceed)setPendingLeave(()=>proceed)};window.addEventListener('preview-account-change',guard);return()=>window.removeEventListener('preview-account-change',guard)},[hasUnsavedWork])
+  useUnsavedGuard(hasUnsavedWork, proceed => setPendingLeave(() => proceed))
   /** Runs `go` now, or after the person confirms discarding unsaved edits. */
-  const leaveThen = (go: () => void) => { if (dirty || reviewDraft) setPendingLeave(() => go); else go() }
+  const leaveThen = (go: () => void) => { if (hasUnsavedWork) setPendingLeave(() => go); else go() }
   const discardAndLeave = () => { const go = pendingLeave; setPendingLeave(null); if (selected) clearDraft(selected.id); setDirty(false); setReviewDraft(false); setRestorable(null); go?.() }
   const accept = (brief: ProductionBrief) => {
     setSelected(brief); setForm(structuredClone(brief.data)); setDirty(false); setSnapshot(null); setPrintPreview(false)
@@ -288,8 +289,8 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
   useEffect(() => {
     const url = new URL(window.location.href), current = url.searchParams.get('brief'), wanted = selected?.id ?? null
     // A ?brief= link is still loading on first render; leave it for the loader to read.
-    if (current === wanted || (!wanted && !shownBrief.current)) return
     if (wanted) shownBrief.current = true
+    if (current === wanted || (!wanted && !shownBrief.current)) return
     if (wanted) url.searchParams.set('brief', wanted); else url.searchParams.delete('brief')
     if (current !== wanted) { url.searchParams.delete('step'); setStep('request') }
     window.history[wanted && !current ? 'pushState' : 'replaceState'](window.history.state, '', url)
