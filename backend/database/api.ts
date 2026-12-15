@@ -54,10 +54,11 @@ export function trustedIdentity(event: APIGatewayProxyEventV2WithJWTAuthorizer, 
   return { issuer: config.issuer, subject: claims.sub, email }
 }
 function json(event: APIGatewayProxyEventV2WithJWTAuthorizer): unknown {
-  if (typeof event.body !== 'string' || event.body.length > 90_000) throw new ApiError(400, 'A JSON body up to 64 KiB is required')
-  const body = event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body
   // Up to 50 labels and multiline condition notes in one atomic handoff.
   const limit = equipmentRoutes.includes(event.routeKey) && /\/(checkout|return)$/.test(event.routeKey) ? 384 * 1024 : 65_536
+  const maxLength = event.isBase64Encoded ? 4 * Math.ceil(limit / 3) : limit
+  if (typeof event.body !== 'string' || event.body.length > maxLength) throw new ApiError(400, 'Request body is too large or missing')
+  const body = event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString('utf8') : event.body
   if (Buffer.byteLength(body) > limit) throw new ApiError(400, 'Request body is too large')
   try { return JSON.parse(body) } catch { throw new ApiError(400, 'Invalid JSON') }
 }

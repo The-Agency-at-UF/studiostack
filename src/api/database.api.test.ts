@@ -111,6 +111,24 @@ describe('trusted API identity and strict HTTP inputs', () => {
     expect((await createDatabaseApiHandler({ execute }, config, () => now)(event(route, body))).statusCode).toBe(400)
     expect(execute).not.toHaveBeenCalled()
   })
+  it.each(['checkout', 'return'])('allows large %s bodies in both encodings and enforces the decoded byte limit', async action => {
+    const execute = vi.fn().mockResolvedValue({}), handler = createDatabaseApiHandler({ execute }, config, () => now)
+    const route = 'POST /organizations/{organizationId}/equipment/reservations/{reservationId}/' + action
+    const present = Array.from({length:30}, (_, i) => String(i).padStart(60, 'a'))
+    const conditions = Array.from({length:50}, (_, i) => ({
+      equipmentId: itemId.slice(0,-2) + String(i).padStart(2,'0'), label: 'KIT-' + i, condition: 'good', present,
+    }))
+    const payload = { requestId, version: 1, conditions }
+    const request = event(route, payload)
+    expect(request.body!.length).toBeGreaterThan(90_000)
+    expect((await handler(request)).statusCode).toBe(200)
+    request.isBase64Encoded = true
+    request.body = Buffer.from(JSON.stringify(payload)).toString('base64')
+    expect((await handler(request)).statusCode).toBe(200)
+    expect((await handler(event(route, { notes: '界'.repeat(132_000) }))).statusCode).toBe(400)
+    expect((await handler(event('POST /me', payload))).statusCode).toBe(400)
+    expect(execute).toHaveBeenCalledTimes(2)
+  })
   it('accepts bounded base64 JSON, rejects malformed/oversized JSON and unknown routes', async () => {
     const execute = vi.fn().mockResolvedValue(user), handler = createDatabaseApiHandler({ execute }, config, () => now)
     const request = event('POST /me'); request.isBase64Encoded = true; request.body = Buffer.from('{"displayName":"Me"}').toString('base64')
