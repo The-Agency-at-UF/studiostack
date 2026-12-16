@@ -25,7 +25,11 @@ export default function BriefClientField({clients,value,canAdd,disabled,api,onSe
  }
  return <div className="production-brief-client">
   <label htmlFor="brief-client-account">Client account</label>
-  <Select id="brief-client-account" value={value} disabled={disabled||busy} onChange={e=>{if(e.target.value===NEW_CLIENT)setAdding(true);else onSelect(clients.find(c=>c.id===e.target.value))}}><option value="">Choose an account or enter a client below</option>{clients.filter(c=>!c.deletedAt||c.id===value).map(c=><option key={c.id} value={c.id}>{c.name}{c.deletedAt?' (Deleted)':''}</option>)}{canAdd&&<option value={NEW_CLIENT}>+ Add a new client account…</option>}</Select>
+  <Select id="brief-client-account" value={value} disabled={disabled||busy} onChange={e=>{if(e.target.value===NEW_CLIENT)setAdding(true);else onSelect(clients.find(c=>c.id===e.target.value))}}>
+   {canAdd&&<option value={NEW_CLIENT}>+ Add a new client account…</option>}
+   <option value="">Choose an account or enter a client below</option>
+   {clients.filter(c=>!c.deletedAt||c.id===value).map(c=><option key={c.id} value={c.id}>{c.name}{c.deletedAt?' (Deleted)':''}</option>)}
+  </Select>
   {adding&&<ConfirmDialog title="Add a client account" description="Client accounts are shared across your organization. The new client is selected on this brief, and your other brief changes stay as they are." confirmLabel="Create & select client" busyLabel="Adding client…" tone="default" busy={busy} onCancel={close} onConfirm={()=>void add()}>
    <Field label="Client account name"><input value={name} disabled={busy} maxLength={160} autoComplete="organization" aria-invalid={Boolean(error)} aria-describedby={error?'brief-new-client-error':undefined} onChange={e=>{setName(e.target.value);setError('')}}/></Field>
    {error&&<FieldError id="brief-new-client-error"><span role="alert">{error}</span></FieldError>}

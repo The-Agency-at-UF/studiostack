@@ -459,7 +459,10 @@ it('creates and selects a client inside a brief without saving or discarding oth
  await user.selectOptions(screen.getByRole('combobox',{name:'Preview account'}),'preview-reviewer');
  await user.click(await screen.findByRole('button',{name:'New brief'}));
  await user.type(await screen.findByLabelText('Project name * (required)'),'Example unsaved client brief');
- await user.selectOptions(screen.getByLabelText('Client account'),'+ Add a new client account…');
+ const account=screen.getByLabelText('Client account');
+ expect(account).toHaveDisplayValue('Choose an account or enter a client below');
+ expect(within(account).getAllByRole('option')[0]).toHaveTextContent('+ Add a new client account…');
+ await user.selectOptions(account,'+ Add a new client account…');
  const dialog=screen.getByRole('dialog',{name:'Add a client account'});
  await user.click(within(dialog).getByRole('button',{name:'Create & select client'}));
  expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a client account name.');
