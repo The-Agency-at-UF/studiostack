@@ -15,9 +15,9 @@ const lastReason = (brief: ProductionBrief) => [...brief.events].reverse().find(
  * Where a brief is in review, with the readiness checks placed under the stage they belong to and
  * the one action the viewer can take next. Review, comments and history open in the side panel.
  */
-export default function BriefLifecycle({ brief, own, canReview, canAssign, busy, emailsOff, activityCount, onOpenPanel, onReview, onReopen, onSelectStep, onEmailSetup }: {
+export default function BriefLifecycle({ brief, own, canReview, canAssign, busy, emailsOff, activityCount, onOpenPanel, onReview, onReopen, onSelectStep }: {
   brief: ProductionBrief; own: boolean; canReview: boolean; canAssign: boolean; busy: boolean; emailsOff: boolean; activityCount: number
-  onOpenPanel: () => void; onReview: () => void; onReopen: () => void; onSelectStep: (stepId: string) => void; onEmailSetup?: () => void
+  onOpenPanel: () => void; onReview: () => void; onReopen: () => void; onSelectStep: (stepId: string) => void
 }) {
   const readiness = productionReadiness(brief)
   const check = (label: string) => readiness.checks.find(c => c.label === label)!
@@ -61,7 +61,7 @@ export default function BriefLifecycle({ brief, own, canReview, canAssign, busy,
     <div className="brief-track-head">
       <h3>{readiness.flagged && <HiOutlineFlag aria-label="Shoot needs attention" />}{review.state === 'stopped' ? review.title : 'Brief progress'}</h3>
       {review.state !== 'stopped' && <span className="brief-track-step">Step {(position < 0 ? stages.length - 1 : position) + 1} of {stages.length}</span>}
-      {emailsOff && <span className="brief-track-flag">Decision emails off{onEmailSetup && <> · <button type="button" className="production-link-button" onClick={onEmailSetup}>Set up</button></>}</span>}
+      {emailsOff && <span className="brief-track-flag">Decision email sender disabled</span>}
       <button type="button" className="brief-track-panel" disabled={busy} onClick={onOpenPanel}><HiOutlineChatBubbleLeftRight aria-hidden="true" />{canReview ? 'Activity' : 'Review & activity'}{activityCount > 0 && <span className="brief-track-count">{activityCount}</span>}</button>
     </div>
     {readiness.flagged && <p role="alert" className="production-error">Shoot is within 3 days. Resolve: {readiness.missing.join(', ')}.</p>}

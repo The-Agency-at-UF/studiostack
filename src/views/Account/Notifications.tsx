@@ -43,6 +43,6 @@ function EmailPreferences({api,org,orgName}:{api:DatabaseApi;org:string;orgName:
       <div><strong id="account-equipment-email">Email me about equipment alerts</strong><span id="account-equipment-email-hint">Overdue returns, report activity and reservation conflicts in {orgName}.</span></div>
       <input type="checkbox" aria-labelledby="account-equipment-email" aria-describedby="account-equipment-email-hint" checked={preferences.equipmentEmail} disabled={loading||saving||!loaded} aria-busy={!loaded||undefined} onChange={e=>void change(e.target.checked)}/>
     </label>
-    <div className="account-row"><div><strong>Production decision emails</strong><span>These follow the workspace’s Executive Leadership Team settings.</span></div></div>
+    <div className="account-row"><div><strong>Production decision emails</strong><span>When email delivery is enabled, you automatically receive decisions on your briefs. Active Executive Leadership Team members also receive decisions.</span></div></div>
   </>
 }
