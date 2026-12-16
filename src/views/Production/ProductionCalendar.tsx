@@ -47,7 +47,7 @@ function shootSummary(brief: ProductionBrief) {
 
 export default function ProductionCalendar({ briefs, onOpen, viewKey = 'default', filter, showSoftHoldsByDefault=false }: { briefs: ProductionBrief[]; onOpen: (id: string) => void; viewKey?: string; filter?: ReactNode;showSoftHoldsByDefault?:boolean }) {
   const [initial] = useState(()=>getCached<{date:string;view:string}>(`production-calendar-view:${viewKey}`,86_400_000))
-  const [confirmed,setConfirmed]=useState(true), [tentative,setTentative] = useState(showSoftHoldsByDefault), [milestones,setMilestones] = useState(true), [selected,setSelected] = useState('')
+  const [confirmed,setConfirmed]=useState(true), [tentative,setTentative] = useState(showSoftHoldsByDefault), [milestones,setMilestones] = useState(false), [selected,setSelected] = useState('')
   const pickedDay = usePickedDay()
   const all = briefs.flatMap(b => entries(b, tentative, milestones)).filter(e=>e.kind!=='shoot'||confirmed), current = all.find(e => e.id === selected)
   const events = all.map(e => ({ id: e.id, title: e.title, start: e.start, end: e.end, allDay: e.allDay ?? true, classNames: ['ws-event', `ws-event--${e.kind}`, ...(e.id === selected ? ['is-selected'] : [])], extendedProps: { label: `${e.badge}: ${e.title}, ${e.when}` } }))

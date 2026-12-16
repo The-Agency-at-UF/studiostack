@@ -28,11 +28,13 @@ it('shows a selected event in the side panel and opens its brief from there',asy
   await user.click(screen.getByRole('button',{name:'Open production brief'}))
   expect(onOpen).toHaveBeenCalledWith('Recruitment film')
 })
-it('styles each kind of event and hides tentative shoots and milestones on request',async()=>{
+it('shows shoot dates by default and adds milestones only on request',async()=>{
   const user=userEvent.setup()
   render(<ProductionCalendar briefs={briefs} onOpen={vi.fn()} showSoftHoldsByDefault/>)
   expect(screen.getByRole('button',{name:'Recruitment film'})).toHaveAttribute('data-kind',expect.stringContaining('ws-event--shoot'))
   expect(screen.getByRole('button',{name:'Alumni portraits (unconfirmed)'})).toHaveAttribute('data-kind',expect.stringContaining('ws-event--tentative'))
+  expect(screen.queryByRole('button',{name:'Recruitment film (Delivery)'})).not.toBeInTheDocument()
+  await user.click(screen.getByRole('checkbox',{name:'Milestones'}))
   expect(screen.getByRole('button',{name:'Recruitment film (Delivery)'})).toHaveAttribute('data-kind',expect.stringContaining('ws-event--milestone'))
   await user.click(screen.getByRole('checkbox',{name:'Soft holds (unconfirmed)'}))
   await user.click(screen.getByRole('checkbox',{name:'Milestones'}))
