@@ -150,3 +150,6 @@
   .ws-calendar .fc-dayGridMonth-view .ws-event .fc-event-main { justify-content:center; padding:0; }
   .ws-calendar .fc-dayGridMonth-view .fc-col-header-cell-cushion { padding-inline:0; font-size:var(--text-xs); }
 }
+
+.production-calendar .fc-daygrid-event .ws-event-title { white-space:normal; overflow-wrap:anywhere; }
+.production-calendar .ws-calendar-card h2 { overflow-wrap:anywhere; }
