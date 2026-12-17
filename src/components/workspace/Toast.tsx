@@ -1,7 +1,7 @@
 'use client'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { HiOutlineCheck, HiOutlineExclamationTriangle, HiOutlineXMark } from 'react-icons/hi2'
+import { HiCheckCircle, HiOutlineExclamationCircle, HiOutlineXMark } from 'react-icons/hi2'
 
 type ToastKind = 'success' | 'error'
 export type ToastOptions = {
@@ -70,7 +70,7 @@ function ToastCard({ toast, dismiss }: { toast: ToastItem; dismiss: (id: string)
   }, [toast.kind, toast.id, paused, dismiss])
   const pause = () => setPaused(true), resume = () => setPaused(false)
   return <div className={`ws-toast ws-toast-${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'} onMouseEnter={pause} onMouseLeave={resume} onFocus={pause} onBlur={resume}>
-    <span className="ws-toast-icon" aria-hidden="true">{toast.kind === 'error' ? <HiOutlineExclamationTriangle /> : <HiOutlineCheck />}</span>
+    <span className="ws-toast-icon" aria-hidden="true">{toast.kind === 'error' ? <HiOutlineExclamationCircle /> : <HiCheckCircle />}</span>
     <p>{toast.message}</p>
     {toast.action && <button type="button" className="ws-toast-action" onClick={() => { dismiss(toast.id); toast.action?.onClick() }}>{toast.action.label}</button>}
     <button type="button" className="ws-toast-close" aria-label="Dismiss notification" onClick={() => dismiss(toast.id)}><HiOutlineXMark aria-hidden="true" /></button>

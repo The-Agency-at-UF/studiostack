@@ -7,7 +7,7 @@ import { dateErrors, sectionId, statusLabels, visibleSections, type BriefData, t
 
 import { RequestFields, type FieldHandlers, type Section } from './BriefFields'
 import BriefSummary from './BriefSummary'
-import { SwapText } from '../../components/workspace/WorkspaceUI'
+import { Notice, SwapText } from '../../components/workspace/WorkspaceUI'
 
 type Step = { id: string; title: string; intro: string; missing: string[]; section?: Section; filled?: number; total?: number }
 function briefSteps(form: BriefData, editable: boolean): Step[] {
@@ -191,10 +191,9 @@ export default function BriefSteps({
           <p>{step.intro}</p>
         </header>
         {shows(step.id) && step.missing.length > 0 && step.id !== 'brief-review' && (
-          <p className="production-step-notice">
-            <HiExclamationCircle aria-hidden="true" />
-            <span><strong>{step.missing.length === 1 ? '1 item needs attention.' : `${step.missing.length} items need attention.`}</strong> You can keep going and return to this step before you submit.</span>
-          </p>
+          <Notice kind="warning">
+            <strong>{step.missing.length === 1 ? '1 item needs attention.' : `${step.missing.length} items need attention.`}</strong> You can keep going and return to this step before you submit.
+          </Notice>
         )}
         <form id={formId} noValidate onSubmit={e => { e.preventDefault(); if (editable) onSave?.() }}>
           {step.id === 'request' && (

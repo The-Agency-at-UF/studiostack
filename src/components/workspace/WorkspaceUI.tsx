@@ -1,5 +1,7 @@
 import { TabPill } from './TabPill'
 import { tabId, tabKeys, tabsPanelId } from './tabs'
+import { HiOutlineCheckCircle, HiOutlineExclamationCircle, HiOutlineExclamationTriangle, HiOutlineInformationCircle } from 'react-icons/hi2'
+import type { IconType } from 'react-icons'
 import Link from 'next/link'
 import { forwardRef } from 'react'
 import { SwapText } from './SwapText'
@@ -23,9 +25,21 @@ export function MoreLink({ children, ...props }: ComponentProps<typeof Link>) {
 export function ButtonLink({ variant = 'secondary', className = '', ...props }: ComponentProps<typeof Link> & { variant?: ButtonVariant }) {
   return <Link className={buttonClass(variant, className)} {...props} />
 }
+const noticeIcons = {
+  info: HiOutlineInformationCircle,
+  success: HiOutlineCheckCircle,
+  warning: HiOutlineExclamationTriangle,
+  error: HiOutlineExclamationCircle,
+}
 /** Inline feedback. `action` sits at the end of the notice, e.g. a Retry button. */
-export function Notice({ children, kind = 'info', action, className = '', ...props }: HTMLAttributes<HTMLDivElement> & { kind?: 'info' | 'error' | 'success' | 'warning'; action?: ReactNode }) {
-  return <div className={`ws-notice ws-notice-${kind} ${className}`.trim()} role={kind === 'error' ? 'alert' : 'status'} {...props}><div className="ws-notice-body">{children}</div>{action && <div className="ws-notice-action">{action}</div>}</div>
+export function Notice({ children, kind = 'info', icon: Icon = noticeIcons[kind], action, className = '', ...props }: HTMLAttributes<HTMLDivElement> & { kind?: keyof typeof noticeIcons; icon?: IconType; action?: ReactNode }) {
+  return <div className={`ws-notice ws-notice-${kind} ${className}`.trim()} role={kind === 'error' ? 'alert' : 'status'} {...props}>
+    <div className="ws-notice-content">
+      <span className="ws-notice-icon" aria-hidden="true"><Icon /></span>
+      <div className="ws-notice-body">{children}</div>
+    </div>
+    {action && <div className="ws-notice-action">{action}</div>}
+  </div>
 }
 /** A read that failed. Never shown as an empty list or a zero count. */
 export function LoadError({ what, message, onRetry, retrying = false }: { what: string; message: string; onRetry?: () => void; retrying?: boolean }) {

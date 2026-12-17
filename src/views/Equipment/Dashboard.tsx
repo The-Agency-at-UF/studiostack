@@ -1,6 +1,6 @@
 'use client'
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react'
-import { PageHeader, Button, MoreLink, Skeleton, TableRegion, ButtonLink } from '../../components/workspace/WorkspaceUI'
+import { PageHeader, Notice, Button, MoreLink, Skeleton, TableRegion, ButtonLink } from '../../components/workspace/WorkspaceUI'
 import Link from 'next/link'
 import {HiOutlinePlus} from 'react-icons/hi2'
 import {allPages,dashboardKey,equipmentError,useLiveOrganization,type DatabaseApi} from './live'
@@ -81,7 +81,7 @@ function DashboardWorkspace({api,org,admin,statistics,production}:{api:DatabaseA
  return <main className={statistics?'administration':'dashboard-page administration live-dashboard'}>
   <PageHeader title={statistics?'Equipment statistics':'Home'} actions={<><Button disabled={loading} onClick={()=>void refresh()}>{loading?'Refreshing…':'Refresh'}</Button><ButtonLink variant="primary" href={statistics?'/create-reservation/':'/production/'}>{statistics?<><HiOutlinePlus aria-hidden="true"/>Book gear</>:'Open production'}</ButtonLink></>}/>
   {!statistics&&production&&<div className="ws-tray" role="group" aria-labelledby="home-tray-production"><p className="ws-tray-label" id="home-tray-production">Production</p>{production}</div>}
-  {globalError&&<p role="alert">{globalError}</p>}
+  {globalError&&<Notice kind="error">{globalError}</Notice>}
   {loading&&!hasAnyData&&<Skeleton label="Loading workspace…" variant="tile" count={4}/>}
   <>
     {statistics?<>{summary}

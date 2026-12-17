@@ -5,6 +5,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import dynamic from 'next/dynamic'
 import { useOverdueReservations } from '../views/Equipment/useOverdueReservations'
 import { usePathname, useRouter } from 'next/navigation'
+import { Button, Notice } from './workspace/WorkspaceUI'
 import Header from './Header'
 import PreviewControls from './PreviewControls'
 import {defaultPreviewPerson} from '../preview/people'
@@ -245,7 +246,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     ...(mode === 'authenticated' ? { getAccessToken: operatorToken } : {}) }), [operatorToken,subject,previewEmail, mode, signIn, openPreview, logOut, busy, authError, configured, displayedOrganizations,previewPersonId,choosePreviewPerson,currentAdmin,selectedOrganization?.id,refreshOrganizations,completeSignIn,chooseOrganization,needsWelcome,markOnboarded])
 
   return <AppSessionProvider value={session}><ToastProvider>
-    {idleWarning&&<div className="desk-warning" role="alert">This device will sign out in one minute. <button type="button" onClick={()=>setAuthError('')}>Keep working</button></div>}
+    {idleWarning&&<Notice className="desk-warning" kind="warning" role="alert" action={<Button onClick={()=>setAuthError('')}>Keep working</Button>}>This device will sign out in one minute.</Notice>}
     <SessionNotice message={authError} active={mode === 'authenticated' && !loginPage && !welcomePage} onSignIn={logOut} />
     {/* Keep the password form mounted while it owns a pending sign-in or challenge. */}
     {loginPage ? children
