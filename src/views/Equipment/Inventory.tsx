@@ -1,11 +1,11 @@
 'use client'
 import { WorkflowSteps } from '../../components/workspace/WorkflowSteps'
 import {applyReceipt} from './handoffResult'
-import { DetailPanel, Select, Skeleton, StatusLabel, LoadError, Notice, Button, WorkspaceTabs, FieldError } from '../../components/workspace/WorkspaceUI'
+import { Select, Skeleton, StatusLabel, LoadError, Notice, Button, WorkspaceTabs, FieldError } from '../../components/workspace/WorkspaceUI'
 import { Pagination } from '../../components/workspace/Pagination'
 import { usePagination } from '../../components/workspace/usePagination'
 import {useToast} from '../../components/workspace/Toast'
-import {HiOutlineCamera,HiOutlineCheck,HiOutlineMagnifyingGlass,HiOutlineXMark,HiOutlinePlus} from 'react-icons/hi2'
+import {HiOutlineArrowLeft,HiOutlineArchiveBox,HiOutlinePencilSquare,HiOutlineQrCode,HiOutlineCamera,HiOutlineCheck,HiOutlineMagnifyingGlass,HiOutlineXMark,HiOutlinePlus} from 'react-icons/hi2'
 import type {EquipmentRecord} from '../../types/equipment'
 import {useCallback,useEffect,useMemo,useState,useRef} from 'react'
 import type {FormEvent} from 'react'
@@ -29,6 +29,8 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
   const cached = useMemo(() => getCached<EquipmentRecord[]>(cacheKey), [cacheKey])
   const [items,setItems]=useState<EquipmentRecord[]>(cached ?? [])
   const [selected,setSelected]=useState<string|null>(null)
+  const [editing,setEditing]=useState(false)
+  const qrDialog=useRef<HTMLDialogElement>(null)
   const [adding,setAdding]=useState(false)
   const [addCode,setAddCode]=useState('')
   const [added,setAdded]=useState('')
@@ -81,26 +83,34 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
   const filtered=items.filter(i=>matchesView(i,view)&&(!category||i.category===category)&&`${i.name} ${i.equipmentCode}`.toLowerCase().includes(needle)).sort((a,b)=>a.name.localeCompare(b.name))
   const {pageRows,pagination}=usePagination(filtered,[organizationId,view,category,needle])
   const filtering=Boolean(needle||category)
-  // Unsaved edits in the equipment form hold row switches, closing and leaving until the person agrees.
+  // Guard Cancel and Back as well as workspace navigation.
   const [editorDirty,setEditorDirty]=useState(false),[pendingLeave,setPendingLeave]=useState<(()=>void)|null>(null)
   const guard=(go:()=>void)=>{if(editorDirty)setPendingLeave(()=>go);else go()}
   useUnsavedGuard(editorDirty,proceed=>setPendingLeave(()=>proceed))
-  // Opening details moves focus (and the view, on narrow screens where the panel sits below the list) to its heading;
-  // closing returns focus to the row that opened it.
   const panelHeading=useRef<HTMLHeadingElement>(null),returnTo=useRef<string|null>(null)
-  useEffect(()=>{if(!selected&&!adding){const id=returnTo.current;returnTo.current=null;if(id)document.querySelector<HTMLElement>(`[data-item="${id}"]`)?.focus();return}
-    const heading=panelHeading.current;if(!heading)return;heading.scrollIntoView?.({block:'start',behavior:'smooth'});heading.focus({preventScroll:true})},[selected,adding])
-  const closeDetails=()=>guard(()=>{returnTo.current=selected;setEditorDirty(false);setSelected(null);setAdding(false);setAdded('')})
-  const inspect=(id:string)=>{if(id===selected)return;guard(()=>{setEditorDirty(false);setSelected(id);setAdding(false);setAdded('')})}
+  useEffect(()=>{
+    if(!selected&&!adding){
+      const id=returnTo.current
+      returnTo.current=null
+      if(id)(document.querySelector<HTMLElement>(`[data-item="${id}"]`)??panelHeading.current)?.focus()
+      return
+    }
+    panelHeading.current?.focus({preventScroll:true})
+    panelHeading.current?.closest('main')?.scrollIntoView?.({block:'start'})
+  },[selected,adding,editing])
+  useEffect(()=>{if(added)qrDialog.current?.showModal()},[added])
+  const closeDetails=()=>guard(()=>{
+    returnTo.current=selected
+    setEditorDirty(false);setEditing(false);setSelected(null);setAdding(false);setAdded('')
+  })
   const refresh=()=>{setError('');return load()}
   const unknown=Boolean(loadFailed)&&!items.length
   const onSaved=async (item:EquipmentRecord)=>{
-    if(adding){
-      setAdded(item.id)
-      setItems(previous=>[item,...previous.filter(existing=>existing.id!==item.id)])
-    }
+    if(adding)setAdded(item.id)
     else toast.success(`${item.name} saved.`,{id:'equipment'})
     setAdding(false)
+    setEditing(false)
+    setItems(previous=>[item,...previous.filter(existing=>existing.id!==item.id)])
     setSelected(item.id)
     invalidateCache(`photo:${organizationId}:${item.id}`)
     invalidateCache(`inventory:${organizationId}`)
@@ -109,13 +119,57 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
   }
   return <main className="administration workspace-surface inventory-workspace">
     {pendingLeave&&<ConfirmDialog title="Discard unsaved equipment changes?" description="Your edits to this equipment haven’t been saved." confirmLabel="Discard changes" cancelLabel="Keep editing" onCancel={()=>setPendingLeave(null)} onConfirm={()=>{const go=pendingLeave;setPendingLeave(null);setEditorDirty(false);go()}}/>}
+    {loadFailed&&items.length>0&&<Notice kind="warning" action={<Button onClick={()=>void refresh()} disabled={refreshing}>{refreshing?'Retrying…':'Retry'}</Button>}>Showing the equipment list saved on this device; it may be out of date. {loadFailed}</Notice>}
     {adding&&admin?<div className="equipment-create">
       <header><h1 ref={panelHeading} tabIndex={-1}>Add equipment</h1></header>
       <ItemEditor onDirtyChange={setEditorDirty} api={api} organizationId={organizationId} items={items}
         initialCode={addCode} onSaved={onSaved} onCancel={closeDetails}/>
+    </div>:current?<div className="inventory-profile ws-enter">
+      <div className="inventory-profile-bar">
+        <Button variant="link" onClick={closeDetails}><HiOutlineArrowLeft aria-hidden="true"/>Back to inventory</Button>
+        <Button onClick={()=>qrDialog.current?.showModal()}><HiOutlineQrCode aria-hidden="true"/>QR label</Button>
+      </div>
+      <dialog ref={qrDialog} className="inventory-qr" aria-labelledby="inventory-qr-title" onClose={()=>setAdded('')}>
+        <h2 id="inventory-qr-title">Equipment QR label</h2>
+        {added===current.id&&<p role="status">{current.name} added. Download its QR label and attach it so it can be scanned at pickup and return.</p>}
+        <QRCodeGenerator equipmentID={current.equipmentCode}/>
+        <Button onClick={()=>qrDialog.current?.close()}>Close</Button>
+      </dialog>
+      {editing&&admin?<section className="inventory-edit">
+        <h1 ref={panelHeading} tabIndex={-1}>Edit details</h1>
+        <ItemEditor key={current.id} onDirtyChange={setEditorDirty} api={api} organizationId={organizationId} items={items} item={current} onSaved={onSaved}
+          onCancel={()=>guard(()=>{setEditorDirty(false);setEditing(false)})}/>
+      </section>:<>
+        <section className="inventory-overview">
+          <div className="inventory-picture">
+            {current.photoId?<PrivatePhoto key={current.photoId} api={api} organizationId={organizationId} item={current}/>
+              :<><HiOutlineCamera aria-hidden="true"/>No photo</>}
+          </div>
+          <div className="inventory-description">
+            <div className="inventory-title">
+              <h1 ref={panelHeading} tabIndex={-1}>{current.name}</h1>
+              <StatusLabel tone={serviceStatus(current).tone}>{serviceStatus(current).label}</StatusLabel>
+            </div>
+            <p>{current.equipmentCode} · {current.category}</p>
+            <dl className="inventory-facts">
+              <div><dt>Equipment code</dt><dd>{current.equipmentCode}</dd></div>
+              <div><dt>Category</dt><dd>{current.category}</dd></div>
+              <div><dt>Condition</dt><dd className={`inventory-condition-${current.condition}`}>{capitalize(current.condition)}
+                {reported.has(current.id)&&<a className="inventory-open-report" href="/reports/">Open report</a>}</dd></div>
+              <div><dt>Color tag</dt><dd>{current.colorTag?<><span className={`equipment-color equipment-color-${current.colorTag}`} aria-hidden="true"/> {capitalize(current.colorTag)}</>:'None'}</dd></div>
+            </dl>
+            {admin&&<Button variant="primary" onClick={()=>setEditing(true)}><HiOutlinePencilSquare aria-hidden="true"/>Edit details</Button>}
+          </div>
+        </section>
+        <section className="inventory-kit">
+          <div className="inventory-profile-bar"><h2>Required kit components</h2><span>{plural(current.kitComponents?.length??0,'item')}</span></div>
+          {current.kitComponents?.length?<ul>{current.kitComponents.map(name=><li key={name}><HiOutlineArchiveBox aria-hidden="true"/>{name}</li>)}</ul>
+            :<p>No required components.</p>}
+        </section>
+      </>}
     </div>:<>
     <header>
-      <div><h1>Equipment</h1></div>
+      <div><h1 ref={panelHeading} tabIndex={-1}>Equipment</h1></div>
       <div className="administration-actions">
         <button type="button" onClick={()=>void refresh()} disabled={refreshing} aria-busy={refreshing}>{refreshing?'Refreshing…':'Refresh'}</button>
         <button type="button" onClick={()=>setScanning(true)}>Scan equipment</button>
@@ -123,7 +177,6 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
       </div>
     </header>
     {error&&<p role="alert" className="inventory-error">{error}</p>}
-    {loadFailed&&items.length>0&&<Notice kind="warning" action={<Button onClick={()=>void refresh()} disabled={refreshing}>{refreshing?'Retrying…':'Retry'}</Button>}>Showing the equipment list saved on this device; it may be out of date. {loadFailed}</Notice>}
     {scanning&&<ScanHandoff subject={subject} operator={operator} ready={verified} api={api} organizationId={organizationId} checkInArea={checkInArea} items={items} admin={admin} onClose={()=>setScanning(false)} onAdd={code=>guard(()=>{setEditorDirty(false);setScanning(false);setAddCode(code);setAdded('');setAdding(true);setSelected(null)})} onSaved={async (_,receipt)=>{setItems(items=>applyReceipt(items,receipt));for(const key of ['fulfillment','reservations','inventory','dashboard','reports','calendar'])invalidateCache(`${key}:${organizationId}`);await load().catch(e=>setError(equipmentError(e)))}}/>}
     <WorkspaceTabs className="inventory-tabs" label="Equipment views" active={view} onChange={value=>setView(value as InventoryView)} items={inventoryViews.map(([value,label])=>({value,label}))} counts={!loading&&!unknown?counts:undefined}/>
     <div className="inventory-toolbar">
@@ -136,8 +189,8 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
       <section className="administration-table inventory-table" {...tabPanelProps('Equipment views',view)}>
         {loading?<Skeleton label="Loading equipment…" variant="row" count={5}/>:filtered.length?<table>
           <thead><tr><th scope="col" aria-sort="ascending">Item <span className="ws-sr-only">(A to Z)</span></th><th scope="col">Category</th><th scope="col">Condition</th><th scope="col">Status</th></tr></thead>
-          <tbody className="ws-stagger">{pageRows.map(i=>{const status=serviceStatus(i);return <tr key={i.id} className={i.id===selected?'is-selected':undefined} onClick={()=>inspect(i.id)}>
-            <td><div className="inventory-item"><PhotoThumbnail api={api} organizationId={organizationId} item={i}/><div><button type="button" className="equipment-item-link" data-item={i.id} aria-current={i.id===selected?'true':undefined} onClick={e=>{e.stopPropagation();inspect(i.id)}}>{i.name}</button><small className="inventory-code">{i.equipmentCode}</small></div></div></td>
+          <tbody className="ws-stagger">{pageRows.map(i=>{const status=serviceStatus(i);return <tr key={i.id} onClick={()=>setSelected(i.id)}>
+            <td><div className="inventory-item"><PhotoThumbnail api={api} organizationId={organizationId} item={i}/><div><button type="button" className="equipment-item-link" data-item={i.id} onClick={e=>{e.stopPropagation();setSelected(i.id)}}>{i.name}</button><small className="inventory-code">{i.equipmentCode}</small></div></div></td>
             <td>{i.category}{i.colorTag&&<small className="equipment-color-tag"><span className={`equipment-color equipment-color-${i.colorTag}`} aria-hidden="true"/>{i.colorTag}</small>}</td>
             <td><span className={`inventory-condition inventory-condition-${i.condition}`}>{capitalize(i.condition)}</span>{reported.has(i.id)&&<a className="inventory-open-report" href="/reports/" onClick={e=>e.stopPropagation()}>Open report</a>}</td>
             <td><StatusLabel tone={status.tone}>{status.label}</StatusLabel></td>
@@ -148,17 +201,7 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
         </div>}
         {!loading&&<Pagination label="Equipment" pagination={pagination}/>}
       </section>
-      {current&&<DetailPanel className="equipment-inspector" label="Equipment details">
-        <div className="inventory-inspector-head">
-          <div><h2 ref={panelHeading} tabIndex={-1}>{current.name}</h2>{current&&<p>{current.equipmentCode} ({current.category})</p>}</div>
-          <button type="button" className="inventory-close ws-inspector-close" aria-label="Close details" onClick={closeDetails}><HiOutlineXMark aria-hidden="true"/></button>
-        </div>
-        {current&&<dl className="inventory-facts"><div><dt>Status</dt><dd><StatusLabel tone={serviceStatus(current).tone}>{serviceStatus(current).label}</StatusLabel></dd></div><div><dt>Condition</dt><dd className={`inventory-condition inventory-condition-${current.condition}`}>{capitalize(current.condition)}</dd></div></dl>}
-        {current?.photoId&&<PrivatePhoto key={`${current.id}:${current.photoId}`} api={api} organizationId={organizationId} item={current}/>}
-        {current&&added===current.id&&<p role="status" className="inventory-added">{current.name} added. Download its QR label and attach it so it can be scanned at pickup and return.</p>}
-        {current&&<details className="inventory-label" open={added===current.id}><summary>Equipment QR label</summary><QRCodeGenerator equipmentID={current.equipmentCode}/></details>}
-        {admin&&<>{current&&<h3 className="inventory-editor-heading">Edit details</h3>}<ItemEditor key={current.id} onDirtyChange={setEditorDirty} api={api} organizationId={organizationId} items={items} item={current} onSaved={onSaved}/></>}
-      </DetailPanel>}
+
     </div>
     </>}
   </main>
@@ -181,7 +224,6 @@ function ItemEditor({api,organizationId,items,item:loadedItem,initialCode='',onS
   const kitChanged=original!==manifest
   const [code,setCode]=useState(item?.equipmentCode??initialCode),[name,setName]=useState(item?.name??''),[category,setCategory]=useState<EquipmentCategory|''>(item?.category??''),[status,setStatus]=useState<EquipmentStatus>(item?.status??'available'),[colorTag,setColorTag]=useState(item?.colorTag??''),[photo,setPhoto]=useState<File|null>(null),[removePhoto,setRemovePhoto]=useState(false),[scan,setScan]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('')
   const uploaded=useRef<{file:File;photoId:string}|null>(null)
-  // Unsaved edits hold row switches and navigation (see the workspace's guard).
   const dirty=kitChanged||Boolean(photo)||removePhoto||(item?name!==item.name||category!==item.category||status!==item.status||colorTag!==(item.colorTag??''):Boolean(name.trim()||category||colorTag||kit||code!==initialCode))
   useEffect(()=>{onDirtyChange?.(dirty)},[dirty,onDirtyChange])
   const [step,setStep]=useState(0)
@@ -281,8 +323,11 @@ function ItemEditor({api,organizationId,items,item:loadedItem,initialCode='',onS
   if(item)return <form ref={form} className="equipment-editor" noValidate onSubmit={submit}>
     <fieldset disabled={busy}>
       <label>Equipment code<input value={code} disabled/></label>
-      {components}{details}
-      <Button type="submit" variant="primary" disabled={busy||unchanged}>{busy?'Saving equipment…':'Save equipment'}</Button>
+      {details}{components}
+      <div className="inventory-edit-actions">
+        <Button onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={busy||unchanged}>{busy?'Saving equipment…':'Save equipment'}</Button>
+      </div>
     </fieldset>
     {error&&<p role="alert">{error}</p>}
   </form>
