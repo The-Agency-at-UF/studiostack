@@ -6,11 +6,22 @@ import { devAuthInfrastructure } from '../../infra/database/dev-auth'
 import { productionAuthInfrastructure } from '../../infra/production/auth'
 
 const origin = 'https://studio.example.org'
+function expectBrand(html: string) {
+  expect(html).toContain('alt="StudioStack"')
+  expect(html).toContain('src="' + origin + '/_next/static/media/StudioStack.')
+  expect(html.match(/<a href="[^"]+"/g)).toEqual([`<a href="${origin}/login/"`])
+  expect(html).toContain('Sign in to StudioStack</a>')
+  expect(html).toContain('bgcolor="#5302d8"')
+}
+
 const job = { displayName: 'María José', organizationName: 'Studio North', role: 'client_services' }
 
 it('welcomes an invited member by name with their workspace, role and next step', () => {
   const email = workspaceInvitationEmail(job, origin)
   expect(email.Subject.Data).toBe('Join Studio North on StudioStack')
+  expectBrand(email.Body.Html.Data)
+  expect(email.Body.Html.Data).toContain('Client Services')
+  expect(email.Body.Html.Data).not.toContain('Temporary password')
   const message = email.Body.Text.Data
   expect(message).toContain('Hi María José,')
   expect(message).toContain('Studio North')
@@ -26,6 +37,13 @@ it('avoids greeting someone by email and keeps workspace names on one line', () 
   expect(email.Subject.Data).toBe('Join Studio North on StudioStack')
 })
 
+it('escapes invitation text without creating a second link or a Cognito token', () => {
+  const email = workspaceInvitationEmail({ ...job, displayName: '<img>{####}', organizationName: 'A&B <a href="bad">' }, origin)
+  expectBrand(email.Body.Html.Data)
+  expect(email.Body.Html.Data).toContain('&lt;img&gt;&#123;####&#125;')
+  expect(email.Body.Html.Data).toContain('A&amp;B &lt;a')
+})
+
 it.each([devAuthInfrastructure, productionAuthInfrastructure])('personalizes the deployed Cognito message and preserves other auth flows', async build => {
   const { Pool, InvitationPermission, InvitationMessage } = build(origin).Resources
   expect(Pool.Properties.EmailConfiguration.EmailSendingAccount).toBe('DEVELOPER')
@@ -34,7 +52,7 @@ it.each([devAuthInfrastructure, productionAuthInfrastructure])('personalizes the
 
   // Execute exactly the inline Lambda that CloudFormation will install.
   const { Code, Environment } = InvitationMessage.Properties
-  const context = { module: { exports: {} }, process: { env: Environment.Variables } }
+  const context = { URL, module: { exports: {} }, process: { env: Environment.Variables } }
   const handle = runInNewContext(Code.ZipFile + '\nmodule.exports.handler', context)
   const request = {
     clientMetadata: { displayName: job.displayName, workspace: job.organizationName },
@@ -46,8 +64,10 @@ it.each([devAuthInfrastructure, productionAuthInfrastructure])('personalizes the
   expect(generic.response.emailMessage).toContain('{####}')
   expect(generic.response.emailMessage).toContain('{username}')
   const { response } = await handle({ triggerSource, request, response: {} })
+  expectBrand(response.emailMessage)
+  expect(response.emailMessage.split('{temporary}')).toHaveLength(2)
   expect(response.emailSubject).toBe('Welcome to Studio North on StudioStack')
-  expect(response.emailMessage).toContain('Hi María José,')
+  expect(response.emailMessage).toContain('Welcome, María José!')
   expect(response.emailMessage).toContain('<strong>Studio North</strong>')
   expect(response.emailMessage).toContain('{temporary}')
   expect(response.emailMessage).toContain('{account}')
@@ -55,7 +75,7 @@ it.each([devAuthInfrastructure, productionAuthInfrastructure])('personalizes the
 
   const clientMetadata = { displayName: 'user@example.org', workspace: 'R&D\r\n<img>{####}' }
   const fallback = await handle({ triggerSource, request: { ...request, clientMetadata }, response: {} })
-  expect(fallback.response.emailMessage).toContain('Hi there,')
+  expect(fallback.response.emailMessage).toContain('Welcome to StudioStack!')
   expect(fallback.response.emailMessage).toContain('R&amp;D &lt;img&gt;&#123;####&#125;')
   expect(fallback.response.emailSubject).not.toMatch(/[\r\n{}<>]/)
   expect((await handle({ triggerSource, request: {}, response: {} })).response).toEqual({})

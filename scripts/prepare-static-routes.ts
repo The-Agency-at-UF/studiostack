@@ -1,4 +1,5 @@
-import {copyFile,readdir} from 'node:fs/promises'
+import { invitationLogoPath } from '../backend/accounts/invitation-html'
+import {copyFile,readdir,mkdir} from 'node:fs/promises'
 import {resolve,join,dirname} from 'node:path'
 
 /** Serve both URL forms used by Next's static-export client router.
@@ -22,5 +23,11 @@ export async function prepareStaticRoutes(directory:string) {
   return aliases
 }
 if(process.argv[1]?.endsWith('prepare-static-routes.ts')){
-  prepareStaticRoutes('out').then(count=>console.log(`Prepared ${count} static route-data aliases`)).catch(()=>{console.error('Static route preparation failed');process.exitCode=1})
+  prepareStaticRoutes('out').then(async count=>{
+    // Keep the wordmark reachable from existing invitations if Next changes its asset hash.
+    const logo = join('out', invitationLogoPath)
+    await mkdir(dirname(logo), {recursive:true})
+    await copyFile('src/assets/StudioStack.png', logo)
+    console.log(`Prepared ${count} static route-data aliases`)
+  }).catch(()=>{console.error('Static route preparation failed');process.exitCode=1})
 }

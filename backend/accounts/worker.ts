@@ -1,3 +1,4 @@
+import { invitationHtml } from './invitation-html'
 import { joinRole } from './validation'
 import { roleLabel } from '../../src/format'
 import {reconcileDeletion,deletionTask,type DeletionRequest} from './deletion'
@@ -77,7 +78,10 @@ export function workspaceInvitationEmail(job: Pick<InvitationJob, 'displayName' 
   ].join('\n\n')
   return {
     Subject: { Data: `Join ${workspace} on StudioStack`.slice(0, 200), Charset: 'UTF-8' },
-    Body: { Text: { Data: message, Charset: 'UTF-8' } },
+    Body: {
+      Text: { Data: message, Charset: 'UTF-8' },
+      Html: { Data: invitationHtml({ origin: web, name, workspace, role: roleLabel(job.role) }), Charset: 'UTF-8' },
+    },
   }
 }
 
