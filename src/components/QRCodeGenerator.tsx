@@ -55,8 +55,9 @@ const QRCodeGenerator = ({ equipmentID }: { equipmentID: string }) => {
 
   return (
     <>
-      <div id={`qr-container-${equipmentID}`} style={{ display: "none" }}>
+      <div id={`qr-container-${equipmentID}`}>
         <QRCode value={equipmentID} size={256} />
+        <p>{equipmentID}</p>
       </div>
       {/* System button classes, not Tailwind utilities: unlayered workspace CSS outranks @layer utilities. */}
       <Button className="ws-qr-download" onClick={downloadAction}>

@@ -238,3 +238,50 @@
   .report-create { scroll-margin-top:calc(var(--header-height) + var(--space-4) + env(safe-area-inset-top)); }
   .app-content#workspace-content .report-create header { gap:var(--space-2); }
 }
+
+/* Full-page inventory profile */
+.inventory-profile { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-6); overflow-wrap:anywhere; }
+.inventory-profile-bar,.inventory-title,.inventory-edit-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-3); }
+.inventory-profile-bar { justify-content:space-between; }
+.inventory-profile .ws-button svg,.inventory-kit svg { width:var(--icon-md); height:var(--icon-md); flex:none; }
+.app-content#workspace-content .inventory-profile-bar .ws-button-link { color:var(--accent); background:transparent; border-color:transparent; padding-inline:0; }
+.inventory-profile > section,.inventory-qr { background:var(--surface); border-radius:var(--radius-card); box-shadow:var(--shadow-card); }
+.inventory-profile > .inventory-overview { padding:0; display:grid; grid-template-columns:44% minmax(0,1fr); overflow:hidden; }
+.inventory-picture { position:relative; display:grid; align-content:center; justify-items:center; gap:var(--space-2); color:var(--muted); background:var(--surface-subtle); font-size:var(--text-sm); }
+.inventory-picture > svg { width:var(--space-12); height:var(--space-12); }
+.inventory-picture p { padding:var(--space-4); }
+.inventory-workspace .inventory-picture .equipment-photo { position:absolute; inset:0; height:100%; margin:0; border-radius:0; }
+.inventory-description,.inventory-profile > .inventory-kit,.inventory-profile > .inventory-edit { padding:clamp(var(--space-5),3vw,var(--space-10)); }
+.inventory-description > p,.inventory-kit p,.inventory-kit .inventory-profile-bar span { color:var(--muted); font-size:var(--text-sm); }
+.inventory-description > p { margin-top:var(--space-2); }
+.inventory-description .inventory-facts { grid-template-columns:2fr 3fr; gap:var(--space-5); padding-block:var(--space-6); margin-top:var(--space-8); }
+.inventory-description .inventory-facts:last-child { border-bottom:0; padding-bottom:0; }
+.inventory-description .inventory-facts dt { font-size:var(--text-sm); }
+.inventory-description .inventory-facts dd { font-size:var(--text-base); font-weight:var(--weight-medium); }
+.inventory-description .ws-button { margin-top:var(--space-8); }
+.inventory-kit h2 { font-size:var(--text-lg); font-weight:var(--weight-bold); }
+.inventory-kit ul,.inventory-kit p { margin-top:var(--space-4); }
+.inventory-kit ul { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); column-gap:var(--space-6); }
+.inventory-kit li { display:flex; align-items:center; gap:var(--space-3); padding-block:var(--space-4); border-top:1px solid var(--line); }
+.inventory-kit svg { color:var(--muted); }
+.inventory-qr { margin:auto; padding:var(--space-6); max-width:min(26rem,calc(100% - var(--space-8))); text-align:center; color:var(--ink); border:0; }
+.inventory-qr::backdrop { background:var(--overlay); }
+.inventory-qr h2 { font-size:var(--text-lg); font-weight:var(--weight-bold); }
+.inventory-qr svg { width:calc(3 * var(--space-16)); margin:var(--space-6) auto var(--space-4); max-width:100%; height:auto; }
+.inventory-qr button,.inventory-qr [role=status] { margin:var(--space-4) var(--space-1) 0; }
+.inventory-edit fieldset { min-width:0; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.inventory-edit fieldset > :is(p,.administration-checkbox,label:has(textarea),.inventory-edit-actions) { grid-column:1/-1; }
+.inventory-edit :is(input,select,textarea) { max-width:100%; }
+.inventory-edit-actions { justify-content:flex-end; }
+@media(max-width:1023px) {
+  .inventory-profile > .inventory-overview { grid-template-columns:38% minmax(0,1fr); }
+  .inventory-kit ul { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:767px) {
+  .inventory-profile { gap:var(--space-4); }
+  .inventory-profile > .inventory-overview,.inventory-kit ul,.inventory-edit fieldset { grid-template-columns:minmax(0,1fr); }
+  .inventory-picture { min-height:calc(2 * var(--space-16)); }
+  .inventory-picture:has(.equipment-photo) { aspect-ratio:3/2; }
+  .inventory-description .inventory-facts { margin-top:var(--space-5); padding-block:var(--space-4); gap:var(--space-3); }
+  .inventory-description .ws-button { margin-top:var(--space-5); }
+}
