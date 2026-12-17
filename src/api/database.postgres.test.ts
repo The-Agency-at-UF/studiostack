@@ -81,7 +81,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await operator.query('INSERT INTO app.organizations (id, slug, name) VALUES ($1, $2, $3), ($4, $5, $6)', [organizationId, 'test-org', 'Test Org', otherOrganizationId, 'other-org', 'Other Org'])
     // Handoff tests run inside a check-in area around Weimer Hall, like the Agency's.
     await operator.query("UPDATE app.organizations SET check_in_label='Weimer Hall',check_in_latitude=29.6478,check_in_longitude=-82.3473,check_in_radius_meters=1600 WHERE id=$1",[organizationId])
-    for (const identity of [owner, member, secondMember, suspended]) await operator.query('INSERT INTO app.organization_memberships (organization_id, user_id, role, status) VALUES ($1, $2, $3, $4)', [organizationId, profiles[identity.subject].id, identity === owner ? 'owner' : 'member', identity === suspended ? 'suspended' : 'active'])
+    for (const identity of [owner, member, secondMember, suspended]) await operator.query('INSERT INTO app.organization_memberships (organization_id, user_id, role, status) VALUES ($1, $2, $3, $4)', [organizationId, profiles[identity.subject].id, identity === owner ? 'owner' : identity === member ? 'client_services' : 'production', identity === suspended ? 'suspended' : 'active'])
     await operator.query('INSERT INTO app.organization_memberships (organization_id, user_id, role, status) VALUES ($1, $2, $3, $4)', [otherOrganizationId, profiles.outsider.id, 'owner', 'active'])
   }, 30_000)
   afterAll(async () => { await operator?.end() })
@@ -220,6 +220,12 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   function production(identity: Identity, input: Omit<ProductionRequest, 'operation' | 'organizationId' | 'page'> & Partial<Pick<ProductionRequest,'organizationId'|'page'>>) {
     return repository.execute(identity,{ operation:'production',organizationId,page:listPage,...input })
   }
+  it('limits new briefs to Client Services and administrators while keeping the list available',async()=>{
+    expect(await production(member,{resource:'access',method:'GET'})).toMatchObject({canCreateBrief:true,canAdminister:false})
+    expect(await production(secondMember,{resource:'access',method:'GET'})).toMatchObject({canCreateBrief:false})
+    await expect(draft(secondMember)).rejects.toMatchObject({status:403})
+    await expect(production(secondMember,{resource:'briefs',method:'GET'})).resolves.toHaveProperty('items')
+  })
   async function draft(author: Identity = member) {
     const data = { ...emptyBrief(), projectName:'Example shoot', client:'Example client',managers:'Account manager',deliveryDate:new Date(Date.now()+30*86400_000).toISOString().slice(0,10), productionTypes:['Videography' as const],fields:{ summary:'Film an interview.',objective:'Introduce the program.',audience:'Students',platform:'YouTube',deliverables:'One interview film.',location:'Campus',shootEstimate:'Next week',proposedStart:new Date(Date.now()+7*86400_000).toISOString().slice(0,10),proposedEnd:new Date(Date.now()+7*86400_000).toISOString().slice(0,10) } }
     return await production(author,{resource:'briefs',method:'POST',body:{data,requestId:randomUUID()}}) as ProductionBrief
@@ -445,7 +451,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await expect(account(member,{resource:'members',method:'PATCH',memberId:profiles.member.id,body:{role:'owner',status:'active',version:1,requestId:randomUUID()}})).rejects.toMatchObject({status:403})
     await expect(account(owner,{resource:'members',method:'PATCH',organizationId:otherOrganizationId,memberId:profiles.outsider.id,body:{role:'owner',status:'active',version:1,requestId:randomUUID()}})).rejects.toMatchObject({status:403})
     await expect(account(owner,{resource:'members',method:'PATCH',memberId:profiles.outsider.id,body:{role:'owner',status:'active',version:1,requestId:randomUUID()}})).rejects.toMatchObject({status:404})
-    expect(await account<OrganizationSettings>(member,{resource:'settings',method:'GET'})).toMatchObject({name:'Test Org',role:'member'})
+    expect(await account<OrganizationSettings>(member,{resource:'settings',method:'GET'})).toMatchObject({name:'Test Org',role:'client_services'})
   })
   it('accounts: owners set the location shown in organization search, and omitting it keeps it',async()=>{
     const current=await account<OrganizationSettings>(owner,{resource:'settings',method:'GET'})
@@ -485,7 +491,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   })
   it('accounts: nobody changes their own role or access, and only their own row is marked as theirs',async()=>{
     const m=await accountMember(owner)
-    for(const changes of [{role:'member',status:'active'},{role:'owner',status:'suspended'},{role:'owner',status:'active'}])await expect(account(owner,{resource:'members',method:'PATCH',memberId:m.id,body:{...changes,version:m.version,requestId:randomUUID()}})).rejects.toMatchObject({status:403})
+    for(const changes of [{role:'production',status:'active'},{role:'owner',status:'suspended'},{role:'owner',status:'active'}])await expect(account(owner,{resource:'members',method:'PATCH',memberId:m.id,body:{...changes,version:m.version,requestId:randomUUID()}})).rejects.toMatchObject({status:403})
     expect(await accountMember(owner)).toMatchObject({role:'owner',status:'active',version:m.version,self:true})
     const others=(await account<ApiPage<ManagedMember>>(owner,{resource:'members',method:'GET'})).items.filter(item=>item.id!==m.id)
     expect(others.length).toBeGreaterThan(0);expect(others.every(item=>item.self===false)).toBe(true)
@@ -498,10 +504,10 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await expect(account(owner,{resource:'members',method:'PATCH',memberId:target.id,body:{...body,requestId:randomUUID()}})).rejects.toMatchObject({status:409})
     const m=await accountMember(member)
     await expect(account(secondMember,{resource:'members',method:'PATCH',memberId:m.id,body:{role:'owner',status:'active',version:m.version,requestId:randomUUID()}})).rejects.toMatchObject({status:403})
-    const suspendedMember=await account<ManagedMember>(secondMember,{resource:'members',method:'PATCH',memberId:m.id,body:{role:'member',status:'suspended',version:m.version,requestId:randomUUID()}})
+    const suspendedMember=await account<ManagedMember>(secondMember,{resource:'members',method:'PATCH',memberId:m.id,body:{role:'production',status:'suspended',version:m.version,requestId:randomUUID()}})
     await expect(account(member,{resource:'settings',method:'GET'})).rejects.toMatchObject({status:403})
-    await account(secondMember,{resource:'members',method:'PATCH',memberId:m.id,body:{role:'member',status:'active',version:suspendedMember.version,requestId:randomUUID()}})
-    await account(owner,{resource:'members',method:'PATCH',memberId:target.id,body:{role:'member',status:'active',version:updated.version,requestId:randomUUID()}})
+    await account(secondMember,{resource:'members',method:'PATCH',memberId:m.id,body:{role:m.role,status:'active',version:suspendedMember.version,requestId:randomUUID()}})
+    await account(owner,{resource:'members',method:'PATCH',memberId:target.id,body:{role:'production',status:'active',version:updated.version,requestId:randomUUID()}})
     expect((await operator.query('SELECT id FROM app.organization_audit_events WHERE request_id=$1',[requestId])).rows).toHaveLength(1)
   })
   it('accounts: administrators manage other administrators but cannot alter owners or grant ownership',async()=>{
@@ -512,18 +518,18 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     try {
       edited=await change(secondMember,target.id,'admin','active',target.version)
       expect(edited.role).toBe('admin')
-      await expect(change(secondMember,ownerBefore.id,'member','active',ownerBefore.version)).rejects.toMatchObject({status:403})
+      await expect(change(secondMember,ownerBefore.id,'production','active',ownerBefore.version)).rejects.toMatchObject({status:403})
       await expect(change(secondMember,ownerBefore.id,'owner','suspended',ownerBefore.version)).rejects.toMatchObject({status:403})
       await expect(change(secondMember,target.id,'owner','active',edited.version)).rejects.toMatchObject({status:403})
       // Neither keeping nor demoting the saved admin role may bypass removal permissions.
-      for(const role of ['admin','member'])await expect(change(secondMember,target.id,role,'suspended',edited.version)).rejects.toMatchObject({status:403})
+      for(const role of ['admin','production'])await expect(change(secondMember,target.id,role,'suspended',edited.version)).rejects.toMatchObject({status:403})
       expect(await accountMember(member)).toMatchObject(edited)
       edited=await change(owner,target.id,'admin','suspended',edited.version)
       await expect(account(member,{resource:'settings',method:'GET'})).rejects.toMatchObject({status:403})
       await expect(change(secondMember,target.id,'admin','active',edited.version)).rejects.toMatchObject({status:403})
       edited=await change(owner,target.id,'admin','active',edited.version)
-      edited=await change(secondMember,target.id,'member','active',edited.version)
-      expect(edited).toMatchObject({role:'member',status:'active'})
+      edited=await change(secondMember,target.id,'production','active',edited.version)
+      expect(edited).toMatchObject({role:'production',status:'active'})
       expect(await accountMember(owner)).toMatchObject(ownerBefore)
     } finally {
       if(edited.role!==target.role||edited.status!==target.status)await change(owner,target.id,target.role,target.status,edited.version)
@@ -557,24 +563,24 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   it('accounts: two owners demoting each other at once leave an active owner',async()=>{
     const a=await accountMember(owner),b=await accountMember(secondMember)
     const promoted=await account<ManagedMember>(owner,{resource:'members',method:'PATCH',memberId:b.id,body:{role:'owner',status:'active',version:b.version,requestId:randomUUID()}})
-    const result=await Promise.allSettled([account(owner,{resource:'members',method:'PATCH',memberId:b.id,body:{role:'member',status:'active',version:promoted.version,requestId:randomUUID()}}),account(secondMember,{resource:'members',method:'PATCH',memberId:a.id,body:{role:'member',status:'active',version:a.version,requestId:randomUUID()}})])
+    const result=await Promise.allSettled([account(owner,{resource:'members',method:'PATCH',memberId:b.id,body:{role:'production',status:'active',version:promoted.version,requestId:randomUUID()}}),account(secondMember,{resource:'members',method:'PATCH',memberId:a.id,body:{role:'production',status:'active',version:a.version,requestId:randomUUID()}})])
     expect(result.filter(r=>r.status==='fulfilled')).toHaveLength(1)
     const owners=(await operator.query("SELECT user_id FROM app.organization_memberships WHERE organization_id=$1 AND role='owner' AND status='active'",[organizationId])).rows;expect(owners).toHaveLength(1)
     const actor=owners[0].user_id===a.id?owner:secondMember
     if(actor!==owner){const m=(await account<ApiPage<ManagedMember>>(actor,{resource:'members',method:'GET'})).items.find(m=>m.id===a.id)!;await account(actor,{resource:'members',method:'PATCH',memberId:a.id,body:{role:'owner',status:'active',version:m.version,requestId:randomUUID()}})}
-    const last=await accountMember(secondMember);if(last.role==='owner')await account(owner,{resource:'members',method:'PATCH',memberId:last.id,body:{role:'member',status:'active',version:last.version,requestId:randomUUID()}})
+    const last=await accountMember(secondMember);if(last.role==='owner')await account(owner,{resource:'members',method:'PATCH',memberId:last.id,body:{role:'production',status:'active',version:last.version,requestId:randomUUID()}})
   })
   async function directory(request:DirectoryRequest) {
     const c=new pg.Client({connectionString});try{await c.connect();await c.query('SET ROLE "studiostack_dev_app"');return await directoryTask(c,request)}finally{await c.end()}
   }
-  async function invitation(email=`${randomUUID()}@example.org`,role:'member'|'admin'='member') {
+  async function invitation(email=`${randomUUID()}@example.org`,role:'production'|'admin'='production') {
     return account<OrganizationInvitation>(owner,{resource:'invitations',method:'POST',body:{email,displayName:'Invited person',role,requestId:randomUUID()}})
   }
   it('invitations: creation is authorized and idempotent for owners and administrators',async()=>{
-    const body={email:`${randomUUID()}@example.org`,displayName:'New teammate',role:'member',requestId:randomUUID()}
+    const body={email:`${randomUUID()}@example.org`,displayName:'New teammate',role:'production',requestId:randomUUID()}
     await expect(account(member,{resource:'invitations',method:'POST',body})).rejects.toMatchObject({status:403})
     const created=await account<OrganizationInvitation>(owner,{resource:'invitations',method:'POST',body})
-    expect(created).toMatchObject({status:'pending',deliveryStatus:'queued',role:'member',version:1})
+    expect(created).toMatchObject({status:'pending',deliveryStatus:'queued',role:'production',version:1})
     expect(await account(owner,{resource:'invitations',method:'POST',body})).toMatchObject({id:created.id,version:1})
     await expect(account(owner,{resource:'invitations',method:'POST',body:{...body,role:'admin'}})).rejects.toMatchObject({status:409})
     const m=await accountMember(secondMember),admin=await account<ManagedMember>(owner,{resource:'members',method:'PATCH',memberId:m.id,body:{role:'admin',status:'active',version:m.version,requestId:randomUUID()}})
@@ -600,7 +606,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
       expect(await account(secondMember,{resource:'invitations',method:'POST',invitationId:revoked.id,action:'revoke',body:{version:revoked.version,requestId:randomUUID()}})).toMatchObject({status:'revoked'})
       expect(retried.deliveryStatus).toBe('queued')
     } finally {
-      await account(owner,{resource:'members',method:'PATCH',memberId:m.id,body:{role:'member',status:'active',version:admin.version,requestId:randomUUID()}})
+      await account(owner,{resource:'members',method:'PATCH',memberId:m.id,body:{role:m.role,status:'active',version:admin.version,requestId:randomUUID()}})
     }
   })
   it('invitations: only the verified recipient can accept; membership and audit commit once',async()=>{
@@ -1031,13 +1037,13 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   const freshDomain=()=>`${randomUUID().slice(0,8)}.example.edu`
   const freshCode=()=>Array.from({length:10},()=>joinCodeAlphabet[Math.floor(Math.random()*joinCodeAlphabet.length)]).join('')
   async function newcomer(email:string){const identity={issuer,subject:randomUUID(),email};await repository.execute(identity,{operation:'register',displayName:'Newcomer'});return identity}
-  it('onboarding: a verified domain joins once as a member and parent domains match',async()=>{
+  it('onboarding: a verified domain joins once with the selected role and parent domains match',async()=>{
     const domain=freshDomain();await operator.query('INSERT INTO app.organization_domains(domain,organization_id,created_by) VALUES($1,$2,$3)',[domain,organizationId,profiles.owner.id])
     const identity=await newcomer(`person@media.${domain}`)
     expect(await directory({action:'overview',identity})).toMatchObject({email:identity.email,displayName:'Newcomer',invitations:[],requests:[],domainMatches:[{organizationId,organizationName:expect.any(String),autoJoin:true}]})
+    expect(await directory({action:'join-domain',identity,organizationId,role:'client_services'})).toEqual({organizationId})
     expect(await directory({action:'join-domain',identity,organizationId})).toEqual({organizationId})
-    expect(await directory({action:'join-domain',identity,organizationId})).toEqual({organizationId})
-    expect(await repository.execute(identity,{operation:'organizations',page:listPage})).toMatchObject({items:[expect.objectContaining({id:organizationId,role:'member'})]})
+    expect(await repository.execute(identity,{operation:'organizations',page:listPage})).toMatchObject({items:[expect.objectContaining({id:organizationId,role:'client_services'})]})
     expect((await operator.query("SELECT e.id FROM app.organization_audit_events e JOIN app.users u ON u.id=e.actor_id WHERE u.cognito_subject=$1 AND e.kind='member_joined_domain'",[identity.subject])).rows).toHaveLength(1)
     expect((await directory({action:'overview',identity}) as OnboardingOverview).domainMatches).toEqual([])
     const stranger=await newcomer(`person@${freshDomain()}`)
@@ -1065,8 +1071,9 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     await operator.query("INSERT INTO app.organization_join_codes(organization_id,code_hash,label,revoked_at,created_by) VALUES($1,$2,'Revoked',now(),$3)",[organizationId,joinCodeHash(revoked),profiles.owner.id])
     await operator.query("INSERT INTO app.organization_join_codes(organization_id,code_hash,label,created_at,expires_at,created_by) VALUES($1,$2,'Expired',now()-interval '2 days',now()-interval '1 day',$3)",[organizationId,joinCodeHash(expired),profiles.owner.id])
     const first=await newcomer(`first@${freshDomain()}`),second=await newcomer(`second@${freshDomain()}`)
-    expect(await directory({action:'join-code',identity:first,code:`${limited.slice(0,4).toLowerCase()}-${limited.slice(4)}`})).toEqual({organizationId})
-    expect(await directory({action:'join-code',identity:first,code:limited})).toEqual({organizationId})
+    expect(await directory({action:'join-code',role:'client_services',identity:first,code:`${limited.slice(0,4).toLowerCase()}-${limited.slice(4)}`})).toEqual({organizationId})
+    expect(await directory({action:'join-code',identity:first,code:limited,role:'production'})).toEqual({organizationId})
+    expect(await repository.execute(first,{operation:'organizations',page:listPage})).toMatchObject({items:[expect.objectContaining({id:organizationId,role:'client_services'})]})
     expect((await operator.query('SELECT uses FROM app.organization_join_codes WHERE code_hash=$1',[joinCodeHash(limited)])).rows[0].uses).toBe(1)
     const failures=[]
     for(const code of [limited,revoked,expired,freshCode(),'not a code'])failures.push(await directory({action:'join-code',identity:second,code}))
@@ -1162,12 +1169,12 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect(pending).toMatchObject({email:asker.email,status:'pending',version:1})
     expect(await account(owner,{resource:'access-requests',method:'POST',accessRequestId:first.id,action:'deny',body:{version:1,requestId:randomUUID()}})).toMatchObject({status:'denied'})
     expect((await directory({action:'overview',identity:asker}) as OnboardingOverview).requests).toEqual([expect.objectContaining({id:first.id,status:'denied'})])
-    const second=await directory({action:'request-access',identity:asker,organizationId}) as OwnAccessRequest
+    const second=await directory({action:'request-access',role:'client_services',identity:asker,organizationId}) as OwnAccessRequest
     expect(second.id).not.toBe(first.id)
     const decide=(action:string,version=1)=>account<PendingAccessRequest>(owner,{resource:'access-requests',method:'POST',accessRequestId:second.id,action,body:{version,requestId:randomUUID()}})
     expect(await decide('approve')).toMatchObject({status:'approved',version:2})
     await expect(decide('approve',2)).rejects.toMatchObject({status:409})
-    expect(await repository.execute(asker,{operation:'organizations',page:listPage})).toMatchObject({items:[expect.objectContaining({id:organizationId,role:'member'})]})
+    expect(await repository.execute(asker,{operation:'organizations',page:listPage})).toMatchObject({items:[expect.objectContaining({id:organizationId,role:'client_services'})]})
     await expect(account(outsider,{resource:'access-requests',method:'POST',organizationId:otherOrganizationId,accessRequestId:second.id,action:'deny',body:{version:2,requestId:randomUUID()}})).rejects.toMatchObject({status:404})
   })
   it('indexes tenant timelines, reports, attachments, audit pages and client groupings',async()=>{
@@ -1242,7 +1249,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const signIn=async(displayName:string)=>{const identity={issuer,subject:randomUUID(),email};return {identity,profile:await repository.execute(identity,{operation:'register',displayName}) as ApiUser}}
     const first=await signIn('First sign-in')
     expect(await directory({action:'list',identity:first.identity})).toEqual({items:[]})
-    await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'member','active')",[organizationId,first.profile.id])
+    await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'production','active')",[organizationId,first.profile.id])
     // Cognito deleted the first sign-in and the same email signed up again.
     const second=await signIn('Second sign-in')
     expect(await directory({action:'list',identity:second.identity})).toMatchObject({statusCode:409,accountClaim:{previousSubject:first.identity.subject}})
@@ -1260,7 +1267,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect(await orgs(third.identity)).toMatchObject({items:[]})
     // A sign-in that already holds memberships is never folded into another account.
     const fourth=await signIn('Fourth sign-in')
-    await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'member','active')",[organizationId,fourth.profile.id])
+    await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'production','active')",[organizationId,fourth.profile.id])
     expect(await directory({action:'list',identity:fourth.identity,previousSignIn:{subject:third.identity.subject,state:'deleted'}})).toMatchObject({statusCode:409})
     expect(await me(fourth.identity)).toMatchObject({id:fourth.profile.id,email:null})
     expect((await operator.query('SELECT count(*)::int AS n FROM app.users WHERE email=$1',[email])).rows[0].n).toBe(1)
@@ -1272,7 +1279,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect(await repository.execute(identity,{operation:'me'})).toMatchObject({onboardedAt:null})
     await expect(repository.execute(identity,{operation:'completeOnboarding'})).rejects.toMatchObject({status:409})
     const id=(await repository.execute(identity,{operation:'me'}) as {id:string}).id
-    await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'member','suspended')",[organizationId,id])
+    await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'production','suspended')",[organizationId,id])
     await expect(repository.execute(identity,{operation:'completeOnboarding'})).rejects.toMatchObject({status:409})
     await operator.query("UPDATE app.organization_memberships SET status='active' WHERE organization_id=$1 AND user_id=$2",[organizationId,id])
     const done=await repository.execute(identity,{operation:'completeOnboarding'}) as {onboardedAt:string}
@@ -1314,7 +1321,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     expect(await repository.execute(student,{operation:'organizations',page:listPage})).toMatchObject({items:[]})
     expect((await directory({action:'overview',identity:student}) as OnboardingOverview).domainMatches).toEqual([{organizationId:agency,organizationName:'The Agency at UF',autoJoin:true}])
     expect(await directory({action:'join-domain',identity:student,organizationId:agency})).toEqual({organizationId:agency})
-    expect(await repository.execute(student,{operation:'organizations',page:listPage})).toMatchObject({items:[expect.objectContaining({id:agency,role:'member'})]})
+    expect(await repository.execute(student,{operation:'organizations',page:listPage})).toMatchObject({items:[expect.objectContaining({id:agency,role:'production'})]})
     const outsider=await newcomer(`${randomUUID()}@gmail.com`)
     expect((await directory({action:'overview',identity:outsider}) as OnboardingOverview).domainMatches).toEqual([])
     await operator.query("DELETE FROM app.organization_domains WHERE domain='ufl.edu'")
@@ -1357,7 +1364,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   })
   it('planning: fulfills requested positions and rejects duplicate, foreign and overlapping crew assignments',async()=>{
     const identity={issuer,subject:randomUUID(),email:null},person=await repository.execute(identity,{operation:'register',displayName:'Requested crew'}) as ApiUser
-    await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'member','active')",[organizationId,person.id])
+    await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'production','active')",[organizationId,person.id])
     let b=await draft()
     const requested={id:randomUUID(),role:'Videographer',startsAt:new Date(Date.now()+4*86400000).toISOString(),endsAt:new Date(Date.now()+4*86400000+3600000).toISOString(),location:'Campus studio'}
     b=await production(member,{resource:'briefs',method:'PATCH',briefId:b.id,body:{data:{...b.data,crewRequests:[requested]},version:b.version,requestId:randomUUID()}}) as ProductionBrief
@@ -1417,7 +1424,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   })
   it('planning: overdue members are locked, admins bypass the personal lock and returns restore booking',async()=>{
     const late={issuer,subject:randomUUID(),email:null},profile=await repository.execute(late,{operation:'register',displayName:'Late borrower'}) as ApiUser
-    await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'member','active')",[organizationId,profile.id])
+    await operator.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'production','active')",[organizationId,profile.id])
     const item=await equipment(),fresh=await equipment(),r=await nearBooking(item,late)
     const missed=await nearBooking(await equipment(),late)
     await operator.query("UPDATE app.reservations SET starts_at=now()-interval '3 hours',ends_at=now()-interval '2 hours' WHERE id=$1",[missed.id])
@@ -1459,7 +1466,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const outgoingProfile = await repository.execute(outgoing,{operation:'register',displayName:'Outgoing owner'}) as ApiUser
     const incomingProfile = await repository.execute(incoming,{operation:'register',displayName:'Incoming owner'}) as ApiUser
     await operator.query('INSERT INTO app.organizations (id,slug,name) VALUES ($1,$2,$3)',[org,org,'Owner transition'])
-    await operator.query("INSERT INTO app.organization_memberships (organization_id,user_id,role,status) VALUES ($1,$2,'owner','active'),($1,$3,'member','active')",[org,outgoingProfile.id,incomingProfile.id])
+    await operator.query("INSERT INTO app.organization_memberships (organization_id,user_id,role,status) VALUES ($1,$2,'owner','active'),($1,$3,'production','active')",[org,outgoingProfile.id,incomingProfile.id])
     const transition = new pg.Client({connectionString})
     const deletion = new pg.Client({connectionString})
     const lock = `organization-admin:${org}`
@@ -1496,7 +1503,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const two = await repository.execute(second,{operation:'register',displayName:'Executive two'}) as ApiUser
     const ownerId = profiles.owner.id
     await operator.query("INSERT INTO app.organizations (id,slug,name) VALUES ($1,'decision-authorization','Decision authorization')",[org])
-    await operator.query("INSERT INTO app.organization_memberships (organization_id,user_id,role,status) VALUES ($1,$2,'owner','active'),($1,$3,'member','active'),($1,$4,'member','active')",[org,ownerId,one.id,two.id])
+    await operator.query("INSERT INTO app.organization_memberships (organization_id,user_id,role,status) VALUES ($1,$2,'owner','active'),($1,$3,'production','active'),($1,$4,'production','active')",[org,ownerId,one.id,two.id])
     await operator.query('INSERT INTO app.production_settings (organization_id,executive_ids) VALUES ($1,$2)',[org,[one.id,two.id]])
     const draftData = (await draft()).data
     const brief = await production(owner,{organizationId:org,resource:'briefs',method:'POST',body:{data:draftData,requestId:randomUUID()}}) as ProductionBrief
@@ -1636,7 +1643,7 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const user=await repository.execute(identity,{operation:'register',displayName:'Retiring reviewer'}) as ApiUser
     const org=randomUUID()
     await operator.query('INSERT INTO app.organizations (id,slug,name) VALUES ($1,$2,$3)',[org,org,'Retirement workspace'])
-    await operator.query("INSERT INTO app.organization_memberships (organization_id,user_id,role,status) VALUES ($1,$2,'owner','active'),($1,$3,'member','active')",[org,profiles.owner.id,user.id])
+    await operator.query("INSERT INTO app.organization_memberships (organization_id,user_id,role,status) VALUES ($1,$2,'owner','active'),($1,$3,'production','active')",[org,profiles.owner.id,user.id])
     await operator.query("INSERT INTO app.production_settings (organization_id,reviewer_ids,executive_ids) VALUES ($1,ARRAY[$2]::uuid[],ARRAY[$2]::uuid[])",[org,user.id])
     await directory({action:'delete-account',identity:{...identity,email:''}})
     const result=await Promise.allSettled([

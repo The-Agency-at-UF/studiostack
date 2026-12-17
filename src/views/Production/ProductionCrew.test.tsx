@@ -5,7 +5,7 @@ import ProductionCrew from './ProductionCrew'
 import {emptyBrief,type ProductionBrief} from '../../types/production'
 afterEach(cleanup)
 const brief={id:'shoot',status:'approved',shootStartsAt:'2026-12-01T00:00:00Z',crew:[],data:emptyBrief()} as unknown as ProductionBrief
-const people=[{id:'alex',displayName:'Alex',email:null,role:'member' as const,status:'active' as const}]
+const people=[{id:'alex',displayName:'Alex',email:null,role:'production' as const,status:'active' as const}]
 describe('Production crew permissions',()=>{
  it('lets leadership assign an active teammate with a shoot role',async()=>{const user=userEvent.setup(),save=vi.fn().mockResolvedValue(undefined);render(<ProductionCrew brief={brief} canAssign disabled={false} loadMembers={vi.fn().mockResolvedValue(people)} onAssign={save}/>);await user.click(await screen.findByRole('checkbox',{name:'Alex'}));await user.clear(screen.getByLabelText('Assignment for Alex'));await user.type(screen.getByLabelText('Assignment for Alex'),'Camera operator');await user.click(screen.getByRole('button',{name:'Save crew assignments'}));await waitFor(()=>expect(save).toHaveBeenCalledWith([{userId:'alex',role:'Camera operator'}]))})
  it('explains a blank role under that teammate instead of a browser bubble',async()=>{const user=userEvent.setup(),save=vi.fn();render(<ProductionCrew brief={brief} canAssign disabled={false} loadMembers={vi.fn().mockResolvedValue(people)} onAssign={save}/>)

@@ -16,7 +16,8 @@ import { useToast } from '../../components/workspace/Toast'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import type { AccountClient } from '../../api/accounts'
 import type { ApiPage } from '../../types/database-api'
-import type { OrganizationSettings } from '../../types/accounts'
+import { roleLabel } from '../../format'
+import type { InvitationRole, OrganizationSettings } from '../../types/accounts'
 import OrganizationHeader from './OrganizationHeader'
 import OrganizationJoinCode from './OrganizationJoinCode'
 
@@ -38,8 +39,8 @@ const loadMessage = (error: unknown) => status(error) === 401 ? 'Your session ex
 const actionMessage = (error: unknown) => ({ 400: 'Check the details and try again.', 401: 'Your session expired. Sign in again.', 403: 'Your account cannot make this change.', 409: 'Someone else changed this person. Refresh and try again.' } as Record<number, string>)[status(error)]
   ?? 'The service is unavailable. Your change has not been confirmed.'
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).map(part => part[0]).slice(0, 2).join('').toUpperCase() || '?'
-const rank: Record<Role, number> = { owner: 0, admin: 1, member: 2 }
-const roleLabel: Record<Role, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
+const rank: Record<Role, number> = { owner: 0, admin: 1, client_services: 2, production: 3 }
+const inviteRoles: InvitationRole[] = ['production', 'client_services', 'admin']
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 export default function OrganizationDirectory() {
@@ -52,7 +53,7 @@ export default function OrganizationDirectory() {
   const [busy, setBusy] = useState(false), toast = useToast()
   const [inviting, setInviting] = useState(false)
   const [search, setSearch] = useState('')
-  const [roleFilter, setRoleFilter] = useState<'all' | 'admins' | 'members'>('all')
+  const [roleFilter, setRoleFilter] = useState<'all' | 'admins' | 'production' | 'client_services'>('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const generation = useRef(0)
   // A retried change keeps its request ID so the server can recognize the repeat.
@@ -120,7 +121,7 @@ export default function OrganizationDirectory() {
   const sorted = [...people].sort((a, b) => rank[a.role] - rank[b.role] || a.name.localeCompare(b.name))
   const query = search.trim().toLowerCase()
   const visible = sorted.filter(p => `${p.name} ${p.email ?? ''}`.toLowerCase().includes(query)
-    && (roleFilter === 'all' || (roleFilter === 'admins') === (p.role !== 'member')))
+    && (roleFilter === 'all' || (roleFilter === 'admins' ? p.role === 'owner' || p.role === 'admin' : p.role === roleFilter)))
   const { pageRows, pagination } = usePagination(visible, [org, query, roleFilter])
   const paginated = pagination.hasPrevious || pagination.hasNext
   // Owners manage everyone; admins manage everyone except owners. Nobody changes their own access here.
@@ -158,7 +159,7 @@ export default function OrganizationDirectory() {
         <div className="org-directory-filters">
           <label className="org-directory-search"><HiOutlineMagnifyingGlass aria-hidden="true" /><input aria-label="Search people" placeholder={manager ? 'Search by name or email' : 'Search by name'} value={search} onChange={event => setSearch(event.target.value)} /></label>
           <Select aria-label="Filter by role" value={roleFilter} onChange={event => setRoleFilter(event.target.value as typeof roleFilter)}>
-            <option value="all">All roles</option><option value="admins">Owners &amp; admins</option><option value="members">Members</option>
+            <option value="all">All roles</option><option value="admins">Owners &amp; admins</option><option value="client_services">Client Services</option><option value="production">Production</option>
           </Select>
         </div>
         {visible.length ? <TableRegion label="People in this organization" className="org-directory-table">
@@ -174,7 +175,7 @@ export default function OrganizationDirectory() {
                     {person.email && <small>{person.named ? person.email : 'No display name yet'}</small>}
                   </div>
                 </div></td>
-                <td><StatusLabel tone={person.role === 'owner' ? 'accent' : 'neutral'}>{roleLabel[person.role]}</StatusLabel></td>
+                <td><StatusLabel tone={person.role === 'owner' ? 'accent' : 'neutral'}>{roleLabel(person.role)}</StatusLabel></td>
                 {manager && <td className="org-directory-manage-cell">{manageable(person) && <Button className="org-directory-manage" data-manage={person.id} aria-label={`Manage ${person.name}`} aria-expanded={open} aria-controls={open ? 'org-person-panel' : undefined} onClick={() => open ? closePanel() : setSelectedId(person.id)}>Manage</Button>}</td>}
               </tr>
             })}</tbody>
@@ -194,8 +195,8 @@ export default function OrganizationDirectory() {
   </main>
 }
 
-function InviteForm({ busy, onCancel, onInvite }: { busy: boolean; onCancel: () => void; onInvite: (input: { email: string; role: 'member' | 'admin' }) => Promise<boolean> }) {
-  const [email, setEmail] = useState(''), [role, setRole] = useState<'member' | 'admin'>('member')
+function InviteForm({ busy, onCancel, onInvite }: { busy: boolean; onCancel: () => void; onInvite: (input: { email: string; role: InvitationRole }) => Promise<boolean> }) {
+  const [email, setEmail] = useState(''), [role, setRole] = useState<InvitationRole>('production')
   const field = useRef<HTMLInputElement>(null)
   const [emailError, setEmailError] = useState('')
   useEffect(() => { field.current?.focus() }, [])
@@ -212,7 +213,7 @@ function InviteForm({ busy, onCancel, onInvite }: { busy: boolean; onCancel: () 
     <h2 id="org-invite-title">Invite people</h2>
     <form className="org-directory-invite-form" noValidate onSubmit={submit}>
       <Field label="Email"><input ref={field} type="email" maxLength={254} required placeholder="name@school.edu" value={email} aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? 'org-invite-email-error' : undefined} onChange={event => { setEmail(event.target.value); setEmailError('') }} /></Field>
-      <Field label="Role"><Select value={role} onChange={event => setRole(event.target.value as typeof role)}><option value="member">Member</option><option value="admin">Admin</option></Select></Field>
+      <Field label="Role"><Select value={role} onChange={event => setRole(event.target.value as typeof role)}>{inviteRoles.map(value => <option key={value} value={value}>{roleLabel(value)}</option>)}</Select></Field>
       <div className="org-directory-invite-actions">
         <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</Button>
         <Button disabled={busy} onClick={onCancel}>Cancel</Button>
@@ -225,7 +226,8 @@ function InviteForm({ busy, onCancel, onInvite }: { busy: boolean; onCancel: () 
 
 type Change = (person: Person, role: Role, status: Status, done: string) => void
 const roleDetails: Record<Role, string> = {
-  member: 'Reserves equipment and joins productions.',
+  production: 'Reserves equipment and joins productions. Cannot create briefs.',
+  client_services: 'Can also create briefs, including from selected pitches.',
   admin: 'Also manages people, equipment and settings.',
   owner: 'Full control, including other owners and the organization’s email domains.',
 }
@@ -236,12 +238,12 @@ function PersonPanel({ person, owner, canRemove, busy, organization, change, onC
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus() }, [person.id])
   const role = draft && draft.version === person.version ? draft.role : person.role
-  const roles: Role[] = owner ? ['member', 'admin', 'owner'] : ['member', 'admin']
+  const roles: Role[] = owner ? [...inviteRoles, 'owner'] : inviteRoles
   function save(event: FormEvent) {
     event.preventDefault()
     if (busy || role === person.role) return
     if (role === 'owner') setConfirm('owner')
-    else change(person, role, 'active', `${person.name} is now ${role === 'admin' ? 'an admin' : 'a member'}.`)
+    else change(person, role, 'active', `${person.name}’s role is now ${roleLabel(role)}.`)
   }
   return <DetailPanel className="org-person-panel" label={`Manage ${person.name}`}>
     <div id="org-person-panel" onKeyDown={event => { if (event.key === 'Escape' && !confirm) { event.stopPropagation(); onClose() } }}>
@@ -258,7 +260,7 @@ function PersonPanel({ person, owner, canRemove, busy, organization, change, onC
           <legend>Role</legend>
           {roles.map(option => <label key={option} className="org-person-role">
             <input type="radio" name="org-person-role" value={option} checked={role === option} onChange={() => setDraft({ version: person.version, role: option })} />
-            <span><strong>{roleLabel[option]}</strong><small>{roleDetails[option]}</small></span>
+            <span><strong>{roleLabel(option)}</strong><small>{roleDetails[option]}</small></span>
             {option === person.role && <span className="org-person-current">Current</span>}
           </label>)}
         </fieldset>
@@ -272,7 +274,7 @@ function PersonPanel({ person, owner, canRemove, busy, organization, change, onC
     </div>
     {confirm === 'remove' && <ConfirmDialog title={`Remove from ${organization}?`} subject={person.name} confirmLabel={`Remove ${person.name}`} cancelLabel="Keep member" returnFocus={() => document.getElementById('org-people')}
       description="They lose access to this organization and its productions right away. Their reservations and history are kept. To bring them back, send a new invitation."
-      onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); change(person, 'member', 'suspended', `${person.name} was removed from ${organization}.`) }} />}
+      onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); change(person, person.role === 'admin' ? 'production' : person.role, 'suspended', `${person.name} was removed from ${organization}.`) }} />}
     {confirm === 'owner' && <ConfirmDialog title="Make this person an owner?" subject={person.name} confirmLabel="Make owner"
       description="Owners manage roles, remove members and admins, and manage the organization’s email domains. Another owner must change an owner’s role before removal."
       onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); change(person, 'owner', 'active', `${person.name} is now an owner.`) }} />}

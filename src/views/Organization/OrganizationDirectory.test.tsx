@@ -15,13 +15,13 @@ beforeEach(()=>{vi.clearAllMocks();m.settings.mockResolvedValue(settings);m.join
     {id:'a',displayName:'Sam Ellis',email:'sam@example.test',role:'admin',status:'active',version:1},
     {id:'o',displayName:'Morgan Lee',email:'morgan@example.test',role:'owner',status:'active',version:1},
     {id:'o2',displayName:'Jamie Fox',email:'jamie@example.test',role:'owner',status:'active',version:4},
-    {id:'m1',displayName:'Alex Rivera',email:'alex@example.test',role:'member',status:'active',version:7},
-    {id:'m2',displayName:'Casey Brooks',email:'casey@example.test',role:'member',status:'suspended',version:2},
-    {id:'m4',displayName:null,email:'pat@example.test',role:'member',status:'active',version:1},
-    {id:'m3',displayName:'Taylor Chen',email:'taylor@example.test',role:'member',status:'invited',version:1},
+    {id:'m1',displayName:'Alex Rivera',email:'alex@example.test',role:'production',status:'active',version:7},
+    {id:'m2',displayName:'Casey Brooks',email:'casey@example.test',role:'production',status:'suspended',version:2},
+    {id:'m4',displayName:null,email:'pat@example.test',role:'production',status:'active',version:1},
+    {id:'m3',displayName:'Taylor Chen',email:'taylor@example.test',role:'production',status:'invited',version:1},
   ],nextCursor:null})
-  m.invitations.mockResolvedValue({items:[{id:'i',email:'taylor@example.test',displayName:'Taylor Chen',role:'member',status:'pending',deliveryStatus:'sent',attempts:1,expiresAt:future,version:1,createdAt:future}],nextCursor:null})
-  m.directory.mockResolvedValue({items:[{id:'o',displayName:'Morgan Lee',role:'owner'},{id:'m1',displayName:'Alex Rivera',role:'member'}],nextCursor:null})})
+  m.invitations.mockResolvedValue({items:[{id:'i',email:'taylor@example.test',displayName:'Taylor Chen',role:'production',status:'pending',deliveryStatus:'sent',attempts:1,expiresAt:future,version:1,createdAt:future}],nextCursor:null})
+  m.directory.mockResolvedValue({items:[{id:'o',displayName:'Morgan Lee',role:'owner'},{id:'m1',displayName:'Alex Rivera',role:'production'}],nextCursor:null})})
 afterEach(cleanup)
 function deferred(){let resolve!:(v:unknown)=>void,reject!:(e:unknown)=>void;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject}}
 const roleOf=(name:string)=>within(screen.getByRole('table')).getByText(name).closest('tr')?.cells[1]?.textContent
@@ -62,12 +62,12 @@ describe('Organization directory',()=>{
     const user=userEvent.setup();view();await screen.findByRole('table')
     await user.click(screen.getByRole('button',{name:'Manage Alex Rivera'}))
     const panel=screen.getByRole('complementary',{name:'Manage Alex Rivera'})
-    expect(within(panel).getByRole('radio',{name:/^Member/})).toBeChecked()
+    expect(within(panel).getByRole('radio',{name:/^Production/})).toBeChecked()
     expect(within(panel).getByRole('button',{name:'Save role'})).toBeDisabled()
     await user.click(within(panel).getByRole('radio',{name:/^Admin/}))
     await user.click(within(panel).getByRole('button',{name:'Save role'}))
     await waitFor(()=>expect(m.updateMember).toHaveBeenCalledWith('m1',{role:'admin',status:'active',version:7,requestId:expect.any(String)}))
-    expect(await screen.findByText('Alex Rivera is now an admin.')).toBeInTheDocument()
+    expect(await screen.findByText('Alex Rivera’s role is now Admin.')).toBeInTheDocument()
     expect(m.members).toHaveBeenCalledTimes(2)
   })
   it('opens one person at a time and closes the panel from the button or Escape',async()=>{
@@ -94,14 +94,14 @@ describe('Organization directory',()=>{
     await user.click(screen.getByRole('button',{name:'Remove from organization'}))
     await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:/^Remove /}))
     // An admin is removed as a member, so an invitation back starts from the role it offers.
-    await waitFor(()=>expect(m.updateMember).toHaveBeenCalledWith('a',{role:'member',status:'suspended',version:1,requestId:expect.any(String)}))
+    await waitFor(()=>expect(m.updateMember).toHaveBeenCalledWith('a',{role:'production',status:'suspended',version:1,requestId:expect.any(String)}))
     expect(await screen.findByText('Sam Ellis was removed from The Agency at UF.')).toBeInTheDocument()
   })
   it('trusts the server over a stale account that still holds your email',async()=>{
     m.members.mockResolvedValueOnce({items:[
       {id:'o',displayName:'Roger',email:null,role:'owner',status:'active',version:1,self:true},
       {id:'old',displayName:'Old Morgan',email:'morgan@example.test',role:'owner',status:'active',version:1,self:false},
-      {id:'m1',displayName:'Alex Rivera',email:'alex@example.test',role:'member',status:'active',version:7,self:false},
+      {id:'m1',displayName:'Alex Rivera',email:'alex@example.test',role:'production',status:'active',version:7,self:false},
     ],nextCursor:null})
     view();const table=await screen.findByRole('table')
     expect(within(table).getAllByText('(you)')).toHaveLength(1)
@@ -159,7 +159,7 @@ describe('Organization directory',()=>{
     expect(m.invite).not.toHaveBeenCalled()
   })
   it('shows members a read-only, names-only directory',async()=>{
-    m.settings.mockResolvedValue({...settings,role:'member'});view()
+    m.settings.mockResolvedValue({...settings,role:'production'});view()
     await waitFor(()=>expect(names()).toEqual(['Morgan Lee','Alex Rivera']))
     expect(screen.queryByText(/You're a member/)).not.toBeInTheDocument()
     expect(screen.queryByRole('columnheader',{name:'Status'})).not.toBeInTheDocument()
@@ -187,7 +187,7 @@ describe('Optimistic people controls',()=>{
     expect(roleOf('Alex Rivera')).toBe('Admin')
     expect(m.members).toHaveBeenCalledTimes(1)
     d.resolve({})
-    expect(await screen.findByText('Alex Rivera is now an admin.')).toBeInTheDocument()
+    expect(await screen.findByText('Alex Rivera’s role is now Admin.')).toBeInTheDocument()
     await waitFor(()=>expect(m.members).toHaveBeenCalledTimes(2))
   })
   it('takes a removed person off the roster at once and puts them back when the server reports a conflict',async()=>{
@@ -210,7 +210,7 @@ describe('Optimistic people controls',()=>{
     expect(roleOf('Alex Rivera')).toBe('Admin')
     d.reject(new Error('private details'))
     expect(await screen.findByRole('alert')).toHaveTextContent('has not been confirmed')
-    expect(roleOf('Alex Rivera')).toBe('Member')
+    expect(roleOf('Alex Rivera')).toBe('Production')
   })
 })
 

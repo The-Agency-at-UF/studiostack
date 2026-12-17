@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { HiOutlineArrowUpRight, HiOutlinePlus, HiOutlineMagnifyingGlass, HiOutlineXMark } from 'react-icons/hi2'
-import { FieldError, Select, TabPanel, WorkspaceTabs } from '../../components/workspace/WorkspaceUI'
+import { FieldError, Notice, Select, TabPanel, WorkspaceTabs } from '../../components/workspace/WorkspaceUI'
 import { firstProblem, invalidProps, isBlank, notEmail, notWholeNumber, type FieldProblem } from '../../components/workspace/fieldCheck'
 import { closeWithExit } from '../../components/workspace/closeWithExit'
 
-type Role = 'Administrator' | 'Member'
+type Role = 'Administrator' | 'Production' | 'Client Services'
 type Status = 'Active' | 'Invited' | 'Suspended'
 interface Member { id: string; name: string; email: string; role: Role; status: Status }
 interface OrganizationData { name: string; initials: string; members: Member[]; activity: string[]; reservationDays: number }
@@ -17,10 +17,10 @@ type DialogState = { type: 'invite' } | { type: 'role' | 'status'; member: Membe
 function initialOrganization(): OrganizationData {
   return { name: 'The Agency at UF', initials: 'UF', reservationDays: 7, activity: [], members: [
     { id: 'uf-1', name: 'Morgan Lee', email: 'morgan@example.com', role: 'Administrator', status: 'Active' },
-    { id: 'uf-2', name: 'Alex Rivera', email: 'alex@example.com', role: 'Member', status: 'Active' },
-    { id: 'uf-3', name: 'Jamie Park', email: 'jamie@example.com', role: 'Member', status: 'Active' },
-    { id: 'uf-4', name: 'Taylor Chen', email: 'taylor@example.com', role: 'Member', status: 'Invited' },
-    { id: 'uf-5', name: 'Casey Brooks', email: 'casey@example.com', role: 'Member', status: 'Suspended' },
+    { id: 'uf-2', name: 'Alex Rivera', email: 'alex@example.com', role: 'Production', status: 'Active' },
+    { id: 'uf-3', name: 'Jamie Park', email: 'jamie@example.com', role: 'Production', status: 'Active' },
+    { id: 'uf-4', name: 'Taylor Chen', email: 'taylor@example.com', role: 'Production', status: 'Invited' },
+    { id: 'uf-5', name: 'Casey Brooks', email: 'casey@example.com', role: 'Production', status: 'Suspended' },
   ] }
 }
 
@@ -77,7 +77,7 @@ export default function Organization({ isAdmin, initialTab = 'members' }: { isAd
     `${member.name} ${member.email}`.toLowerCase().includes(search.toLowerCase()) &&
     (statusFilter === 'All statuses' || member.status === statusFilter))
   const visibleAdmins = visibleMembers.filter(member => member.role === 'Administrator')
-  const visibleRegular = visibleMembers.filter(member => member.role === 'Member')
+  const visibleRegular = visibleMembers.filter(member => member.role !== 'Administrator')
 
   function update(next: OrganizationData, activity: string) {
     setOrg({ ...next, activity: [activity, ...org.activity] })
@@ -93,7 +93,7 @@ export default function Organization({ isAdmin, initialTab = 'members' }: { isAd
     const form = new FormData(event.currentTarget)
     const email = String(form.get('email') ?? '').trim().toLowerCase()
     const name = String(form.get('name') ?? '').trim()
-    const role = form.get('role') === 'Administrator' ? 'Administrator' : 'Member'
+    const role = form.get('role') as Role
     const problem = firstProblem(event.currentTarget, [
       { field: 'name', fails: isBlank, message: 'Enter their full name.' },
       { field: 'email', fails: notEmail, message: 'Enter a full email address, like name@school.edu.' },
@@ -106,7 +106,7 @@ export default function Organization({ isAdmin, initialTab = 'members' }: { isAd
   }
   function changeMember(member: Member, changes: Partial<Member>, message: string) {
     if (member.role === 'Administrator' && member.status === 'Active' &&
-      (changes.role === 'Member' || changes.status === 'Suspended') &&
+      ((changes.role && changes.role !== 'Administrator') || changes.status === 'Suspended') &&
       active.filter(item => item.role === 'Administrator').length <= 1) {
       setError('Keep at least one active administrator in this organization.'); return
     }
@@ -128,7 +128,7 @@ export default function Organization({ isAdmin, initialTab = 'members' }: { isAd
       </div>
       <WorkspaceTabs className="org-tabs" label="Organization sections" items={sections} active={tab} onChange={value => setTab(value as typeof tab)} />
       <TabPanel label="Organization sections" active={tab}>
-      {notice && <p className="org-notice" role="status">{notice}</p>}
+      {notice && <Notice className="org-notice" kind="success">{notice}</Notice>}
       {tab === 'members' && <>
         <div className="org-section-heading"><div><h3>Members & access</h3><p>Manage membership for {org.name} only.</p></div><button className="org-primary" onClick={() => openDialog({ type: 'invite' })}><HiOutlinePlus /> Invite member</button></div>
         <div className="org-filters"><label className="org-search"><HiOutlineMagnifyingGlass /><input aria-label="Search members" placeholder="Search by name or email" value={search} onChange={event => setSearch(event.target.value)} /></label>
@@ -136,14 +136,14 @@ export default function Organization({ isAdmin, initialTab = 'members' }: { isAd
         </div>
         <section className="org-group" aria-labelledby="org-admin-heading"><h4 id="org-admin-heading">Admin</h4>
           {visibleAdmins.length ? <ul className="org-admin-cards">{visibleAdmins.map(member => <li key={member.id}>
-            <div className="org-member">{avatar(member)}<div><strong>{member.name}</strong><span>{member.email}</span></div></div>
+            <div className="org-member">{avatar(member)}<div><strong>{member.name}</strong><span>{member.email}</span><span>{member.role}</span></div></div>
             <div className="org-admin-meta">{status(member)}{actions(member)}</div>
           </li>)}</ul> : <p className="org-empty">No admins match your search.</p>}
         </section>
         <section className="org-group" aria-labelledby="org-members-heading"><h4 id="org-members-heading">Members</h4>
         <div className="org-table-scroll"><table className="org-table"><thead><tr><th>Member</th><th>Status</th><th>Manage</th></tr></thead><tbody>
           {visibleRegular.map(member => <tr key={member.id}>
-            <td><div className="org-member">{avatar(member)}<div><strong>{member.name}</strong><span>{member.email}</span></div></div></td>
+            <td><div className="org-member">{avatar(member)}<div><strong>{member.name}</strong><span>{member.email}</span><span>{member.role}</span></div></div></td>
             <td>{status(member)}</td><td>{actions(member)}</td>
           </tr>)}
           {!visibleRegular.length && <tr><td colSpan={3} className="org-empty">No members match your search. Try another name or status.</td></tr>}
@@ -174,18 +174,18 @@ export default function Organization({ isAdmin, initialTab = 'members' }: { isAd
     </section>
     <p className="org-page-note">StudioStack / Organization</p>
     {dialog && <PreviewDialog title={dialog.type === 'invite' ? 'Invite a member' : dialog.type === 'role' ? 'Change organization role' : dialog.member.status === 'Invited' ? 'Revoke invitation' : dialog.member.status === 'Suspended' ? 'Restore membership' : 'Suspend membership'} close={() => setDialog(null)}>
-      {error && <p className="org-error" role="alert">{error}</p>}
+      {error && <Notice kind="error">{error}</Notice>}
       {dialog.type === 'invite' ? <form className="org-dialog-form" noValidate onInput={() => setInviteProblem(null)} onSubmit={submitInvite}>
         <p>Add someone to {org.name}. This preview will not send an email.</p>
         <div className="org-field"><label>Full name<input name="name" data-autofocus maxLength={80} required {...invalidProps(inviteProblem, 'name', 'org-invite')} /></label>{inviteProblem?.field === 'name' && <FieldError id="org-invite-name-error">{inviteProblem.message}</FieldError>}</div>
         <div className="org-field"><label>Email address<input name="email" type="email" maxLength={254} required {...invalidProps(inviteProblem, 'email', 'org-invite')} /></label>{inviteProblem?.field === 'email' && <FieldError id="org-invite-email-error">{inviteProblem.message}</FieldError>}</div>
-        <label>Organization role<Select name="role"><option>Member</option><option>Administrator</option></Select></label>
+        <label>Organization role<Select name="role"><option>Production</option><option>Client Services</option><option>Administrator</option></Select></label>
         <div className="org-dialog-actions"><button type="button" onClick={() => setDialog(null)}>Cancel</button><button className="org-primary" type="submit">Create preview invitation</button></div>
       </form> : dialog.type === 'role' ? <form className="org-dialog-form" onSubmit={event => {
-        event.preventDefault(); const role: Role = new FormData(event.currentTarget).get('role') === 'Administrator' ? 'Administrator' : 'Member'
+        event.preventDefault(); const role: Role = new FormData(event.currentTarget).get('role') as Role
         changeMember(dialog.member, { role }, `${dialog.member.name}'s preview role changed to ${role.toLowerCase()}.`)
       }}><p>{dialog.member.name}&apos;s role in {org.name}.</p>
-        <label>Organization role<Select name="role" defaultValue={dialog.member.role} data-autofocus><option disabled={soleAdmin(dialog.member)}>Member</option><option>Administrator</option></Select></label>
+        <label>Organization role<Select name="role" defaultValue={dialog.member.role} data-autofocus><option disabled={soleAdmin(dialog.member)}>Production</option><option disabled={soleAdmin(dialog.member)}>Client Services</option><option>Administrator</option></Select></label>
         {soleAdmin(dialog.member) && <p className="org-scope-note">{dialog.member.name} is the only active administrator. Make someone else an administrator before changing this role.</p>}
         <div className="org-dialog-actions"><button type="button" onClick={() => setDialog(null)}>Cancel</button><button className="org-primary" type="submit">Save role</button></div>
       </form> : <div className="org-dialog-form"><p>{dialog.member.status === 'Invited' ? 'Remove this preview invitation' : dialog.member.status === 'Suspended' ? 'Restore this preview membership' : 'Suspend this preview membership'} for {dialog.member.name} in {org.name}? This does not delete their identity or affect another organization.</p>

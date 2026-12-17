@@ -36,8 +36,8 @@ integration('real PostgreSQL: production copy into dev', () => {
     await migrate(source)
     await source.query("INSERT INTO app.users (id, cognito_issuer, cognito_subject, email, display_name) VALUES ($1, 'https://prod.issuer', 'prod-owner', 'owner@ufl.edu', 'Owner'), ($2, 'https://prod.issuer', 'prod-member', 'student@ufl.edu', 'Student')", [owner, member])
     await source.query("INSERT INTO app.organizations (id, slug, name) VALUES ($1, 'agency', 'Agency')", [org])
-    await source.query("INSERT INTO app.organization_memberships (organization_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active'), ($1, $3, 'member', 'active')", [org, owner, member])
-    await source.query("INSERT INTO app.organization_invitations (organization_id, email, display_name, role, created_by, request_id, request_hash) VALUES ($1, 'invitee@gmail.com', 'Invitee', 'member', $2, $3, $4)", [org, owner, randomUUID(), 'b'.repeat(64)])
+    await source.query("INSERT INTO app.organization_memberships (organization_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active'), ($1, $3, 'production', 'active')", [org, owner, member])
+    await source.query("INSERT INTO app.organization_invitations (organization_id, email, display_name, role, created_by, request_id, request_hash) VALUES ($1, 'invitee@gmail.com', 'Invitee', 'production', $2, $3, $4)", [org, owner, randomUUID(), 'b'.repeat(64)])
     await source.query("INSERT INTO app.organization_audit_events (organization_id, actor_id, kind, details, request_id, request_hash) VALUES ($1, $2, 'invite', $3, $4, $5)", [org, owner, JSON.stringify({ to: 'Invitee@Gmail.com', cc: ['student@ufl.edu', 'owner@ufl.edu'] }), randomUUID(), 'c'.repeat(64)])
     await source.query("INSERT INTO app.user_alerts (organization_id, recipient_id, kind, title, message, target_path, dedupe_key, email_status) VALUES ($1, $2, 'report_update', 'Update', 'Reply to student@ufl.edu or bstudent@ufl.edu', $3, 'k1', 'pending')", [org, member, `/report-summary/?report=${randomUUID()}`])
 

@@ -25,7 +25,7 @@ export async function fixtures(event: { action: 'seed' | 'digest' | 'cleanup'; o
       for (let i = 0; i < ids.length; i++) await client.query('INSERT INTO app.organizations (id, slug, name) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING', [ids[i], `dev-drill-${run}-${i}`, `Synthetic dev verification ${run} ${i}`])
       for (let i = 0; i < event.subjects.length; i++) {
         const user = await client.query<{ id: string }>('INSERT INTO app.users (cognito_issuer, cognito_subject, display_name) VALUES ($1, $2, $3) ON CONFLICT (cognito_issuer, cognito_subject) DO UPDATE SET display_name = EXCLUDED.display_name RETURNING id', [issuer, event.subjects[i], `Synthetic ${['owner', 'member', 'outsider'][i]}`])
-        await client.query('INSERT INTO app.organization_memberships (organization_id, user_id, role, status) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', [i === 2 ? ids[1] : ids[0], user.rows[0].id, i === 1 ? 'member' : 'owner', 'active'])
+        await client.query('INSERT INTO app.organization_memberships (organization_id, user_id, role, status) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', [i === 2 ? ids[1] : ids[0], user.rows[0].id, i === 1 ? 'client_services' : 'owner', 'active'])
       }
       return { ok: true, action: 'seed' }
     }

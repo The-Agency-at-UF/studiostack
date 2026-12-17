@@ -77,15 +77,15 @@ describe('complete isolated preview workflows',()=>{
  })
  it('supports member changes and retains suspended records with real owner restrictions',async()=>{
   const api=owner().accounts(org),row=(await api.members()).items.find(m=>m.id==='preview-author')!
-  await api.updateMember(row.id,{version:row.version,role:'member',status:'suspended',requestId:id()})
+  await api.updateMember(row.id,{version:row.version,role:'production',status:'suspended',requestId:id()})
   expect((await api.members()).items.find(m=>m.id===row.id)).toBeUndefined();expect(JSON.parse(localStorage.getItem(workspaceKey)!).members.find((m:{id:string})=>m.id===row.id).status).toBe('suspended')
   await expect(author().inventory(org)).rejects.toThrow(/suspended/)
-  await expect(api.updateMember('preview-admin',{version:1,role:'member',status:'active',requestId:id()})).rejects.toThrow(/administrator|owner/)
+  await expect(api.updateMember('preview-admin',{version:1,role:'production',status:'active',requestId:id()})).rejects.toThrow(/administrator|owner/)
   expect((await api.activity()).items.some(e=>e.kind==='member_updated')).toBe(true)
  })
  it('simulates invitation failure/retry and allows the invited new teammate to accept',async()=>{
   writePreview('studiostack.preview.delivery','failed')
-  const api=owner().accounts(org),invite=await api.invite({email:'new.teammate@preview.example',role:'member',requestId:id()})
+  const api=owner().accounts(org),invite=await api.invite({email:'new.teammate@preview.example',role:'production',requestId:id()})
   expect(invite.deliveryStatus).toBe('failed')
   writePreview('studiostack.preview.delivery','sent')
   expect(await api.retryInvitation(invite.id,{version:invite.version,requestId:id()})).toMatchObject({deliveryStatus:'sent',attempts:2})
@@ -96,10 +96,10 @@ describe('complete isolated preview workflows',()=>{
  })
  it.each(['code','domain','request'] as const)('allows guest onboarding through %s',async method=>{
   const api=owner().accounts(org)
-  if(method==='code'){const code=await api.createJoinCode({label:'Example code',maxUses:1,expiresInDays:1,requestId:id()});await guest().joinByCode(code.code!);await expect(guest().joinByCode(code.code!)).rejects.toThrow()}
-  if(method==='domain'){await api.addDomain({domain:'preview.example',autoJoin:true,requestId:id()});await guest().joinByDomain(org)}
+  if(method==='code'){const code=await api.createJoinCode({label:'Example code',maxUses:1,expiresInDays:1,requestId:id()});await guest().joinByCode(code.code!,'production');await expect(guest().joinByCode(code.code!,'production')).rejects.toThrow()}
+  if(method==='domain'){await api.addDomain({domain:'preview.example',autoJoin:true,requestId:id()});await guest().joinByDomain(org,'production')}
   if(method==='request'){const r=(await api.accessRequests()).items[0];await api.decideAccessRequest(r.id,'approve',{version:r.version,requestId:id()})}
-  expect((await guest().organizations()).items[0]).toMatchObject({id:org,role:'member'})
+  expect((await guest().organizations()).items[0]).toMatchObject({id:org,role:'production'})
  })
  it('stores real attachment bytes and logo files locally and returns download URLs',async()=>{
   vi.stubGlobal('indexedDB',undefined);vi.stubGlobal('URL',{createObjectURL:vi.fn(()=> 'blob:local-preview-test'),revokeObjectURL:vi.fn()})
@@ -152,11 +152,11 @@ describe('complete isolated preview workflows',()=>{
 
 it('restores removed people only by invitation and recovers after deleting a preview identity',async()=>{
  const accounts=owner().accounts(org),alex=(await accounts.members()).items.find(m=>m.id==='preview-author')!;
- await accounts.updateMember(alex.id,{role:'member',status:'suspended',version:alex.version,requestId:id()});
+ await accounts.updateMember(alex.id,{role:'production',status:'suspended',version:alex.version,requestId:id()});
  expect(availablePreviewPerson(alex.id)).toBe('preview-admin');
- const invite=await accounts.invite({email:alex.email!,role:'member',requestId:id()});
+ const invite=await accounts.invite({email:alex.email!,role:'production',requestId:id()});
  expect(previewIdentity(alex.id).status).toBe('suspended');expect((await author().organizations()).items).toEqual([]);
- await expect(author().joinByCode('INVALID')).rejects.toThrow(/invitation/);await expect(author().joinByDomain(org)).rejects.toThrow(/invitation/);
+ await expect(author().joinByCode('INVALID','production')).rejects.toThrow(/invitation/);await expect(author().joinByDomain(org,'production')).rejects.toThrow(/invitation/);
  await author().acceptInvitation(invite.id,org);expect((await author().organizations()).items).toHaveLength(1);
  await author().deleteAccount();expect(availablePreviewPerson(alex.id)).toBe('preview-admin');expect((await createPreviewDatabaseApi(availablePreviewPerson(alex.id)).organizations()).items).toHaveLength(1);
 })

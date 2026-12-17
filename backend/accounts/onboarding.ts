@@ -4,19 +4,19 @@ import {ApiError} from '../database/api-validation'
 import {emailDomains,joinCodeHash,normalizeJoinCode} from './join-codes'
 import type {DirectoryRequest} from './directory'
 const codeAttemptsPerHour=10,searchesPerHour=120
-const requestColumns='r.id,r.organization_id AS "organizationId",o.name AS "organizationName",r.status,r.created_at AS "createdAt",r.decided_at AS "decidedAt"'
+const requestColumns='r.id,r.role,r.organization_id AS "organizationId",o.name AS "organizationName",r.status,r.created_at AS "createdAt",r.decided_at AS "decidedAt"'
 async function organizations(client:DatabaseClient,id?:string){return (await client.query('SELECT id,name FROM app.organizations WHERE ($1::uuid IS NULL OR id=$1) ORDER BY id',[id??null])).rows as {id:string;name:string}[]}
 const scope=(client:DatabaseClient,org:string)=>client.query("SELECT set_config('app.organization_id',$1,true)",[org])
 const lock=(client:DatabaseClient,org:string)=>client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`organization-admin:${org}`])
 async function membership(client:DatabaseClient,org:string,user:string){return (await client.query('SELECT role,status FROM app.organization_memberships WHERE organization_id=$1 AND user_id=$2',[org,user])).rows[0] as {role:string;status:string}|undefined}
 /** Adds an active member once; an existing active membership is kept as-is. Someone removed from the organization comes back only by invitation. */
-async function join(client:DatabaseClient,org:string,user:string,kind:string,details:Record<string,unknown>) {
+async function join(client:DatabaseClient,org:string,user:string,kind:string,role:NonNullable<DirectoryRequest['role']>,details:Record<string,unknown>) {
   const existing=await membership(client,org,user)
   if(existing?.status==='active')return false
   if(existing)throw new ApiError(409,'Ask an administrator to invite you back')
-  await client.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'member','active')",[org,user])
+  await client.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,$3,'active')",[org,user,role])
   const id=randomUUID(),hash=createHash('sha256').update(`${kind}:${org}:${user}`).digest('hex')
-  await client.query('INSERT INTO app.organization_audit_events(organization_id,actor_id,kind,target_id,details,request_id,request_hash) VALUES($1,$2,$3,$2,$4,$5,$6)',[org,user,kind,details,id,hash])
+  await client.query('INSERT INTO app.organization_audit_events(organization_id,actor_id,kind,target_id,details,request_id,request_hash) VALUES($1,$2,$3,$2,$4,$5,$6)',[org,user,kind,{...details,role},id,hash])
   return true
 }
 async function domainMatch(client:DatabaseClient,org:string,email:string){return (await client.query('SELECT domain,auto_join AS "autoJoin" FROM app.organization_domains WHERE organization_id=$1 AND domain=ANY($2::text[]) ORDER BY length(domain) DESC LIMIT 1',[org,emailDomains(email)])).rows[0] as {domain:string;autoJoin:boolean}|undefined}
@@ -59,7 +59,7 @@ export async function onboardingTask(client:DatabaseClient,request:DirectoryRequ
     await scope(client,org.id);await lock(client,org.id)
     const match=await domainMatch(client,org.id,identity.email)
     if(!match?.autoJoin)throw new ApiError(404,'No workspace matches your verified email')
-    await join(client,org.id,user.id,'member_joined_domain',{domain:match.domain})
+    await join(client,org.id,user.id,'member_joined_domain',request.role??'production',{domain:match.domain})
     return {organizationId:org.id}
   }
   if(request.action==='join-code') {
@@ -74,7 +74,7 @@ export async function onboardingTask(client:DatabaseClient,request:DirectoryRequ
       if(!found)break
       if((await membership(client,org.id,user.id))?.status==='active')return {organizationId:org.id}
       if(found.maxUses!==null&&found.uses>=found.maxUses)break
-      await join(client,org.id,user.id,'member_joined_code',{codeId:found.id,label:found.label})
+      await join(client,org.id,user.id,'member_joined_code',request.role??'production',{codeId:found.id,label:found.label})
       await client.query('UPDATE app.organization_join_codes SET uses=uses+1,version=version+1 WHERE organization_id=$1 AND id=$2',[org.id,found.id])
       return {organizationId:org.id}
     }
@@ -92,7 +92,7 @@ export async function onboardingTask(client:DatabaseClient,request:DirectoryRequ
     if(await membership(client,org.id,user.id))throw new ApiError(409,'You already have a membership in this workspace')
     const existing=(await client.query(`SELECT ${requestColumns} FROM app.organization_access_requests r JOIN app.organizations o ON o.id=r.organization_id WHERE r.organization_id=$1 AND r.user_id=$2 AND r.status='pending'`,[org.id,user.id])).rows[0]
     if(existing)return existing
-    const id=(await client.query('INSERT INTO app.organization_access_requests(organization_id,user_id,message) VALUES($1,$2,$3) RETURNING id',[org.id,user.id,request.message??null])).rows[0].id
+    const id=(await client.query('INSERT INTO app.organization_access_requests(organization_id,user_id,message,role) VALUES($1,$2,$3,$4) RETURNING id',[org.id,user.id,request.message??null,request.role??'production'])).rows[0].id
     return (await client.query(`SELECT ${requestColumns} FROM app.organization_access_requests r JOIN app.organizations o ON o.id=r.organization_id WHERE r.organization_id=$1 AND r.id=$2`,[org.id,id])).rows[0]
   }
   if(request.action==='withdraw-request') {

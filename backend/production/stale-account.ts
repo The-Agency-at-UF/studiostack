@@ -50,12 +50,12 @@ export async function retireStaleAccount(database: ReturnType<typeof createDatab
     await client.query('UPDATE app.users SET email=$2 WHERE id=$1', [live.id, email])
     for (const m of memberships) {
       await pruneProductionRoles(client,m.organization_id,stale.id)
-      if (m.status !== 'suspended' || m.role !== 'member') {
+      if (m.status !== 'suspended' || m.role !== 'production') {
         if (m.role === 'owner' && m.status === 'active') await requireAnotherActiveOwner(client,m.organization_id,stale.id)
-        await client.query("UPDATE app.organization_memberships SET role='member',status='suspended',version=version+1 WHERE organization_id=$1 AND user_id=$2", [m.organization_id, stale.id])
+        await client.query("UPDATE app.organization_memberships SET role='production',status='suspended',version=version+1 WHERE organization_id=$1 AND user_id=$2", [m.organization_id, stale.id])
         // Audit actors must belong to the organization; the live account does when it is a member.
         const liveMember = (await client.query('SELECT 1 FROM app.organization_memberships WHERE organization_id=$1 AND user_id=$2', [m.organization_id, live.id])).rows.length > 0
-        const body = JSON.stringify({ fromRole: m.role, role: 'member', fromStatus: m.status, status: 'suspended', reason: 'stale-sign-in-retired', source: 'maintenance' })
+        const body = JSON.stringify({ fromRole: m.role, role: 'production', fromStatus: m.status, status: 'suspended', reason: 'stale-sign-in-retired', source: 'maintenance' })
         await client.query("INSERT INTO app.organization_audit_events(organization_id,actor_id,kind,target_id,details,request_id,request_hash) VALUES($1,$2,'member_updated',$3,$4,$5,$6)",
           [m.organization_id, liveMember ? live.id : stale.id, stale.id, body, randomUUID(), createHash('sha256').update(`${stale.id}:${body}`).digest('hex')])
       }

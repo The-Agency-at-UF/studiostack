@@ -26,7 +26,7 @@ describe('Organization access and settings',()=>{
     expect(m.members).not.toHaveBeenCalled()
   })
   it('revokes a pending invitation',async()=>{
-    m.invitations.mockResolvedValue({items:[{id:'i',email:'new@example.test',displayName:'New Person',role:'member',status:'pending',deliveryStatus:'sent',attempts:1,expiresAt:future,version:3,createdAt:future}],nextCursor:null});m.revokeInvitation.mockResolvedValue({})
+    m.invitations.mockResolvedValue({items:[{id:'i',email:'new@example.test',displayName:'New Person',role:'production',status:'pending',deliveryStatus:'sent',attempts:1,expiresAt:future,version:3,createdAt:future}],nextCursor:null});m.revokeInvitation.mockResolvedValue({})
     const user=userEvent.setup();view('#invitations');expect(await screen.findByText('New Person')).toBeVisible()
     await user.click(screen.getByRole('button',{name:/^Revoke invitation for/}));await user.click(within(await screen.findByRole('dialog',{name:'Revoke this invitation?'})).getByRole('button',{name:'Revoke invitation'}))
     await waitFor(()=>expect(m.revokeInvitation).toHaveBeenCalledWith('i',expect.objectContaining({version:3})))
@@ -159,7 +159,7 @@ describe('Optimistic administration actions',()=>{
     await waitFor(()=>expect(m.refresh).toHaveBeenCalled())
   })
   it('puts a revoked invitation back when the server rejects the change',async()=>{
-    m.invitations.mockResolvedValue({items:[{id:'i',email:'new@example.test',displayName:'New Person',role:'member',status:'pending',deliveryStatus:'sent',attempts:1,expiresAt:future,version:3,createdAt:future}],nextCursor:null})
+    m.invitations.mockResolvedValue({items:[{id:'i',email:'new@example.test',displayName:'New Person',role:'production',status:'pending',deliveryStatus:'sent',attempts:1,expiresAt:future,version:3,createdAt:future}],nextCursor:null})
     let fail!:(error:unknown)=>void;m.revokeInvitation.mockReturnValue(new Promise((_,reject)=>{fail=reject}))
     const user=userEvent.setup();view('#invitations');await user.click(await screen.findByRole('button',{name:/^Revoke invitation for/}));await user.click(within(await screen.findByRole('dialog',{name:'Revoke this invitation?'})).getByRole('button',{name:'Revoke invitation'}))
     expect(screen.queryByRole('button',{name:/^Revoke invitation for/})).not.toBeInTheDocument()
@@ -168,7 +168,7 @@ describe('Optimistic administration actions',()=>{
     expect(screen.getByRole('button',{name:/^Revoke invitation for/})).toBeInTheDocument()
   })
   it('ignores an older background reload that answers after a newer change',async()=>{
-    const invitation={id:'i',email:'new@example.test',displayName:'New Person',role:'member',status:'pending',deliveryStatus:'sent',attempts:1,expiresAt:future,version:3,createdAt:future}
+    const invitation={id:'i',email:'new@example.test',displayName:'New Person',role:'production',status:'pending',deliveryStatus:'sent',attempts:1,expiresAt:future,version:3,createdAt:future}
     m.invitations.mockResolvedValue({items:[invitation],nextCursor:null})
     let late!:(value:unknown)=>void
     m.accessRequests.mockResolvedValueOnce({items:[asker],nextCursor:null}).mockReturnValueOnce(new Promise(resolve=>{late=resolve})).mockResolvedValue({items:[],nextCursor:null})

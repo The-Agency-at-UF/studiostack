@@ -21,6 +21,7 @@ const defaultSettings = (): ProductionSettings => ({ version: 0, reviewerIds: []
 export async function dispatchProduction(client: DatabaseClient, request: ProductionRequest, context: ProductionContext, storage?: BriefStorage, photoStorage?: PhotoStorage): Promise<unknown> {
   const { organizationId, user, membership } = context
   const admin = isAdmin(membership.role)
+  const canCreateBrief = admin || membership.role === 'client_services'
   const settingsRow = (await client.query('SELECT version, reviewer_ids AS "reviewerIds", executive_ids AS "executiveIds", approval_confirms_dates AS "approvalConfirmsDates" FROM app.production_settings WHERE organization_id = $1', [organizationId])).rows[0]
   const settings = (settingsRow ?? defaultSettings()) as ProductionSettings
   const reviewer = admin || settings.reviewerIds.includes(user.id), executive = settings.executiveIds.includes(user.id)
@@ -91,7 +92,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
   if(request.resource==='people'){if(!reviewer)deny();const result=await client.query("SELECT u.id,u.display_name AS \"displayName\",NULL AS email,m.role,m.status FROM app.organization_memberships m JOIN app.users u ON u.id=m.user_id WHERE m.organization_id=$1 AND m.status='active' AND ($2::uuid IS NULL OR u.id>$2) ORDER BY u.id LIMIT $3",[organizationId,request.page.after,request.page.limit+1]);return pageOf(result.rows,request.page.limit)}
   if(request.resource==='ideas')return dispatchIdeas(client,request,context,reviewer)
   if(request.resource==='clients')return dispatchClients(client,request,{userId:user.id,canManage:reviewer,admin},photoStorage)
-  if (request.resource === 'access') return { userId: user.id, canReview: reviewer, canAdminister: admin, isExecutive: executive, notificationsConfigured: process.env.PRODUCTION_EMAIL_ENABLED === 'yes' }
+  if (request.resource === 'access') return { userId: user.id, canCreateBrief, canReview: reviewer, canAdminister: admin, isExecutive: executive, notificationsConfigured: process.env.PRODUCTION_EMAIL_ENABLED === 'yes' }
   if (request.resource === 'settings') {
     if (!admin) deny('An organization administrator manages production access')
     if (request.method === 'GET') return settings
@@ -114,6 +115,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     return { items, nextCursor: result.rows.length > page.limit ? items[items.length - 1].id : null }
   }
   if (request.resource === 'briefs' && request.method === 'POST' && !request.briefId) {
+    if (!canCreateBrief) deny('Only Client Services and administrators can create briefs.')
     const body = object(request.body, ['data', 'requestId']), data = briefData(body.data), requestId = uuid(body.requestId), fingerprint = requestHash(data)
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`brief:${organizationId}:${user.id}:${requestId}`])
     const previous = (await client.query('SELECT id, request_hash FROM app.production_briefs WHERE organization_id = $1 AND owner_id = $2 AND request_id = $3', [organizationId, user.id, requestId])).rows[0]

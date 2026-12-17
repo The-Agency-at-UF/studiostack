@@ -9,7 +9,7 @@ import {pageOf,requestHash} from '../database/repository-utils'
 export const publicEmailDomains=new Set(['gmail.com','googlemail.com','outlook.com','hotmail.com','live.com','msn.com','icloud.com','me.com','mac.com','yahoo.com','ymail.com','aol.com','proton.me','protonmail.com','pm.me','gmx.com','gmx.net','mail.com','zoho.com','yandex.com','hey.com','fastmail.com','tutanota.com','qq.com','163.com','edu.com'])
 const domainColumns='domain,auto_join AS "autoJoin",version,created_at AS "createdAt"'
 const codeColumns='id,label,max_uses AS "maxUses",uses,expires_at AS "expiresAt",revoked_at AS "revokedAt",version,created_at AS "createdAt",CASE WHEN revoked_at IS NULL THEN display_code END AS code'
-const requestColumns='r.id,r.user_id AS "userId",u.email,u.display_name AS "displayName",r.message,r.status,r.version,r.created_at AS "createdAt",r.decided_at AS "decidedAt"'
+const requestColumns='r.id,r.role,r.user_id AS "userId",u.email,u.display_name AS "displayName",r.message,r.status,r.version,r.created_at AS "createdAt",r.decided_at AS "decidedAt"'
 export function addDomain(input:unknown) {
   const v=object(input,['domain','autoJoin','requestId']),domain=text(v.domain,253).toLowerCase().replace(/^@/,'')
   if(typeof v.autoJoin!=='boolean'||!/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain))throw new ApiError(400,'Enter a domain such as studio.example.edu')
@@ -95,9 +95,9 @@ export async function dispatchJoinMethods(client:DatabaseClient,request:AccountR
     if(request.action==='approve') {
       const existing=(await client.query('SELECT status FROM app.organization_memberships WHERE organization_id=$1 AND user_id=$2',[org,current.userId])).rows[0]
       if(existing&&existing.status!=='active')throw new ApiError(409,'Restore the existing membership from Members instead')
-      if(!existing)await client.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,'member','active')",[org,current.userId])
+      if(!existing)await client.query("INSERT INTO app.organization_memberships(organization_id,user_id,role,status) VALUES($1,$2,$3,'active')",[org,current.userId,current.role])
     }
-    targetId=current.id;kind=request.action==='approve'?'access_request_approved':'access_request_denied';details={userId:current.userId,email:current.email};result=await accessRequest(current.id)
+    targetId=current.id;kind=request.action==='approve'?'access_request_approved':'access_request_denied';details={userId:current.userId,email:current.email,role:current.role};result=await accessRequest(current.id)
   }
   await client.query('INSERT INTO app.organization_audit_events(organization_id,actor_id,kind,target_id,details,request_id,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7)',[org,actor.id,kind,targetId,details,input.requestId,hash])
   return result

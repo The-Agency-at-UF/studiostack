@@ -32,4 +32,4 @@ const labels: Record<string, string> = {
 export const statusLabel = (value: string | null | undefined) => value ? labels[value] ?? titleCase(value) : ''
 
 /** Organization roles as people read them. */
-export const roleLabel = (role: string) => ({ owner: 'Owner', admin: 'Admin', member: 'Member', client: 'Client' } as Record<string, string>)[role] ?? titleCase(role)
+export const roleLabel = (role: string) => ({ owner: 'Owner', admin: 'Admin', client_services: 'Client Services', production: 'Production', client: 'Client' } as Record<string, string>)[role] ?? titleCase(role)

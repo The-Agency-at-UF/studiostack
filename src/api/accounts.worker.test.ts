@@ -42,10 +42,10 @@ describe('verified invitation bridge and delivery',()=>{
   })
   it.each([
     ['GET /account/onboarding',undefined,{action:'overview'}],
-    ['POST /account/onboarding/domain-joins',{organizationId:org},{action:'join-domain',organizationId:org}],
-    ['POST /account/onboarding/code-joins',{code:' abcd-efgh-jk '},{action:'join-code',code:'abcd-efgh-jk'}],
-    ['POST /account/onboarding/access-requests',{organizationId:org,message:'Fall shoot crew'},{action:'request-access',organizationId:org,message:'Fall shoot crew'}],
-    ['POST /account/onboarding/access-requests',{organizationId:org,message:''},{action:'request-access',organizationId:org}],
+    ['POST /account/onboarding/domain-joins',{organizationId:org},{action:'join-domain',role:'production',organizationId:org}],
+    ['POST /account/onboarding/code-joins',{code:' abcd-efgh-jk ',role:'client_services'},{action:'join-code',role:'client_services',code:'abcd-efgh-jk'}],
+    ['POST /account/onboarding/access-requests',{organizationId:org,message:'Fall shoot crew'},{action:'request-access',role:'production',organizationId:org,message:'Fall shoot crew'}],
+    ['POST /account/onboarding/access-requests',{organizationId:org,message:''},{action:'request-access',role:'production',organizationId:org}],
     ['POST /account/onboarding/access-requests/{requestId}/withdraw',{organizationId:org},{action:'withdraw-request',requestId:id,organizationId:org}],
     ['POST /account/onboarding/searches',{query:' agency '},{action:'search',query:'agency'}],
   ])('maps %s to a verified directory action',async(routeKey,body,expected)=>{
@@ -78,7 +78,7 @@ describe('verified invitation bridge and delivery',()=>{
     expect(store).not.toHaveBeenCalled();expect(remove).not.toHaveBeenCalled()
   })
   it.each([['TooManyRequestsException','retry'],['MessageRejected','failed'],['TimeoutError','uncertain']])('handles %s without blindly resending',async(name,outcome)=>{
-    const job={id,organizationId:org,organizationName:'Studio',email:'a@example.org',displayName:'A',role:'member',attempts:1,leaseToken:id},store=vi.fn().mockResolvedValueOnce({jobs:[job]}).mockResolvedValue({updated:true}),send=vi.fn().mockRejectedValue(Object.assign(new Error('Synthetic'),{name}))
+    const job={id,organizationId:org,organizationName:'Studio',email:'a@example.org',displayName:'A',role:'production',attempts:1,leaseToken:id},store=vi.fn().mockResolvedValueOnce({jobs:[job]}).mockResolvedValue({updated:true}),send=vi.fn().mockRejectedValue(Object.assign(new Error('Synthetic'),{name}))
     await deliverInvitations({store,prepare:async job=>()=>send(job)});expect(send).toHaveBeenCalledTimes(1);expect(store).toHaveBeenLastCalledWith(expect.objectContaining({outcome,leaseToken:id}))
   })
   it('creates only JWT account routes and scoped directory/delivery permissions',()=>{

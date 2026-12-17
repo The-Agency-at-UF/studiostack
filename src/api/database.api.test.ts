@@ -38,7 +38,7 @@ function event(routeKey = 'GET /me', body?: unknown): APIGatewayProxyEventV2With
     } } } },
   }
 }
-function repoFixture(role = 'member') {
+function repoFixture(role = 'production') {
   let existing: Record<string, unknown> | undefined
   let overlap = false
   let available = true
@@ -294,7 +294,7 @@ describe('tenant authorization and atomic repository operations', () => {
   it('does not expose somebody else’s reservation to regular members', async () => {
     const fixture = repoFixture()
     fixture.query.mockImplementation(async sql => ({ rows: sql.includes('FROM app.users WHERE') ? [user]
-      : sql.includes('SELECT m.role FROM') ? [{ role: 'member' }] : sql.includes('FROM app.reservations r WHERE') ? [{ id: reservationId, userId: 'another-user' }] : [], rowCount: 0 }))
+      : sql.includes('SELECT m.role FROM') ? [{ role: 'production' }] : sql.includes('FROM app.reservations r WHERE') ? [{ id: reservationId, userId: 'another-user' }] : [], rowCount: 0 }))
     await expect(fixture.repository.execute(identity, { operation: 'cancelReservation', organizationId: org, reservationId, version: 1 })).rejects.toMatchObject({ status: 404 })
     expect(fixture.query.mock.calls.some(call => call[0].startsWith('UPDATE'))).toBe(false)
   })

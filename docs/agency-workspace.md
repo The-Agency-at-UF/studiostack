@@ -8,9 +8,14 @@ These are application permissions stored in PostgreSQL and checked by the authen
 
 | Tier | Production | Equipment | Administration |
 | --- | --- | --- | --- |
-| Owner / administrator | Review, approve, deny, schedule, assign crews, manage client accounts | Inventory management and all booking details | Invite members and manage roles, teams and Production Leads |
+| Owner / administrator | Create briefs, review, approve, deny, schedule, assign crews, manage client accounts | Inventory management and all booking details | Invite members and manage roles, teams and Production Leads |
 | Production Lead | Review, approve, deny, schedule, assign crews, manage client accounts | Organization booking names, dates and equipment; other members’ bookings are read-only | No organization administration |
-| Member | Create briefs, see shared submitted production and calendars; edit own drafts | Browse inventory and shared availability; manage own reservations | No access management |
+| Client Services | Create briefs directly or from selected pitches, view submitted briefs and calendars, edit own drafts | Browse inventory and shared availability, manage own reservations | No access management |
+| Production | View submitted briefs and calendars, edit own drafts, no new briefs | Browse inventory and shared availability, manage own reservations | No access management |
+
+People joining by code or verified domain choose Production or Client Services. Access requests carry that choice through approval. Invitations use the role selected by the sender. A Production Lead designation grants review permissions independently of the workspace role and does not grant brief creation.
+
+Migration 048 assigns Production to existing Members, Member invitations and earlier access requests. Owners and admins can reassign people in **People**. Coordinate the API and schema release so the previous API never serves the new roles. Its booking checks treated any role other than `member` as privileged.
 
 Organization members cannot read another author's draft. Other organization data remains isolated. Production Leads are selected in **Production → Access & notifications**. Owner/administrator roles include these capabilities. Allison has not been assigned or invited; select her active account when she joins.
 

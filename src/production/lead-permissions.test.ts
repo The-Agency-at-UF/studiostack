@@ -7,7 +7,7 @@ function fixture(designated=true,status='submitted'){
  const brief={id,organizationId:org,ownerId:'another-author',ownerName:'Author',status,version:1,submission:1,data:{projectName:'Shoot',client:'Client',productionTypes:['Videography'],deliveryDate:'2026-12-20',fields:{}},shootStartsAt:null,shootEndsAt:null}
  const query=vi.fn(async(sql:string)=>({rows:sql.includes('reviewer_ids AS')?[{version:1,reviewerIds:designated?[lead]:[],executiveIds:[],approvalConfirmsDates:true}]:sql.startsWith('SELECT user_id FROM app.organization_memberships')?[{user_id:brief.ownerId}]:sql.includes('FROM app.production_briefs b')?[brief]:sql.startsWith('INSERT INTO app.production_brief_events')?[{id}]:[]}))
  const client={query} as unknown as DatabaseClient
- const run=(resource:string,body?:unknown)=>dispatchProduction(client,{operation:'production',organizationId:org,resource,method:body?'POST':'GET',briefId:id,page:{limit:100,after:null},body},{organizationId:org,user:{id:lead,displayName:'Allison'},membership:{role:'member'}})
+ const run=(resource:string,body?:unknown)=>dispatchProduction(client,{operation:'production',organizationId:org,resource,method:body?'POST':'GET',briefId:id,page:{limit:100,after:null},body},{organizationId:org,user:{id:lead,displayName:'Allison'},membership:{role:'production'}})
  return {run,query}
 }
 it.each([['yes', true], ['no', false]] as const)('reports sender readiness with no executives when email is %s', async (enabled, expected) => {
@@ -34,7 +34,7 @@ it('does not let a designated member lead administer production access',async()=
 
 import {createApiRepository} from '../../backend/database/api-repository'
 function bookings(designated=true,active=true){
- const query=vi.fn(async(sql:string,values:unknown[]=[])=>{void values;return {rows:sql.includes('FROM app.users WHERE')?[{id:lead}]:sql.includes('SELECT m.role FROM')?(active?[{role:'member'}]:[]):sql.includes('SELECT 1 FROM app.production_settings')?(designated?[{}]:[]):sql.includes('FROM app.reservations r WHERE')?[{id,userId:'another-member',name:'Organization shoot',equipmentIds:['camera']}]:[]}})
+ const query=vi.fn(async(sql:string,values:unknown[]=[])=>{void values;return {rows:sql.includes('FROM app.users WHERE')?[{id:lead}]:sql.includes('SELECT m.role FROM')?(active?[{role:'production'}]:[]):sql.includes('SELECT 1 FROM app.production_settings')?(designated?[{}]:[]):sql.includes('FROM app.reservations r WHERE')?[{id,userId:'another-member',name:'Organization shoot',equipmentIds:['camera']}]:[]}})
  const repository=createApiRepository({withClient:async(fn: (c:DatabaseClient)=>Promise<unknown>)=>fn({query} as unknown as DatabaseClient)} as Parameters<typeof createApiRepository>[0])
  const run=(operation:'reservations'|'reservation'|'cancelReservation')=>repository.execute({issuer:'issuer',subject:'subject',email:null},operation==='reservations'?{operation,organizationId:org,page:{limit:100,after:null}}:operation==='cancelReservation'?{operation,organizationId:org,reservationId:id,version:1}:{operation,organizationId:org,reservationId:id})
  return {query,run}

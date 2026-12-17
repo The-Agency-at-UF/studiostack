@@ -73,7 +73,7 @@ describe('Organization preview', () => {
     const user = userEvent.setup()
     render(<Organization isAdmin />)
     await user.click(screen.getByRole('button', { name: 'Change role for Morgan Lee' }))
-    expect(screen.getByRole('option', { name: 'Member' })).toBeDisabled()
+    expect(screen.getByRole('option', { name: 'Production' })).toBeDisabled()
     expect(screen.getByText(/only active administrator/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Close dialog' }))
     expect(screen.getByRole('button', { name: 'Suspend Morgan Lee' })).toBeDisabled()

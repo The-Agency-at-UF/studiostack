@@ -17,6 +17,9 @@ describe('account administration inputs',()=>{
     const identity={issuer:'https://cognito-idp.us-east-2.amazonaws.com/us-east-2_test',subject:requestId,email:'Person@Example.org'}
     expect(directoryRequest({action:'overview',identity,organizationId:requestId},'us-east-2_test')).toEqual({action:'overview',identity:{...identity,email:'person@example.org'}})
     expect(directoryRequest({action:'join-code',identity,code:'ABCD-EFGH-JK'},'us-east-2_test')).toMatchObject({code:'ABCD-EFGH-JK'})
+    for(const role of ['admin','owner','member',['client_services']]){
+      expect(()=>directoryRequest({action:'join-code',identity,code:'ABCD-EFGH-JK',role},'us-east-2_test')).toThrow()
+    }
     expect(()=>directoryRequest({action:'join-code',identity},'us-east-2_test')).toThrow()
     expect(()=>directoryRequest({action:'join-domain',identity},'us-east-2_test')).toThrow()
     expect(()=>directoryRequest({action:'request-access',identity,organizationId:requestId,message:'x'.repeat(501)},'us-east-2_test')).toThrow()
@@ -42,17 +45,17 @@ describe('account administration inputs',()=>{
     expect(publicEmailDomains.has('gmail.com')).toBe(true);expect(publicEmailDomains.has('ufl.edu')).toBe(false)
   })
   it('normalizes invitation email and excludes owner invitations',()=>{
-    expect(inviteMember({email:' PERSON@Example.org ',displayName:'Person',role:'member',requestId}).email).toBe('person@example.org')
+    expect(inviteMember({email:' PERSON@Example.org ',displayName:'Person',role:'production',requestId}).email).toBe('person@example.org')
     expect(inviteMember({email:' ADMIN@Example.org ',role:'admin',requestId})).toEqual({email:'admin@example.org',displayName:'admin@example.org',role:'admin',requestId})
     const email=`${'a'.repeat(64)}@${'b'.repeat(60)}.example.org`
-    expect(inviteMember({email,role:'member',requestId}).displayName).toHaveLength(120)
+    expect(inviteMember({email,role:'production',requestId}).displayName).toHaveLength(120)
     expect(()=>inviteMember({email:'invalid',role:'admin',requestId})).toThrow()
     expect(()=>inviteMember({email:'a@example.org',displayName:'A',role:'owner',requestId})).toThrow()
   })
   it('rejects injected privileges and invalid versions',()=>{
     expect(()=>changeMember({role:'admin',status:'active',version,requestId,organizationId:requestId})).toThrow()
     expect(()=>changeMember({role:'admin',status:'active',version:0,requestId})).toThrow()
-    expect(()=>changeMember({role:'member',status:'invited',version,requestId})).toThrow()
+    expect(()=>changeMember({role:'production',status:'invited',version,requestId})).toThrow()
   })
   it('bounds organization policies',()=>{
     expect(()=>changeOrganization({name:'Studio',reservationDays:91,version,requestId})).toThrow()

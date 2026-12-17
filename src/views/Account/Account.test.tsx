@@ -6,7 +6,7 @@ const mocks=vi.hoisted(()=>({list:vi.fn(),accept:vi.fn(),code:vi.fn(),remove:vi.
 vi.mock('../../api/database',()=>({createDatabaseApiClient:()=>({me:mocks.me,register:mocks.register,pendingInvitations:mocks.list,acceptInvitation:mocks.accept,joinByCode:mocks.code,deleteAccount:mocks.remove,alerts:()=>({preferences:mocks.preferences,updatePreferences:mocks.update})}),DatabaseApiClientError:class extends Error{constructor(public status:number,public statusText?:string,public payload?:unknown){super()}}}))
 vi.mock('../../auth/cognito',()=>({authConfiguration:()=>({apiUrl:'https://api.example.test'})}))
 vi.mock('../Production/EmailVerification',()=>({default:()=><p>Email verification</p>}))
-const organizations=[{id:'agency',slug:'agency',name:'The Agency at UF',role:'member' as const},{id:'lab',slug:'lab',name:'Media Lab',role:'admin' as const,logoUrl:'https://cdn.example.test/lab.png'}]
+const organizations=[{id:'agency',slug:'agency',name:'The Agency at UF',role:'production' as const},{id:'lab',slug:'lab',name:'Media Lab',role:'admin' as const,logoUrl:'https://cdn.example.test/lab.png'}]
 function renderAccount(overrides:Partial<AppSession>={},initialTab?:'security'|'notifications'|'profile') {
   const session:AppSession={email:'roger@example.test',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=>'token',organizations,selectedOrganizationId:'agency',setSelectedOrganizationId:vi.fn(),refreshOrganizations:vi.fn().mockResolvedValue(undefined),signOut:vi.fn(),...overrides}
   render(<AppSessionProvider value={session}><Account initialTab={initialTab}/></AppSessionProvider>)
@@ -56,7 +56,7 @@ describe('Account page',()=>{
   it('lists workspaces with logos or monograms and switches the current one',async()=>{
     const session=renderAccount()
     expect(screen.getByRole('heading',{level:1,name:'roger@example.test'})).toBeInTheDocument()
-    expect(screen.getByText('Member of The Agency at UF')).toBeInTheDocument()
+    expect(screen.getByText('Production · The Agency at UF')).toBeInTheDocument()
     const agency=screen.getByRole('radio',{name:/The Agency at UF/}),lab=screen.getByRole('radio',{name:/Media Lab/})
     expect(agency).toBeChecked()
     expect(agency.closest('label')).toHaveTextContent('A')
@@ -66,7 +66,7 @@ describe('Account page',()=>{
     await screen.findByText(/No pending invitations/)
   })
   it('accepts an invitation and makes it the current workspace',async()=>{
-    mocks.list.mockResolvedValue({items:[{id:'invite',organizationId:'studio',organizationName:'Studio',role:'member',expiresAt:'2026-12-01'}]})
+    mocks.list.mockResolvedValue({items:[{id:'invite',organizationId:'studio',organizationName:'Studio',role:'production',expiresAt:'2026-12-01'}]})
     const session=renderAccount()
     fireEvent.click(await screen.findByRole('button',{name:'Join Studio'}))
     expect(await screen.findByRole('status')).toHaveTextContent('Joined Studio.')

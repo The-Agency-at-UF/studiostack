@@ -6,15 +6,18 @@ export function versioned(value:Record<string,unknown>):VersionedRequest {
   if(!Number.isSafeInteger(value.version)||Number(value.version)<1)throw new ApiError(400,'A positive record version is required')
   return {version:Number(value.version),requestId:uuid(value.requestId)}
 }
+function isInvitationRole(role:unknown):role is InviteMember['role'] {
+  return role==='client_services'||role==='production'||role==='admin'
+}
 export function inviteMember(input:unknown):Required<InviteMember> {
   const v=object(input,['email','displayName','role','requestId']),email=text(v.email,254).toLowerCase()
-  if(!emailPattern.test(email)||!['member','admin'].includes(String(v.role)))throw new ApiError(400,'A valid email and member/admin role are required')
-  return {email,displayName:v.displayName===undefined?email.slice(0,120):text(v.displayName,120),role:v.role as InviteMember['role'],requestId:uuid(v.requestId)}
+  if(!emailPattern.test(email)||!isInvitationRole(v.role))throw new ApiError(400,'A valid email and invitation role are required')
+  return {email,displayName:v.displayName===undefined?email.slice(0,120):text(v.displayName,120),role:v.role,requestId:uuid(v.requestId)}
 }
 export function changeMember(input:unknown):ChangeMember {
   const v=object(input,['role','status','version','requestId'])
-  if(!['owner','admin','member'].includes(String(v.role))||!['active','suspended'].includes(String(v.status)))throw new ApiError(400,'Invalid member role or status')
-  return {...versioned(v),role:v.role as ChangeMember['role'],status:v.status as ChangeMember['status']}
+  if((v.role!=='owner'&&!isInvitationRole(v.role))||!['active','suspended'].includes(String(v.status)))throw new ApiError(400,'Invalid member role or status')
+  return {...versioned(v),role:v.role,status:v.status as ChangeMember['status']}
 }
 export function changeOrganization(input:unknown):ChangeOrganization {
   const v=object(input,['name','reservationDays','location','logoPhotoId','checkInArea','version','requestId'])
@@ -26,4 +29,11 @@ function checkInArea(input:unknown):CheckInArea|null {
   if(input===null)return null
   const problem=checkInAreaProblem(input);if(problem)throw new ApiError(400,problem)
   return normalizeCheckInArea(input as CheckInArea)
+}
+
+// Older clients omit the role. They can only join with the lower-privilege role.
+export function joinRole(value:unknown) {
+  if(value===undefined)return 'production'
+  if(value==='production'||value==='client_services')return value
+  throw new ApiError(400,'Choose Production or Client Services')
 }

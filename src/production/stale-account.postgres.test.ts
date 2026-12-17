@@ -58,8 +58,8 @@ integration('real PostgreSQL: retiring a stale account that holds a live sign-in
     const result = await retireStaleAccount(wrap(db), prod, { action: 'retire-stale-account', current: { subject: liveSubject, email }, staleSubject, apply: true })
     expect(result).toMatchObject({ ok: true, changed: true, staleAccount: stale })
     expect(await emailOf(live)).toBe(email); expect(await emailOf(stale)).toBeNull()
-    expect(await membership(agency, stale)).toEqual({ role: 'member', status: 'suspended' })
-    expect(await membership(other, stale)).toEqual({ role: 'member', status: 'suspended' })
+    expect(await membership(agency, stale)).toEqual({ role: 'production', status: 'suspended' })
+    expect(await membership(other, stale)).toEqual({ role: 'production', status: 'suspended' })
     expect(await membership(agency, live)).toEqual({ role: 'owner', status: 'active' })
     const audits = (await db.query('SELECT organization_id,actor_id,target_id,details FROM app.organization_audit_events ORDER BY organization_id')).rows
     expect(audits).toHaveLength(2)

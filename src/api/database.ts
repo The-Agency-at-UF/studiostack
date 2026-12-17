@@ -3,7 +3,7 @@ import {reportClient} from './reports'
 import {equipmentClient} from './equipment'
 import type {EquipmentRecord,EquipmentReservation} from '../types/equipment'
 import { productionClient } from './production'
-import type {OnboardingOverview,OrganizationSearchResult,OwnAccessRequest,PendingInvitation} from '../types/accounts'
+import type {DepartmentRole,OnboardingOverview,OrganizationSearchResult,OwnAccessRequest,PendingInvitation} from '../types/accounts'
 import {accountClient} from './accounts'
 import type { ApiBugReport, FeedbackKind, ApiUser, ApiOrganization, ApiMember, ApiPage, CreateEquipment, UpdateEquipment, CreateReservation, CreatePhotoUpload, ApiPhotoUpload, ApiCompletedPhoto, ApiPhotoDownload } from '../types/database-api'
 import type { Send } from './scoped'
@@ -109,9 +109,9 @@ export function createDatabaseApiClient(options: ClientOptions) {
     pendingInvitations:()=>request<{items:PendingInvitation[]}>('/account/invitations'),
     acceptInvitation:(id:string,organizationId:string)=>request<{organizationId:string}>(`/account/invitations/${encodeURIComponent(id)}/accept`,'POST',{organizationId}),
     onboarding:()=>request<OnboardingOverview>('/account/onboarding'),
-    joinByDomain:(organizationId:string)=>request<{organizationId:string}>('/account/onboarding/domain-joins','POST',{organizationId}),
-    joinByCode:(code:string)=>request<{organizationId:string}>('/account/onboarding/code-joins','POST',{code}),
-    requestAccess:(organizationId:string,message?:string)=>request<OwnAccessRequest>('/account/onboarding/access-requests','POST',message?{organizationId,message}:{organizationId}),
+    joinByDomain:(organizationId:string,role:DepartmentRole)=>request<{organizationId:string}>('/account/onboarding/domain-joins','POST',{organizationId,role}),
+    joinByCode:(code:string,role:DepartmentRole)=>request<{organizationId:string}>('/account/onboarding/code-joins','POST',{code,role}),
+    requestAccess:(organizationId:string,role:DepartmentRole,message?:string)=>request<OwnAccessRequest>('/account/onboarding/access-requests','POST',{organizationId,role,message}),
     searchOrganizations:(query:string)=>request<{items:OrganizationSearchResult[]}>('/account/onboarding/searches','POST',{query}),
     deleteAccount:()=>request<{deleted:true}>('/account/delete','POST',{}),
     withdrawAccessRequest:(id:string,organizationId:string)=>request<{id:string;status:'withdrawn'}>(`/account/onboarding/access-requests/${encodeURIComponent(id)}/withdraw`,'POST',{organizationId}),

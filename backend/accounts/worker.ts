@@ -1,3 +1,4 @@
+import { joinRole } from './validation'
 import {reconcileDeletion,deletionTask,type DeletionRequest} from './deletion'
 import {assertRecipientAllowed} from '../email/feedback'
 import {deliverLeased,prepareDelivery} from '../email/delivery'
@@ -43,10 +44,10 @@ export async function handleDirectory(event:APIGatewayProxyEventV2WithJWTAuthori
       let body:unknown;try{body=JSON.parse(event.isBase64Encoded?Buffer.from(event.body,'base64').toString():event.body)}catch{throw new ApiError(400,'Invalid account request')}
       const route=event.routeKey.split(' ')[1]
       if(route==='/account/invitations/{invitationId}/accept'){const value=object(body,['organizationId']);Object.assign(input,{action:'accept',invitationId:uuid(event.pathParameters?.invitationId),organizationId:uuid(value.organizationId)})}
-      else if(route==='/account/onboarding/domain-joins'){const value=object(body,['organizationId']);Object.assign(input,{action:'join-domain',organizationId:uuid(value.organizationId)})}
-      else if(route==='/account/onboarding/code-joins'){const value=object(body,['code']);Object.assign(input,{action:'join-code',code:text(value.code,32)})}
+      else if(route==='/account/onboarding/domain-joins'){const value=object(body,['organizationId','role']);Object.assign(input,{action:'join-domain',role:joinRole(value.role),organizationId:uuid(value.organizationId)})}
+      else if(route==='/account/onboarding/code-joins'){const value=object(body,['code','role']);Object.assign(input,{action:'join-code',role:joinRole(value.role),code:text(value.code,32)})}
       else if(route==='/account/onboarding/searches'){const value=object(body,['query']);Object.assign(input,{action:'search',query:text(value.query,80)})}
-      else if(route==='/account/onboarding/access-requests'){const value=object(body,['organizationId','message']);Object.assign(input,{action:'request-access',organizationId:uuid(value.organizationId),...(value.message===undefined||value.message===''?{}:{message:text(value.message,500)})})}
+      else if(route==='/account/onboarding/access-requests'){const value=object(body,['organizationId','message','role']);Object.assign(input,{action:'request-access',role:joinRole(value.role),organizationId:uuid(value.organizationId),...(value.message===undefined||value.message===''?{}:{message:text(value.message,500)})})}
       else {const value=object(body,['organizationId']);Object.assign(input,{action:'withdraw-request',requestId:uuid(event.pathParameters?.requestId),organizationId:uuid(value.organizationId)})}
     } else if(event.routeKey==='GET /account/onboarding')input.action='overview'
     let result=await deps.store(input) as {statusCode?:number;error?:string}&Partial<AccountClaim>

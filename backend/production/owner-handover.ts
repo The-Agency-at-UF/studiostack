@@ -45,11 +45,11 @@ export async function handOverAgencyOwnership(database: ReturnType<typeof create
     const formerId = former && await userId(former)
     if (formerId && formerId !== ownerId) {
       const current = await membership(formerId)
-      if (current && current.role !== 'member') {
-        await client.query("UPDATE app.organization_memberships SET role='member',version=version+1 WHERE organization_id=$1 AND user_id=$2", [org.id, formerId])
-        await audit(formerId, { fromRole: current.role, role: 'member', fromStatus: current.status, status: current.status })
+      if (current && current.role !== 'production') {
+        await client.query("UPDATE app.organization_memberships SET role='production',version=version+1 WHERE organization_id=$1 AND user_id=$2", [org.id, formerId])
+        await audit(formerId, { fromRole: current.role, role: 'production', fromStatus: current.status, status: current.status })
       }
-      formerMembership = current ? { role: 'member', status: current.status } : null
+      formerMembership = current ? { role: 'production', status: current.status } : null
     }
     const owners = (await client.query<{ count: number }>("SELECT count(*)::int AS count FROM app.organization_memberships WHERE organization_id=$1 AND role='owner' AND status='active'", [org.id])).rows[0].count
     if (owners < 1) throw new Error('Keep at least one active organization owner')

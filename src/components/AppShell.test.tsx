@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.clearAllMocks(); mocks.pathname = '/login/'; mocks.preview = false; mocks.storedSession = null
   localStorage.clear(); window.history.replaceState(null, '', '/login/')
   sessionStorage.clear();mocks.restore.mockImplementation(async()=>mocks.storedSession?.user??null)
-  mocks.me.mockResolvedValue({}); mocks.register.mockResolvedValue({}); mocks.organizations.mockResolvedValue({ items: [{ id: 'org-1', name: 'Studio', role: 'member' }] }); mocks.reservations.mockResolvedValue({ items: [], nextCursor: null })
+  mocks.me.mockResolvedValue({}); mocks.register.mockResolvedValue({}); mocks.organizations.mockResolvedValue({ items: [{ id: 'org-1', name: 'Studio', role: 'production' }] }); mocks.reservations.mockResolvedValue({ items: [], nextCursor: null })
   mocks.finish.mockResolvedValue({ label: 'member@example.test', subject: 'member-subject', expiresAt: Date.now() + 900_000 })
 })
 afterEach(cleanup)
@@ -88,7 +88,7 @@ describe('Session boundary', () => {
   })
   it('processes callback once in StrictMode, removes query and derives role from API membership', async () => {
     window.history.replaceState(null, '', '/login/?code=test&state=test')
-    mocks.organizations.mockResolvedValue({ items: [{ id: 'org-1', name: 'Studio', role: 'member' }] })
+    mocks.organizations.mockResolvedValue({ items: [{ id: 'org-1', name: 'Studio', role: 'production' }] })
     render(<StrictMode><AppShell><Controls /></AppShell></StrictMode>)
     expect(await screen.findByText('authenticated/member@example.test/false/token')).toBeInTheDocument()
     expect(mocks.finish).toHaveBeenCalledTimes(1)
@@ -114,7 +114,7 @@ describe('Session boundary', () => {
   })
   it('restores the last organization only for the verified account',async()=>{
     mocks.storedSession={token:'saved',user:{label:'saved@example.test',subject:'sub-1',expiresAt:Date.now()+900000}}
-    mocks.organizations.mockResolvedValue({items:[{id:'first',role:'member',name:'First'},{id:'second',role:'admin',name:'Second'}]})
+    mocks.organizations.mockResolvedValue({items:[{id:'first',role:'production',name:'First'},{id:'second',role:'admin',name:'Second'}]})
     localStorage.setItem('studiostack.organization.sub-1','second')
     render(<AppShell><Controls /></AppShell>)
     expect(await screen.findByText('authenticated/saved@example.test/true/token')).toBeInTheDocument()
@@ -247,7 +247,7 @@ describe('Preview document hydration',()=>{
 
 describe('Workspace tour',()=>{
   it('welcomes a new member once their workspace is ready and remembers a skip',async()=>{
-    mocks.pathname='/';mocks.organizations.mockResolvedValue({items:[{id:'org-1',name:'Studio',role:'member'}]})
+    mocks.pathname='/';mocks.organizations.mockResolvedValue({items:[{id:'org-1',name:'Studio',role:'production'}]})
     mocks.storedSession={token:'saved-token',user:{label:'member@example.test',subject:'member',expiresAt:Date.now()+900000}}
     const view=render(<AppShell><Controls/></AppShell>)
     fireEvent.click(await screen.findByRole('button',{name:'Skip tour'}))
@@ -344,7 +344,7 @@ it('recovers a removed saved preview identity before rendering the preview shell
 it('LOGIC-032: restores a saved workspace beyond the first page and refreshes all pages',async()=>{
  const user={label:'saved@example.test',subject:'many-orgs',expiresAt:Date.now()+900000}
  mocks.storedSession={token:'saved',user}
- const first=Array.from({length:100},(_,i)=>({id:`organization-${i}`,role:'member',name:`Workspace ${i}`}))
+ const first=Array.from({length:100},(_,i)=>({id:`organization-${i}`,role:'production',name:`Workspace ${i}`}))
  mocks.organizations.mockImplementation(async ({after}:{after?:string})=>after
   ?{items:[{id:'last',role:'admin',name:'Last workspace'}],nextCursor:null}
   :{items:first,nextCursor:'organization-99'})

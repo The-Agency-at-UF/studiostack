@@ -62,7 +62,7 @@ export interface BriefEvent { shootAllDay?:boolean|null; id: string; actorId: st
 export interface BriefAttachment { category?:AttachmentCategory; id: string; name: string; contentType: string; size: number; status: 'pending' | 'ready'; uploadedBy: string }
 export interface ProductionBrief {shootAllDay?:boolean|null;softHolds?:SoftHold[]|null; crew?:ProductionAssignment[]; id: string; organizationId: string; ownerId: string; ownerName: string; status: BriefStatus; version: number; submission: number; data: BriefData; shootStartsAt: string | null; shootEndsAt: string | null; createdAt: string; updatedAt: string; events: BriefEvent[]; attachments: BriefAttachment[] }
 export interface ProductionSettings { version: number; reviewerIds: string[]; executiveIds: string[]; approvalConfirmsDates: boolean }
-export interface ProductionAccess { userId: string; canReview: boolean; canAdminister: boolean; isExecutive: boolean; notificationsConfigured: boolean }
+export interface ProductionAccess { canCreateBrief: boolean; userId: string; canReview: boolean; canAdminister: boolean; isExecutive: boolean; notificationsConfigured: boolean }
 export type BriefAction = 'submit' | 'approve' | 'request_changes' | 'deny' | 'comment' | 'withdraw' | 'reopen' | 'schedule' | 'propose_dates'
 export interface BriefCommand { shootAllDay?:boolean; softHolds?:SoftHold[]; softHoldId?:string; action: BriefAction; version: number; requestId: string; comment?: string; section?: string; shootStartsAt?: string; shootEndsAt?: string }
 export interface Delivery { id: string; briefId: string; eventId: string; status: 'pending' | 'sending' | 'sent' | 'failed' | 'uncertain' | 'skipped'; attempts: number; createdAt: string; sentAt: string | null }

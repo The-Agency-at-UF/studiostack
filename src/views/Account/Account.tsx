@@ -4,7 +4,8 @@ import {createDatabaseApiClient,DatabaseApiClientError} from '../../api/database
 import {createPreviewDatabaseApi} from '../../preview/database'
 import {authConfiguration} from '../../auth/cognito'
 import {useAppSession} from '../../context/AppSessionContext'
-import type {PendingInvitation} from '../../types/accounts'
+import JoinRoleField from '../Onboarding/JoinRoleField'
+import type {DepartmentRole,PendingInvitation} from '../../types/accounts'
 import type {ApiOrganization} from '../../types/database-api'
 import EmailVerification from '../Production/EmailVerification'
 import NotificationsTab from './Notifications'
@@ -56,7 +57,7 @@ export default function Account({initialTab='workspaces'}:{initialTab?:AccountTa
     <header className="account-header">
       <span className="account-avatar" aria-hidden="true">{initials(session.email||'?')}</span>
       <div><h1>{name||session.email||'Your account'}</h1>
-        {current&&<p className="account-subtitle">{roleLabel(current.role)} of {current.name}</p>}</div>
+        {current&&<p className="account-subtitle">{roleLabel(current.role)} · {current.name}</p>}</div>
     </header>
     <div className="account-layout">
       <nav className="account-sections" aria-label="Account sections">
@@ -162,6 +163,7 @@ function JoinWorkspace({getAccessToken,previewPersonId,onJoined}:{getAccessToken
   const api=useMemo(()=>previewPersonId?createPreviewDatabaseApi(previewPersonId):createDatabaseApiClient({baseUrl:authConfiguration().apiUrl,getAccessToken:getAccessToken!}),[getAccessToken,previewPersonId])
   const [invitations,setInvitations]=useState<PendingInvitation[]>([]),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false)
   const toast=useToast()
+  const [role,setRole]=useState<DepartmentRole>('production')
   const [error,setError]=useState(''),[code,setCode]=useState(''),[codeError,setCodeError]=useState('')
   const load=useCallback(async()=>{setBusy(true);setError('');try{setInvitations((await api.pendingInvitations()).items);setLoaded(true)}catch(e){setError(e instanceof DatabaseApiClientError&&e.status===403?'Verify your sign-in email on the Profile tab, then check again.':'Invitations could not be loaded. Check again in a moment.')}finally{setBusy(false)}},[api])
   useEffect(()=>{void load()},[load])
@@ -172,7 +174,7 @@ function JoinWorkspace({getAccessToken,previewPersonId,onJoined}:{getAccessToken
     if(!code.trim()){setCodeError('Enter the join code from your organization admin.');return}
     setBusy(true);setError('');setCodeError('')
     let organizationId:string
-    try{({organizationId}=await api.joinByCode(code.trim()));setCode('')}
+    try{({organizationId}=await api.joinByCode(code.trim(),role));setCode('')}
     catch(e){if(e instanceof DatabaseApiClientError&&[400,404].includes(e.status))setCodeError('That join code is not valid. Check it with your organization admin.');else if(e instanceof DatabaseApiClientError&&e.status===409)setCodeError('You were removed from this workspace, so a join code can’t add you back. Ask an administrator to invite you.');else setError(e instanceof DatabaseApiClientError&&e.status===429?'Too many join code attempts. Try again in an hour.':'Join codes could not be checked right now. Try again.');setBusy(false);return}
     try{await joined('the workspace',organizationId)}finally{setBusy(false)}
   }
@@ -182,12 +184,13 @@ function JoinWorkspace({getAccessToken,previewPersonId,onJoined}:{getAccessToken
       {error&&<Notice kind="error">{error}</Notice>}
       {invitations.length>0&&<ul className="account-workspaces account-invitation-list">{invitations.map(invitation=><li key={invitation.id} className="account-workspace">
         <OrganizationLogo organization={{name:invitation.organizationName}}/>
-        <span className="account-workspace-name"><strong>{invitation.organizationName}</strong><span>Invited as {roleLabel(invitation.role).toLowerCase()}, expires {dateLabel(invitation.expiresAt)}</span></span>
+        <span className="account-workspace-name"><strong>{invitation.organizationName}</strong><span>Invited as {roleLabel(invitation.role)}, expires {dateLabel(invitation.expiresAt)}</span></span>
         <Button variant="primary" disabled={busy} onClick={()=>void accept(invitation)}>Join {invitation.organizationName}</Button>
       </li>)}</ul>}
       {loaded&&!invitations.length&&<div className="account-empty-invitations"><span>No pending invitations. Ask an organization admin to invite this account.</span>
         <Button disabled={busy} onClick={()=>void load()}>{busy?'Checking…':'Check again'}</Button></div>}
       <form className="account-code" noValidate onSubmit={e=>{e.preventDefault();void joinWithCode()}}>
+        <JoinRoleField value={role} onChange={setRole}/>
         <Field label="Have a join code?"><input value={code} onChange={e=>{setCode(e.target.value);setCodeError('')}} placeholder="ABCDE-FGHJK" maxLength={32} autoComplete="off" spellCheck={false} aria-invalid={codeError?true:undefined} aria-describedby={codeError?'account-code-error':undefined}/></Field>
         <Button type="submit" variant="primary" disabled={busy}>Join organization</Button>
         {codeError&&<p id="account-code-error" className="account-field-error" role="alert">{codeError}</p>}

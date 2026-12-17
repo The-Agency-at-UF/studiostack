@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto'
 import type { QueryResultRow } from 'pg'
 import type { createDatabase, DatabaseClient } from './client'
 import { ApiError, constraintError } from './api-validation'
-import type { CreateEquipment, UpdateEquipment, CreateReservation, CreatePhotoUpload, FeedbackKind } from '../../src/types/database-api'
+import type { ApiOrganization, CreateEquipment, UpdateEquipment, CreateReservation, CreatePhotoUpload, FeedbackKind } from '../../src/types/database-api'
 import type { PendingPhoto, PhotoStorage, StoredPhoto } from './photo-storage'
 import { checkInAreaColumn, isAdmin, pageOf as page, requestHash } from './repository-utils'
 
@@ -44,7 +44,7 @@ export type ApiRequest =
   | { operation: 'completePhoto'; organizationId: string; photoId: string }
   | { operation: 'downloadPhoto'; organizationId: string; itemId: string }
 type User = QueryResultRow & { id: string; email: string | null; displayName: string | null; onboardedAt: string | null }
-type Membership = QueryResultRow & { role: 'owner' | 'admin' | 'member' }
+type Membership = QueryResultRow & Pick<ApiOrganization, 'role'>
 type ReservationRow = QueryResultRow & { id: string; userId: string; status: string; requestHash?: string }
 const userColumns = 'id, email, display_name AS "displayName", onboarded_at AS "onboardedAt"'
 const equipmentColumns = 'id, equipment_code AS "equipmentCode", kit_components AS "kitComponents", name, category, color_tag AS "colorTag", status, created_at AS "createdAt", photo_id AS "photoId", condition, version, EXISTS(SELECT 1 FROM app.equipment_checkouts ec WHERE ec.organization_id=inventory.organization_id AND ec.equipment_id=inventory.id AND ec.returned_at IS NULL) AS "checkedOut"'
@@ -102,7 +102,7 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
     const membership = memberships.rows[0]
     if (!membership) throw new ApiError(403, 'Active organization membership required')
     await client.query("SELECT set_config('app.organization_id', $1, true)", [organizationId])
-    const canReadOrganizationBookings = async () => membership.role !== 'member' ||
+    const canReadOrganizationBookings = async () => isAdmin(membership.role) ||
       (await client.query('SELECT 1 FROM app.production_settings WHERE organization_id=$1 AND $2::uuid=ANY(reviewer_ids)',[organizationId,user.id])).rows.length > 0
 
     if (request.operation === 'production') return dispatchProduction(client, request, { organizationId, user, membership }, briefStorage, storage)
@@ -175,14 +175,14 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         const result = await client.query<QueryResultRow & { id: string }>(`SELECT ${reservationColumns} FROM app.reservations r WHERE r.organization_id = $1
           AND ($2::uuid IS NULL OR r.id > $2::uuid) AND ($4::boolean OR r.user_id = $5) AND (($4::boolean AND NOT $6::boolean) OR (r.status='confirmed' AND r.fulfillment_status<>'returned' AND (r.ends_at>now() OR r.fulfillment_status='checked_out'))) ORDER BY r.id LIMIT $3`,
         [organizationId, request.page.after, request.page.limit + 1, readOrganization, user.id, request.open === true])
-        return page(result.rows.map(row=>({...row,readOnly:membership.role==='member'&&row.userId!==user.id})), request.page.limit)
+        return page(result.rows.map(row=>({...row,readOnly:!isAdmin(membership.role)&&row.userId!==user.id})), request.page.limit)
       }
       case 'reservation':
       case 'cancelReservation': {
         const result = await client.query<ReservationRow>(`SELECT ${reservationColumns} FROM app.reservations r WHERE r.organization_id = $1 AND r.id = $2 FOR UPDATE OF r`, [organizationId, request.reservationId])
         const reservation = result.rows[0]
         if (!reservation) throw new ApiError(404, 'Reservation not found')
-        const readOnly=membership.role==='member'&&reservation.userId!==user.id
+        const readOnly=!isAdmin(membership.role)&&reservation.userId!==user.id
         if(readOnly&&(request.operation!=='reservation'||!await canReadOrganizationBookings()))throw new ApiError(404,'Reservation not found')
         if (request.operation === 'reservation') {
           if(!await canReadOrganizationBookings()&&(reservation.status==='cancelled'||reservation.fulfillmentStatus==='returned'||Date.parse(reservation.endsAt)<=now()&&reservation.fulfillmentStatus!=='checked_out'))throw new ApiError(404,'Reservation history is restricted to leadership')

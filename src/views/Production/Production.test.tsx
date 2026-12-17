@@ -51,7 +51,7 @@ describe('production workspace',()=>{
     window.history.replaceState(null,'','/production/?brief=first')
     const brief=(id:string,projectName:string)=>({id,organizationId:'cache-org',ownerId:'member',ownerName:'Member',status:'draft',version:1,submission:0,data:{...emptyBrief(),projectName},shootStartsAt:null,shootEndsAt:null,createdAt:'2026-11-01T00:00:00Z',updatedAt:'2026-11-01T00:00:00Z',events:[],attachments:[]})
     const first=brief('first','Linked draft'),second=brief('second','Chosen draft')
-    const access={userId:'member',canReview:false,canAdminister:false,isExecutive:false}
+    const access={userId:'member',canCreateBrief:true,canReview:false,canAdminister:false,isExecutive:false}
     setCached('production:cache-org',{briefs:[first,second],clients:[],deliveries:[],access})
     let resolveFirst!: (response:Response)=>void
     const pending = new Promise<Response>(resolve=>{resolveFirst=resolve})
@@ -62,7 +62,7 @@ describe('production workspace',()=>{
       return Response.json({items:url.includes('/briefs?')?[first,second]:[],nextCursor:null})
     })
     vi.stubGlobal('fetch',fetcher)
-    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'member'}]}}><Production /></AppSessionProvider>)
+    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'client_services'}]}}><Production /></AppSessionProvider>)
     await waitFor(()=>expect(fetcher.mock.calls.some(([url])=>url.endsWith('/briefs/first'))).toBe(true))
     const user=userEvent.setup()
     await user.click(screen.getByRole('button',{name:'Chosen draft'}))
@@ -73,17 +73,17 @@ describe('production workspace',()=>{
     invalidateCache()
   })
   it('keeps cached production usable while a return visit refresh is pending',async()=>{
-    setCached('production:cache-org',{briefs:[],clients:[],deliveries:[],access:{userId:'member',canReview:false,canAdminister:false,isExecutive:false}})
+    setCached('production:cache-org',{briefs:[],clients:[],deliveries:[],access:{userId:'member',canCreateBrief:true,canReview:false,canAdminister:false,isExecutive:false}})
     vi.stubGlobal('fetch',vi.fn(()=>new Promise(()=>{})))
-    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'member'}]}}><Production /></AppSessionProvider>)
+    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'client_services'}]}}><Production /></AppSessionProvider>)
     expect(screen.queryByText('Loading production workspace…')).not.toBeInTheDocument()
     expect(screen.getByRole('heading',{name:'Start with a brief'})).toBeInTheDocument()
     expect(screen.queryByRole('button',{name:'Production calendar'})).not.toBeInTheDocument()
   })
   it('opens the production calendar on its own page without workspace tabs',async()=>{
-    setCached('production:cache-org',{briefs:[],clients:[],deliveries:[],access:{userId:'member',canReview:false,canAdminister:false,isExecutive:false}})
+    setCached('production:cache-org',{briefs:[],clients:[],deliveries:[],access:{userId:'member',canCreateBrief:true,canReview:false,canAdminister:false,isExecutive:false}})
     vi.stubGlobal('fetch',vi.fn(()=>new Promise(()=>{})))
-    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'member'}]}}><Production view="calendar" /></AppSessionProvider>)
+    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'client_services'}]}}><Production view="calendar" /></AppSessionProvider>)
     expect(screen.getByRole('heading',{level:1,name:'Production calendar'})).toBeInTheDocument()
     expect(screen.getByText('Calendar surface')).toBeInTheDocument()
     expect(screen.getByRole('link',{name:'View briefs'})).toHaveAttribute('href',expect.stringMatching(/^\/production\/?$/))
@@ -93,12 +93,12 @@ describe('production workspace',()=>{
   it('stops a repeated brief cursor and lets a member retry without fetching deliveries',async()=>{
     let pages=0
     const fetcher=vi.fn(async(url:string)=>{
-      if(url.endsWith('/access'))return Response.json({userId:'member',canReview:false,canAdminister:false,isExecutive:false})
+      if(url.endsWith('/access'))return Response.json({userId:'member',canCreateBrief:true,canReview:false,canAdminister:false,isExecutive:false})
       if(url.includes('/briefs?') && ++pages<=2)return Response.json({items:[],nextCursor:'same'})
       return Response.json({items:[],nextCursor:null})
     })
     vi.stubGlobal('fetch',fetcher)
-    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'paging-org',name:'Agency',slug:'agency',role:'member'}]}}><Production /></AppSessionProvider>)
+    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'paging-org',name:'Agency',slug:'agency',role:'client_services'}]}}><Production /></AppSessionProvider>)
     expect(await screen.findByText('Briefs couldn’t load.')).toBeVisible()
     expect(pages).toBe(2)
     await userEvent.click(screen.getByRole('button',{name:'Retry'}))
@@ -110,11 +110,11 @@ describe('production workspace',()=>{
     invalidateCache()
     let accessCalls=0
     const fetcher=vi.fn((url:string)=>{
-      if(url.endsWith('/access')){accessCalls++;if(accessCalls>1)return new Promise<Response>(()=>{});return Promise.resolve(new Response(JSON.stringify({userId:'member',canReview:false,canAdminister:false,isExecutive:false}))) }
+      if(url.endsWith('/access')){accessCalls++;if(accessCalls>1)return new Promise<Response>(()=>{});return Promise.resolve(new Response(JSON.stringify({userId:'member',canCreateBrief:true,canReview:false,canAdminister:false,isExecutive:false}))) }
       return Promise.resolve(new Response(JSON.stringify({items:[],nextCursor:null})))
     })
     vi.stubGlobal('fetch',fetcher)
-    const view=render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'member'}]}}><Production /></AppSessionProvider>)
+    const view=render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'client_services'}]}}><Production /></AppSessionProvider>)
     try{await waitFor(()=>expect(screen.queryByText('Loading production workspace…')).not.toBeInTheDocument());await act(async()=>{await new Promise(resolve=>setTimeout(resolve,30))});expect(accessCalls).toBe(1);await userEvent.setup().click(screen.getByRole('tab',{name:'Client accounts'}));expect(accessCalls).toBe(1)}finally{view.unmount();invalidateCache()}
   })
 
@@ -177,7 +177,7 @@ describe('production workspace',()=>{
     const brief=(id:string,ownerId:string,ownerName:string,projectName:string)=>({id,organizationId:'cache-org',ownerId,ownerName,status:'draft',version:1,submission:0,data:{...emptyBrief(),projectName},shootStartsAt:null,shootEndsAt:null,createdAt:'2026-11-01T00:00:00Z',updatedAt:'2026-11-01T00:00:00Z',events:[],attachments:[]})
     setCached('production:cache-org',{briefs:[brief('a','u1','Andrew Chung','Spring launch'),brief('b','u2','Roger','Fall recap')],clients:[],deliveries:[],access:{userId:'u1',canReview:false,canAdminister:false,isExecutive:false}})
     vi.stubGlobal('fetch',vi.fn(()=>new Promise(()=>{})))
-    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'member'}]}}><Production /></AppSessionProvider>)
+    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'client_services'}]}}><Production /></AppSessionProvider>)
     const toolbar=document.querySelector('.production-toolbar')!
     expect(toolbar.firstElementChild).toContainElement(screen.getByRole('searchbox'))
     expect(screen.getByRole('button',{name:'Fall recap'})).toBeInTheDocument()
@@ -378,7 +378,7 @@ describe('production workspace',()=>{
   it('never substitutes preview records when an authenticated service request fails',async()=>{
     vi.useFakeTimers()
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('{}',{status:503})))
-    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'11111111-1111-4111-8111-111111111111',name:'Real org',slug:'real',role:'member'}]}}><Production /></AppSessionProvider>)
+    render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'11111111-1111-4111-8111-111111111111',name:'Real org',slug:'real',role:'client_services'}]}}><Production /></AppSessionProvider>)
     await act(async()=>{await vi.advanceTimersByTimeAsync(7100)})
     expect(screen.getByText(/StudioStack is temporarily unavailable/).closest('[role="alert"]')).toBeInTheDocument()
     expect(screen.queryByRole('button',{name:'Campus stories'})).not.toBeInTheDocument()
@@ -447,6 +447,21 @@ it('lets a preview Production Lead save confirmed crew on an approved shoot',asy
  await waitFor(async()=>expect((await api.get(brief.id)).crew).toContainEqual(expect.objectContaining({userId:'preview-author'})));
 })
 
+it('keeps Production reviewers out of both brief creation flows',async()=>{
+ const lead=createPreviewProductionClient('preview-reviewer')
+ const idea=await lead.createIdea({id:crypto.randomUUID(),title:'Selected idea',pitch:'Campus profile',clientAccountId:null})
+ await lead.updateIdea(idea.id,{title:idea.title,pitch:idea.pitch,clientAccountId:null,status:'selected',version:idea.version})
+ await expect(lead.create(emptyBrief(),crypto.randomUUID())).rejects.toThrow(/Client Services/)
+ const user=userEvent.setup()
+ renderPreview()
+ await user.selectOptions(screen.getByRole('combobox',{name:'Preview account'}),'preview-reviewer')
+ await user.click(await screen.findByRole('tab',{name:'Ideas & pitches'}))
+ await screen.findByText(idea.title)
+ expect(screen.queryByRole('button',{name:'Create brief from pitch'})).not.toBeInTheDocument()
+ await user.click(screen.getByRole('tab',{name:'Briefs'}))
+ expect(screen.queryByRole('button',{name:'New brief'})).not.toBeInTheDocument()
+})
+
 it('converts a selected pitch into a visible draft with its client account',async()=>{
  const lead=createPreviewProductionClient('preview-reviewer'),idea=await lead.createIdea({id:crypto.randomUUID(),title:'Example selected pitch',pitch:'An example story.',clientAccountId:'preview-client'});await lead.updateIdea(idea.id,{title:idea.title,pitch:idea.pitch,clientAccountId:idea.clientAccountId,status:'selected',version:idea.version});
  const user=userEvent.setup();renderPreview();await user.click(await screen.findByRole('tab',{name:'Ideas & pitches'}));await user.click(await screen.findByRole('button',{name:'Create brief from pitch'}));
@@ -456,7 +471,8 @@ it('converts a selected pitch into a visible draft with its client account',asyn
 it('creates and selects a client inside a brief without saving or discarding other draft edits',async()=>{
  const user=userEvent.setup();renderPreview();await user.click(await screen.findByRole('button',{name:'New brief'}));
  expect(screen.queryByRole('option',{name:'+ Add a new client account…'})).not.toBeInTheDocument();
- await user.selectOptions(screen.getByRole('combobox',{name:'Preview account'}),'preview-reviewer');
+ await user.click(await screen.findByRole('button',{name:/Back to briefs/}))
+ await user.selectOptions(screen.getByRole('combobox',{name:'Preview account'}),'preview-admin');
  await user.click(await screen.findByRole('button',{name:'New brief'}));
  await user.type(await screen.findByLabelText('Project name * (required)'),'Example unsaved client brief');
  const account=screen.getByLabelText('Client account');
@@ -472,7 +488,7 @@ it('creates and selects a client inside a brief without saving or discarding oth
  expect(screen.getByLabelText('Client * (required)')).toHaveValue('Example inline client');
  expect(screen.getByLabelText('Project name * (required)')).toHaveValue('Example unsaved client brief');
  expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
- const api=createPreviewProductionClient('preview-reviewer'),unsaved=(await api.list()).items.find(b=>b.status==='draft'&&b.ownerId==='preview-reviewer')!;
+ const api=createPreviewProductionClient('preview-admin'),unsaved=(await api.list()).items.find(b=>b.status==='draft'&&b.ownerId==='preview-admin')!;
  expect(unsaved.data.projectName).toBe('');expect(unsaved.data.clientAccountId).toBeFalsy();
  await user.click(screen.getByRole('button',{name:'Save draft'}));await screen.findByText('All changes saved');
  expect((await api.get(unsaved.id)).data).toMatchObject({projectName:'Example unsaved client brief',client:'Example inline client',clientAccountId:expect.any(String)});
@@ -549,10 +565,10 @@ it('opens historical denied briefs sectioned without past-date errors and keeps 
   events:[{id:'e1',actorId:'rev',actorName:'Jordan',kind:'denied',comment:'Schedule conflict on campus.',section:'On-site production',version:2,createdAt:'2020-01-05T00:00:00Z',snapshot:null}],
   attachments:[]
  };
- setCached('production:cache-org',{briefs:[historical],clients:[],deliveries:[],access:{userId:'member',canReview:false,canAdminister:false,isExecutive:false,notificationsConfigured:true}});
- vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/briefs/hist-1')?Response.json(historical):url.endsWith('/access')?Response.json({userId:'member',canReview:false,canAdminister:false,isExecutive:false,notificationsConfigured:true}):Response.json({items:url.includes('/briefs?')?[historical]:[],nextCursor:null})));
+ setCached('production:cache-org',{briefs:[historical],clients:[],deliveries:[],access:{userId:'member',canCreateBrief:true,canReview:false,canAdminister:false,isExecutive:false,notificationsConfigured:true}});
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/briefs/hist-1')?Response.json(historical):url.endsWith('/access')?Response.json({userId:'member',canCreateBrief:true,canReview:false,canAdminister:false,isExecutive:false,notificationsConfigured:true}):Response.json({items:url.includes('/briefs?')?[historical]:[],nextCursor:null})));
  const user=userEvent.setup();
- render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'member'}]}}><Production /></AppSessionProvider>);
+ render(<AppSessionProvider value={{email:'member@example.org',isAdmin:false,setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'authenticated',getAccessToken:async()=> 'token',organizations:[{id:'cache-org',name:'Agency',slug:'agency',role:'client_services'}]}}><Production /></AppSessionProvider>);
  await user.click(await screen.findByRole('button',{name:'Past documentary'}));
  expect(screen.queryByRole('navigation',{name:'Brief sections'})).not.toBeInTheDocument();
  const delivery=await screen.findByLabelText('Target delivery date * (required)');

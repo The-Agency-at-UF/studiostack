@@ -1,4 +1,6 @@
 'use client'
+import {Notice} from '../../components/workspace/WorkspaceUI'
+import { roleLabel } from '../../format'
 
 import type {ReactNode} from 'react'
 import Link from 'next/link'
@@ -44,7 +46,7 @@ export default function LogIn({ onSignIn, onSignOut, providers = [], busy = fals
           <div className="login-connected"><HiOutlineCheckCircle aria-hidden="true" /><span>Account connected securely</span></div>
           {organizations.length>0&&<div className="login-memberships">
             <h2>Your organizations</h2>
-            {(()=>{const current=organizations.find(org=>org.id===selectedOrganizationId)??organizations[0];return <p className="login-workspace-current">{current.name} ({current.role})</p>})()}
+            {(()=>{const current=organizations.find(org=>org.id===selectedOrganizationId)??organizations[0];return <p className="login-workspace-current">{current.name} ({roleLabel(current.role)})</p>})()}
             {organizations.length>1&&<Link className="login-text-action" href="/account/">Switch workspace</Link>}
           </div>}
           {accountActions}
@@ -68,12 +70,12 @@ export default function LogIn({ onSignIn, onSignOut, providers = [], busy = fals
           <p id="login-saml-note" className="login-sr-only">Sign in through your configured institution’s SAML provider. UF access requires UFIT approval.</p>
           <div className="login-divider"><span>or use your StudioStack account</span></div>
           </>}
-          {accountSignIn&&error&&<p className="login-error" role="alert">{error}</p>}
+          {accountSignIn&&error&&<Notice kind="error">{error}</Notice>}
           {accountSignIn??<><button type="button" className="login-primary" onClick={() => void onSignIn()} disabled={busy || !configured}>
             {busy ? <><span className="login-spinner" aria-hidden="true" />Connecting securely…</> : <>Continue to sign in <HiOutlineArrowRight aria-hidden="true" /></>}
           </button>
           {!configured && <p className="login-inline-note">Sign-in is not configured for this website address yet.</p>}
-          {error && <p className="login-error" role="alert">{error}</p>}
+          {error && <Notice kind="error">{error}</Notice>}
           {busy && <p className="login-security-note" role="status">Connecting to secure sign-in. Please wait.</p>}
           <p className="login-password-note"><HiOutlineLockClosed aria-hidden="true" />Your password stays with the sign-in provider.</p></>}
           {onPreview&&<button type="button" className="login-text-action" onClick={onPreview}>Open local preview (development only)</button>}
