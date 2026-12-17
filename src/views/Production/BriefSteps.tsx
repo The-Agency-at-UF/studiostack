@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useId, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import { WorkflowSteps } from '../../components/workspace/WorkflowSteps'
+import type { ReactNode } from 'react'
 import { HiOutlineArrowRight, HiOutlineExclamationCircle as HiExclamationCircle } from 'react-icons/hi2'
 import { dateErrors, sectionId, statusLabels, visibleSections, type BriefData, type ProductionBrief } from '../../types/production'
 
@@ -178,29 +179,11 @@ export default function BriefSteps({
 
   return (
     <div className="production-steps">
-      <nav aria-label="Brief steps">
-        <ol style={{ '--brief-step-count': steps.length } as CSSProperties}>
-          {steps.map((s, i) => (
-            <li key={s.id}>
-              <button
-                type="button"
-                disabled={disabled}
-                aria-current={i === index ? 'step' : undefined}
-                className={shows(s.id) && s.missing.length && i <= index ? 'has-error' : done(s, i) ? 'is-complete' : undefined}
-                style={{ '--step-fill': `${fill(s, i)}%` } as CSSProperties}
-                onClick={() => go(s.id)}
-              >
-                <b aria-hidden="true">{shows(s.id) && s.missing.length ? '!' : done(s, i) ? '✓' : i + 1}</b>
-                <span className="production-step-name">
-                  {s.title}
-                  {editable && s.missing.length > 0 && (shows(s.id) ? <small><span className="sr-only">, </span>{s.missing.length} missing</small> : <span className="sr-only">, {s.missing.length} missing</span>)}
-                  {done(s, i) && <span className="sr-only">, complete</span>}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
-      </nav>
+      <WorkflowSteps label="Brief steps" index={index} disabled={disabled} onChange={i => go(steps[i].id)}
+        steps={steps.map((s, i) => ({
+          title: s.title, fill: fill(s, i), complete: done(s, i),
+          missing: editable ? s.missing.length : 0, checked: shows(s.id),
+        }))} />
       <section className="production-step" aria-labelledby="brief-step-title">
         <header>
           <p>{editable ? 'Step' : 'Section'} {index + 1} of {steps.length}</p>
