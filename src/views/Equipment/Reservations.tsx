@@ -312,13 +312,13 @@ function BookingFlow({api,organizationId,inventory,clients,canAddClients,canAddE
         {!valid&&<p className="rsv-inline-error" id="rsv-date-error" role="alert">{past?'Choose a pickup time that hasn’t passed yet.':startsAt&&!pickupOptions.length||endsAt&&!returnOptions.length?'That local time does not exist. Choose a different time.':!pickup||!dropoff?'Choose the occurrence for each repeated local time.':`Choose a return time after pickup, within ${plural(maxDays,'day')}.`}</p>}
       </div>}
       {step===1&&<div className="rsv-question"><h2 ref={question} tabIndex={-1} aria-describedby="rsv-flow-step">What are you taking?</h2><p>{valid?`Showing what’s free ${rangeLabel(pickup,dropoff)}.`:''}</p>
-        {conflict&&<p className="rsv-inline-error" role="alert">{conflict}</p>}{checking&&<p className="rsv-hint ws-shimmer-text" role="status">Checking availability…</p>}{availabilityError&&<p className="rsv-inline-error" role="alert">{availabilityError}</p>}{full&&<p className="rsv-hint" role="status">A reservation holds up to {MAX_ITEMS} items. Make a second reservation for the rest.</p>}
+        {conflict&&<Notice compact kind="error">{conflict}</Notice>}{checking&&<p className="rsv-hint ws-shimmer-text" role="status">Checking availability…</p>}{availabilityError&&<Notice compact kind="error">{availabilityError}</Notice>}{full&&<Notice compact kind="warning">A reservation holds up to {MAX_ITEMS} items. Make a second reservation for the rest.</Notice>}
         {out?<><p className="rsv-hint">This reservation is checked out, so its equipment can’t change.</p><ul className="rsv-items">{ids.map(id=><li className="rsv-item" key={id}><span className="rsv-item-main"><b>{inventory.find(i=>i.id===id)?.name??'Equipment item'}</b></span></li>)}</ul></>:<>
           {inventory.length>0&&<label className="rsv-field rsv-search"><span className="ws-sr-only">Search equipment</span><input className="rsv-input" value={search} placeholder="Search by name or code" onChange={e=>setSearch(e.target.value)}/></label>}
           {inventory.length>0&&<div className="rsv-items" aria-busy={checking||undefined}>{free.map(item)}{!free.length&&!checking&&<p className="rsv-hint">{needle?'Nothing free matches that search.':'Nothing is free for these dates. Try different dates.'}</p>}</div>}
           {taken.length>0&&<div className="rsv-taken"><button type="button" className="rsv-disclosure" aria-expanded={showUnavailable} onClick={()=>setShowUnavailable(v=>!v)}><Chevron dir={showUnavailable?'down':'right'}/>Not available for these dates ({taken.length})</button>{showUnavailable&&<div className="rsv-items">{taken.map(item)}</div>}</div>}
           {canAddEquipment&&<QuickAddEquipment api={api} organizationId={organizationId} startOpen={!inventory.length} onAdded={added=>{onEquipmentAdded(added);setIds(current=>[...current,added.id])}}/>}
-          {unavailable&&<p className="rsv-inline-error" role="alert">Selected equipment is unavailable. Choose another item or go back and change the dates.</p>}
+          {unavailable&&<Notice compact kind="error">Selected equipment is unavailable. Choose another item or go back and change the dates.</Notice>}
         </>}
       </div>}
       {step===2&&<div className="rsv-question"><h2 ref={question} tabIndex={-1} aria-describedby="rsv-flow-step">Name this reservation</h2><p>Something your team will recognize on the list.</p>
@@ -331,7 +331,7 @@ function BookingFlow({api,organizationId,inventory,clients,canAddClients,canAddE
         {addingClient&&<NewClientAccount api={api} organizationId={organizationId} onCancel={()=>setAddingClient(false)} onAdded={client=>{onClientAdded(client);setClientId(client.id);setAddingClient(false)}}/>}</div></div>
         <dl className="rsv-review"><div><dt>When</dt><dd>{valid?rangeLabel(pickup,dropoff):'—'}</dd><button type="button" className="rsv-link" onClick={()=>setStep(0)}>Change<span className="ws-sr-only"> dates</span></button></div>
           <div><dt>Equipment</dt><dd>{ids.map(id=><span key={id}>{inventory.find(i=>i.id===id)?.name??'Equipment item'}</span>)}</dd><button type="button" className="rsv-link" onClick={()=>setStep(1)}>Change<span className="ws-sr-only"> equipment</span></button></div></dl>
-        {error&&<p className="rsv-inline-error" role="alert">{error}</p>}
+        {error&&<Notice compact kind="error">{error}</Notice>}
       </div>}
     </fieldset>
     <div className="rsv-flow-foot"><div>
@@ -349,7 +349,7 @@ function NewClientAccount({api,organizationId,onAdded,onCancel}:{api:DatabaseApi
   async function add(){if(busy)return;const value=name.trim().replace(/\s+/g,' ');if(!value){setError('Enter a name for the client account.');return}setBusy(true);setError('');try{const client=await api.production(organizationId).createClient(value);onAdded(client);toast.success(`${client.name} added and selected.`,{id:'reservation-client'})}catch(e){setError(equipmentError(e))}finally{setBusy(false)}}
   return <div className="rsv-add rsv-add-client" role="group" aria-label="Add a client account"><label className="rsv-field">New client account<input className="rsv-input" value={name} maxLength={160} disabled={busy} placeholder="e.g. Southside Coffee Co." autoFocus onChange={e=>setName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void add()}}}/></label>
     <p className="rsv-hint">It’s added for your whole organization and selected for this reservation.</p>
-    {error&&<p className="rsv-inline-error" role="alert">{error}</p>}
+    {error&&<Notice compact kind="error">{error}</Notice>}
     <div className="rsv-add-actions"><button type="button" className="rsv-button" disabled={busy} onClick={()=>void add()}><Plus/>{busy?'Adding client account…':'Add client account'}</button><button type="button" className="rsv-button rsv-quiet" disabled={busy} onClick={onCancel}>Cancel</button></div></div>
 }
 
@@ -358,11 +358,11 @@ function QuickAddEquipment({api,organizationId,startOpen,onAdded}:{api:DatabaseA
   const [open,setOpen]=useState(startOpen),[name,setName]=useState(''),[category,setCategory]=useState<EquipmentCategory>(equipmentCategories[0]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
   async function add(){if(busy)return;const trimmed=name.trim();if(!trimmed){setError('Enter a name for the equipment.');return}setBusy(true);setError('');setNotice('');try{const item=await api.createEquipment(organizationId,{equipmentCode:generatedEquipmentCode(category),name:trimmed,category});onAdded(item);setName('');setNotice(`${item.name} added and selected.`)}catch(e){setError(equipmentError(e))}finally{setBusy(false)}}
   function enter(e:KeyboardEvent){if(e.key==='Enter'){e.preventDefault();void add()}}
-  if(!open)return <div className="rsv-add-closed">{notice&&<p className="rsv-hint" role="status">{notice}</p>}<button type="button" className="rsv-link" onClick={()=>{setOpen(true);setNotice('')}}>Can’t find it? Add equipment</button></div>
+  if(!open)return <div className="rsv-add-closed">{notice&&<Notice compact>{notice}</Notice>}<button type="button" className="rsv-link" onClick={()=>{setOpen(true);setNotice('')}}>Can’t find it? Add equipment</button></div>
   return <div className="rsv-add" role="group" aria-label="Add equipment">{startOpen&&<p className="rsv-hint">Your organization has no equipment yet. Add an item and it’s selected for this reservation.</p>}
     <div className="rsv-pair rsv-add-fields"><label className="rsv-field">Equipment name<input className="rsv-input" value={name} maxLength={120} disabled={busy} placeholder="e.g. Sony FX3 kit" onChange={e=>setName(e.target.value)} onKeyDown={enter}/></label><label className="rsv-field">Category<Select value={category} disabled={busy} onChange={e=>setCategory(e.target.value as EquipmentCategory)}>{equipmentCategories.map(c=><option key={c}>{c}</option>)}</Select></label></div>
     <p className="rsv-hint">A label code is generated for you. Add a photo or print the QR label later from Equipment.</p>
-    {error&&<p className="rsv-inline-error" role="alert">{error}</p>}{notice&&<p className="rsv-hint" role="status">{notice}</p>}
+    {error&&<Notice compact kind="error">{error}</Notice>}{notice&&<Notice compact>{notice}</Notice>}
     <div className="rsv-add-actions"><button type="button" className="rsv-button" disabled={busy} onClick={()=>void add()}><Plus/>{busy?'Adding equipment…':'Add and select'}</button>{!startOpen&&<button type="button" className="rsv-button rsv-quiet" disabled={busy} onClick={()=>setOpen(false)}>Close add equipment</button>}</div></div>
 }
 

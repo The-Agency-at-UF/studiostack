@@ -4,7 +4,7 @@ import {createDatabaseApiClient,DatabaseApiClientError} from '../../api/database
 import {authConfiguration} from '../../auth/cognito'
 import type {PendingInvitation} from '../../types/accounts'
 import EmailVerification from '../Production/EmailVerification'
-import {Select} from '../../components/workspace/WorkspaceUI'
+import {Notice,Select} from '../../components/workspace/WorkspaceUI'
 import {useToast} from '../../components/workspace/Toast'
 import { dateLabel, roleLabel } from '../../format'
 export default function InvitationInbox({getAccessToken,onAccepted}:{getAccessToken:()=>Promise<string>;onAccepted?:()=>Promise<void>}) {
@@ -15,7 +15,7 @@ export default function InvitationInbox({getAccessToken,onAccepted}:{getAccessTo
   useEffect(()=>{void load()},[load])
   async function accept(invitation:PendingInvitation){setBusy(true);setError('');try{try{await api.acceptInvitation(invitation.id,invitation.organizationId)}catch{setError('The invitation could not be accepted. Refresh your organizations and invitations before trying again.');return}setItems(current=>current.filter(i=>i.id!==invitation.id));toast.success(`Joined ${invitation.organizationName}.`,{id:'invitation-inbox'});await onAccepted?.()}catch{toast.error(`You joined ${invitation.organizationName}, but your workspaces could not reload. Refresh the page to open it.`,{id:'invitation-inbox'})}finally{setBusy(false)}}
   return <section className="account-invitations" aria-labelledby="invitation-title"><EmailVerification getAccessToken={getAccessToken}/><h2 id="invitation-title">Join an organization</h2>
-    {error&&<p role="alert">{error}</p>}
+    {error&&<Notice compact kind="error">{error}</Notice>}
     <label className="login-workspace-picker">Organization to join
       <Select value={items.some(item=>item.id===selectedId)?selectedId:''} disabled={busy||!items.length} onChange={event=>setSelectedId(event.target.value)}>
         <option value="">{items.length?'Choose an organization you’re invited to':'No organization invitations yet'}</option>

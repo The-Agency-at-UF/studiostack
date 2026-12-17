@@ -1,3 +1,4 @@
+import { Notice } from './workspace/WorkspaceUI'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Html5Qrcode } from 'html5-qrcode'
 
@@ -42,7 +43,9 @@ export default function EquipmentQrScanner({ onCode, onCancel, rejectedMessage =
     return () => { disposed = true; void release() }
   }, [id])
   return <div className="item-qr-scanner">
-    <p role="status">{error || (rejected ? rejectedMessage : ready ? 'Position the equipment QR code in the camera view.' : 'Opening camera…')}</p>
+    {error || rejected
+      ? <Notice compact role="status" kind={error ? 'error' : 'warning'}>{error || rejectedMessage}</Notice>
+      : <p role="status">{ready ? 'Position the equipment QR code in the camera view.' : 'Opening camera…'}</p>}
     <div id={id} className="item-camera-view" />
     <button type="button" className="item-secondary" onClick={onCancel}>{error ? 'Type the equipment code' : 'Stop camera'}</button>
   </div>

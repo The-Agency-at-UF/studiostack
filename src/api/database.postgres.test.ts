@@ -104,6 +104,20 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
     const features=await repository.execute(member,{operation:'bugReports',organizationId,kind:'feature',page:listPage}) as ApiPage<{id:string}>;expect(features.items).toEqual([expect.objectContaining({id:feature.id})])
     const bugs=await repository.execute(member,{operation:'bugReports',organizationId,kind:'bug',page:listPage}) as ApiPage<{id:string}>;expect(bugs.items).toEqual([expect.objectContaining({id:first.id})])
   })
+  it('only lets admins delete unused equipment at its current version', async () => {
+    const item = await equipment()
+    const remove = { operation: 'deleteEquipment' as const, organizationId, itemId: item.id, version: 1 }
+    await expect(repository.execute(member, remove)).rejects.toMatchObject({status:403})
+    await expect(repository.execute(outsider, {...remove, organizationId:otherOrganizationId})).rejects.toMatchObject({status:404})
+    await expect(repository.execute(owner, {...remove, version:2})).rejects.toMatchObject({status:409})
+    await expect(repository.execute(owner, remove)).resolves.toEqual({id:item.id})
+    await expect(repository.execute(owner, remove)).rejects.toMatchObject({status:404})
+    const booked = await equipment()
+    const reservation=await repository.execute(owner, {operation:'createReservation',organizationId,input:booking(booked)}) as EquipmentReservation
+    await expect(repository.execute(owner, {...remove,itemId:booked.id})).rejects.toThrow(/history/)
+    await workflow(owner,reservation.id,'{reservationId}',{...booking(await equipment()),version:reservation.version},'PATCH')
+    await expect(repository.execute(owner, {...remove,itemId:booked.id})).rejects.toThrow(/history/)
+  })
   it('persists admin inventory changes and refuses member writes', async () => {
     const item = await equipment()
     expect(await repository.execute(owner, { operation: 'updateEquipment', organizationId, itemId: item.id, input: { name: 'Updated camera', version: 1 } })).toMatchObject({ id: item.id, name: 'Updated camera' })

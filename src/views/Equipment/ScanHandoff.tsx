@@ -1,4 +1,5 @@
 'use client'
+import { Notice } from '../../components/workspace/WorkspaceUI'
 import {returnMessage,type Receipt} from './handoffResult'
 import {useLabelInput} from './useLabelInput'
 import {sameEquipmentCode} from './equipmentCode'
@@ -72,13 +73,13 @@ export default function ScanHandoff({subject,reservations,ready=true,operator,ap
     await onSaved(row,receipt)
   }
   return <section className="equipment-scan" aria-label="Scan equipment"><div className="equipment-scan-header"><div><h2>Scan equipment</h2></div><button type="button" className="equipment-scan-close" disabled={submitting} onClick={onClose}>Close scanner</button></div>
-    {error&&<p role="alert">{error}</p>}{busy&&<p role="status">Finding the reservation…</p>}
+    {error&&<Notice compact kind="error">{error}</Notice>}{busy&&<p role="status">Finding the reservation…</p>}
     {pending&&<p role="status">Waiting for inventory to check {pending}…</p>}
     {(!scan||"unknown" in scan)&&!busy&&!pending&&<>{camera?<EquipmentQrScanner onCancel={()=>setCamera(false)} onCode={lookUp}/>:<button type="button" onClick={()=>setCamera(true)}>Use camera</button>}
       <form className="equipment-scan-manual" onSubmit={e=>{e.preventDefault();lookUp(code)}}><label>Or enter equipment code<input aria-describedby={scan?'equipment-scan-unknown':undefined} {...input.props} value={code} autoComplete="off" autoCapitalize="characters" spellCheck={false} enterKeyHint="search" maxLength={128} onChange={e=>setCode(e.target.value)}/></label><button>{error?'Retry lookup':'Look up equipment'}</button>{input.paused&&<small>Scanner paused. Focus the code field to resume.</small>}</form></>}
-    {scan&&'unknown' in scan&&<div><h3>Code not found</h3><p role="alert" id="equipment-scan-unknown">No equipment uses the code {scan.unknown}. Scan or enter another code.</p>{admin&&<button type="button" className="ws-button-primary" onClick={()=>onAdd(scan.unknown)}>Add {scan.unknown} as new equipment</button>}</div>}
+    {scan&&'unknown' in scan&&<div><h3>Code not found</h3><Notice compact kind="error" id="equipment-scan-unknown">No equipment uses the code {scan.unknown}. Scan or enter another code.</Notice>{admin&&<button type="button" className="ws-button-primary" onClick={()=>onAdd(scan.unknown)}>Add {scan.unknown} as new equipment</button>}</div>}
     {scan&&'item' in scan&&<div><h3 aria-live="polite" ref={result} tabIndex={-1}>{scan.handoff.kind==='return'?'Return':scan.handoff.kind==='checkout'?'Check out':''} {scan.item.name}</h3><small>{scan.item.equipmentCode}</small>
-      {scan.handoff.kind==='none'?<p role="alert">{scan.handoff.reason}</p>:<><p>{scan.handoff.reservation.name}, {reservationLabel(scan.handoff.reservation)}</p>{scan.handoff.reservation.equipmentIds.length>1&&<p className="administration-hint">This reservation has {scan.handoff.reservation.equipmentIds.length} items. Record the condition of each one.</p>}
+      {scan.handoff.kind==='none'?<Notice compact kind="warning" role="alert">{scan.handoff.reason}</Notice>:<><p>{scan.handoff.reservation.name}, {reservationLabel(scan.handoff.reservation)}</p>{scan.handoff.reservation.equipmentIds.length>1&&<p className="administration-hint">This reservation has {scan.handoff.reservation.equipmentIds.length} items. Record the condition of each one.</p>}
         <ConditionForm admin={admin} subject={subject} operator={operator} key={scan.handoff.reservation.id+':'+scan.handoff.kind} api={api} organizationId={organizationId} checkInArea={checkInArea} reservation={scan.handoff.reservation} items={items.filter(i=>scan.handoff.kind!=='none'&&scan.handoff.reservation.equipmentIds.includes(i.id))} initialScanned={{[scan.item.id]:scan.label}} onSaved={saved} onBusyChange={setSubmitting}/></>}
       <button type="button" disabled={submitting} onClick={again}>Scan another item</button></div>}
   </section>

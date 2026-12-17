@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { WorkflowSteps } from '../../components/workspace/WorkflowSteps'
 import type { ReactNode } from 'react'
-import { HiOutlineArrowRight, HiOutlineExclamationCircle as HiExclamationCircle } from 'react-icons/hi2'
+import { HiOutlineArrowRight } from 'react-icons/hi2'
 import { dateErrors, sectionId, statusLabels, visibleSections, type BriefData, type ProductionBrief } from '../../types/production'
 
 import { RequestFields, type FieldHandlers, type Section } from './BriefFields'
@@ -227,7 +227,7 @@ export default function BriefSteps({
         )}
         {step.id === 'brief-review' && (editable ? (
           <div className="production-step-review">
-            {attempted && blocker && <div className="production-error-summary" id="brief-submit-blocker" role="alert" tabIndex={-1} ref={summary}><HiExclamationCircle aria-hidden="true" />{blocker}</div>}
+            {attempted && blocker && <Notice kind="error" id="brief-submit-blocker" tabIndex={-1} ref={summary}>{blocker}</Notice>}
             {missing.length ? (
               <>
                 <p><strong>Still needed ({missing.length})</strong></p>

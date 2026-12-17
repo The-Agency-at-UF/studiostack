@@ -1,4 +1,4 @@
-import { invitationLogoPath } from '../backend/accounts/invitation-html'
+import { emailLogoPath } from '../backend/email/html'
 import {copyFile,readdir,mkdir} from 'node:fs/promises'
 import {resolve,join,dirname} from 'node:path'
 
@@ -25,7 +25,7 @@ export async function prepareStaticRoutes(directory:string) {
 if(process.argv[1]?.endsWith('prepare-static-routes.ts')){
   prepareStaticRoutes('out').then(async count=>{
     // Keep the wordmark reachable from existing invitations if Next changes its asset hash.
-    const logo = join('out', invitationLogoPath)
+    const logo = join('out', emailLogoPath)
     await mkdir(dirname(logo), {recursive:true})
     await copyFile('src/assets/StudioStack.png', logo)
     console.log(`Prepared ${count} static route-data aliases`)

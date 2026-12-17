@@ -4,11 +4,11 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import {setCached,invalidateCache} from '../../api/cache'
 import LiveInventory from './Inventory'
 import {generatedEquipmentCode} from './equipmentCode'
-const mocks=vi.hoisted(()=>({admin:true,inventory:vi.fn(),createEquipment:vi.fn(),updateEquipment:vi.fn(),photo:vi.fn()}))
+const mocks=vi.hoisted(()=>({admin:true,inventory:vi.fn(),createEquipment:vi.fn(),updateEquipment:vi.fn(),deleteEquipment:vi.fn(),photo:vi.fn()}))
 vi.mock('./live',async()=>({...await vi.importActual('./live'),useLiveOrganization:()=>({api:mocks,organization:{id:'org',name:'Studio'},admin:mocks.admin})}))
 vi.mock('../../components/EquipmentQrScanner',()=>({default:({onCode}:{onCode:(value:string)=>boolean})=><button type="button" onClick={()=>onCode('NEW-1')}>Scan new label</button>}))
 vi.mock('../../components/QRCodeGenerator',()=>({default:()=> <p>Private equipment QR label</p>}))
-const item={id:'camera',equipmentCode:'CAM-1',name:'Live camera',category:'Camera & Accessories',status:'available',photoId:null,createdAt:'2026-10-28'}
+const item={id:'camera',version:1,equipmentCode:'CAM-1',name:'Live camera',category:'Camera & Accessories',status:'available',photoId:null,createdAt:'2026-10-28'}
 beforeEach(()=>{vi.clearAllMocks();mocks.admin=true;mocks.inventory.mockResolvedValue({items:[item],nextCursor:null});mocks.createEquipment.mockResolvedValue({...item,id:'new',equipmentCode:'NEW-1',name:'New camera'});mocks.updateEquipment.mockResolvedValue(item)})
 afterEach(cleanup)
 describe('Authenticated inventory',()=>{
@@ -35,6 +35,24 @@ describe('Authenticated inventory',()=>{
    expect(mocks.updateEquipment).not.toHaveBeenCalled()
    invalidateCache()
  })
+ it('requires confirmation before permanently removing equipment',async()=>{
+   invalidateCache()
+   const user=userEvent.setup()
+   render(<LiveInventory/>)
+   await user.click(await screen.findByRole('button',{name:item.name}))
+   await user.click(screen.getByRole('button',{name:'Edit details'}))
+   await user.click(screen.getByRole('button',{name:'Delete item'}))
+   expect(screen.getByRole('dialog')).toHaveTextContent(item.equipmentCode)
+   await user.click(screen.getByRole('button',{name:'Keep item'}))
+   expect(mocks.deleteEquipment).not.toHaveBeenCalled()
+   await user.click(screen.getByRole('button',{name:'Delete item'}))
+   mocks.inventory.mockResolvedValue({items:[],nextCursor:null})
+   await user.click(screen.getByRole('button',{name:'Delete permanently'}))
+   expect(mocks.deleteEquipment).toHaveBeenCalledWith('org',item.id,item.version)
+   expect(await screen.findByRole('button',{name:'Add item'})).toBeVisible()
+   expect(screen.queryByRole('button',{name:item.name})).not.toBeInTheDocument()
+   invalidateCache()
+ })
  it('lets admins explicitly edit, discard or save details and returns to the updated profile',async()=>{
    invalidateCache()
    const user=userEvent.setup()
@@ -42,6 +60,8 @@ describe('Authenticated inventory',()=>{
    await user.click(await screen.findByRole('button',{name:item.name}))
    expect(screen.queryByRole('textbox',{name:'Item name'})).not.toBeInTheDocument()
    await user.click(screen.getByRole('button',{name:'Edit details'}))
+   expect(screen.getByText(item.equipmentCode)).toBeVisible()
+   expect(screen.queryByRole('textbox',{name:'Equipment code'})).not.toBeInTheDocument()
    await user.type(screen.getByRole('textbox',{name:'Item name'}),' 2')
    await user.click(screen.getByRole('button',{name:'Cancel'}))
    await user.click(screen.getByRole('button',{name:'Discard changes'}))
@@ -54,6 +74,7 @@ describe('Authenticated inventory',()=>{
    await user.click(screen.getByRole('button',{name:'Save equipment'}))
    expect(await screen.findByRole('heading',{name:saved.name})).toBeVisible()
    expect(mocks.updateEquipment).toHaveBeenCalledWith('org',item.id,expect.objectContaining({name:saved.name}))
+   expect(mocks.updateEquipment.mock.calls[0][2]).not.toHaveProperty('equipmentCode')
    invalidateCache()
  })
  it('does not refetch indefinitely after storing the inventory cache',async()=>{

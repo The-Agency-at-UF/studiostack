@@ -16,6 +16,18 @@ function renderPreview(){return render(<PreviewHarness/>)}
 beforeEach(()=>{localStorage.clear();window.history.replaceState(null,'','/production/');vi.restoreAllMocks()})
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals()})
 describe('production workspace',()=>{
+  it('shows the compact readiness notice only on flagged review rows',async()=>{
+    const user=userEvent.setup()
+    renderPreview()
+    await screen.findByRole('button',{name:'Campus stories'})
+    await user.selectOptions(screen.getByRole('combobox',{name:/Preview account/}),'preview-reviewer')
+    await user.click(await screen.findByRole('tab',{name:'Brief review queue'}))
+    const row=await screen.findByRole('row',{name:/Example: shoot readiness check/})
+    const flag=within(row).getByRole('note')
+    expect(flag).toHaveClass('ws-notice-compact','ws-notice-warning')
+    expect(flag).toHaveTextContent('Readiness needs attention')
+    expect(within(screen.getByRole('row',{name:/Campus stories/})).queryByRole('note')).toBeNull()
+  })
   it('clears the brief and step when closing a direct link',async()=>{
     window.history.replaceState(null,'','/production/?brief=preview-brief&step=summary')
     renderPreview()

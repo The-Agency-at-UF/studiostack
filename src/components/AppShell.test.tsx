@@ -179,7 +179,7 @@ describe('Session boundary', () => {
     mocks.pathname='/check-in-out/'
     mocks.storedSession={token:'operator-token',user:{label:'operator@example.test',subject:'sub-1',expiresAt:Date.now()+900_000}}
     mocks.clear.mockImplementationOnce(()=>{mocks.storedSession=null})
-    localStorage.setItem('studiostack.shared-device.last-activity',String(Date.now()-181_000))
+    localStorage.setItem('studiostack.shared-device.last-activity',String(Date.now()-31*60_000-1000))
     render(<AppShell><Controls /></AppShell>)
     await vi.waitFor(()=>expect(mocks.restore).toHaveBeenCalled())
     expect(mocks.clear.mock.invocationCallOrder[0]).toBeLessThan(mocks.restore.mock.invocationCallOrder[0])
@@ -189,7 +189,7 @@ describe('Session boundary', () => {
   it('restores a shared device used within the lock time',async()=>{
     mocks.pathname='/check-in-out/'
     mocks.storedSession={token:'operator-token',user:{label:'operator@example.test',subject:'sub-1',expiresAt:Date.now()+900_000}}
-    localStorage.setItem('studiostack.shared-device.last-activity',String(Date.now()-60_000))
+    localStorage.setItem('studiostack.shared-device.last-activity',String(Date.now()-29*60_000))
     render(<AppShell><Controls /></AppShell>)
     expect(await screen.findByText('authenticated/operator@example.test/false/token')).toBeInTheDocument()
     expect(mocks.clear).not.toHaveBeenCalled()

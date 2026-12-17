@@ -5,8 +5,18 @@ const job={id:'11111111-1111-4111-8111-111111111111',organizationId:'org',organi
 describe('Bug report email delivery',()=>{
  it('LOGIC-030: omits an off-origin page reference from stored feedback',()=>{
    const email=bugReportEmail({...job,pagePath:'https://unrelated.invalid/fixture'},'https://studio.test')
+   expect(email.html).not.toContain('unrelated.invalid')
+   expect(email.html).not.toContain('<a href=')
    expect(email.text).not.toContain('unrelated.invalid')
    expect(email.text).toContain('Clicking save')
+ })
+ it.each(['feature','bug'] as const)('brands %s feedback and escapes reporter content', kind => {
+   const email = bugReportEmail({...job, kind, description:'<b>Save</b>\n& return'},'https://studio.test')
+   expect(email.html).toContain('alt="StudioStack"')
+   expect(email.html).toContain(kind==='feature'?'Feature request':'Bug report')
+   expect(email.html).toContain('Member &lt;member@example.edu&gt;')
+   expect(email.html).toContain('&lt;b&gt;Save&lt;/b&gt;<br>&amp; return')
+   expect(email.html).toContain('href="https://studio.test/inventory/"')
  })
  it('sends each claimed report once and acknowledges it',async()=>{const store=vi.fn().mockResolvedValueOnce({jobs:[job]}).mockResolvedValue({updated:true}),send=vi.fn().mockResolvedValue(undefined);expect(await deliverBugReports({store,send})).toEqual({claimed:1,sent:1,failed:0,skipped:0});expect(send).toHaveBeenCalledWith(job);expect(store).toHaveBeenLastCalledWith({action:'ack',organizationId:'org',id:job.id,leaseToken:'lease',outcome:'sent'})})
  it.each([['ThrottlingException','retry'],['MessageRejected','failed'],['TimeoutError','uncertain']])('records %s as %s',async(name,outcome)=>{const store=vi.fn().mockResolvedValueOnce({jobs:[job]}).mockResolvedValue({updated:true}),send=vi.fn().mockRejectedValue(Object.assign(new Error('redacted'),{name}));await deliverBugReports({store,send});expect(store).toHaveBeenLastCalledWith(expect.objectContaining({outcome}))})

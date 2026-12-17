@@ -1,3 +1,4 @@
+import { Notice } from '../../components/workspace/WorkspaceUI'
 import {useLocalTime} from './LocalTimeField'
 import {windowLabel,shootWindow} from '../../production/calendarWindow'
 import { useState } from 'react'
@@ -14,7 +15,7 @@ export default function SoftHolds({brief,canPropose,disabled,onAction,embedded=f
   return <section className={embedded?'production-step-dates':'production-settings'}><h3>Proposed dates / soft holds</h3><p>Client Services proposes options. Production leadership confirms the final date. Soft holds do not reserve equipment or crew.</p>
     {softHoldsFor(brief).length===0&&!canPropose&&<p>No dates proposed.</p>}
     <ul>{(canPropose?holds:softHoldsFor(brief)).map((h:SoftHold)=><li key={h.id}>{windowLabel(h)} {confirmed(h)?'(Confirmed)':'(Unconfirmed)'} {canPropose&&<button type="button" disabled={disabled} onClick={()=>setHolds(v=>v.filter(item=>item.id!==h.id))} aria-label={`Remove soft hold ${windowLabel(h)}`}>Remove</button>}</li>)}</ul>
-    {canPropose&&<><div className="production-fields">{startTime.field}{endTime.field}</div><p className="production-muted">Times use your device’s timezone. Add up to 10 options, then save proposals.</p>{error&&<p role="alert">{error}</p>}<div className="production-row-actions"><button type="button" disabled={disabled||holds.length>=10} onClick={add}>+ Add soft hold</button><button type="button" disabled={disabled} onClick={save}>Save date proposals</button></div></>}
+    {canPropose&&<><div className="production-fields">{startTime.field}{endTime.field}</div><p className="production-muted">Times use your device’s timezone. Add up to 10 options, then save proposals.</p>{error&&<Notice compact kind="error">{error}</Notice>}<div className="production-row-actions"><button type="button" disabled={disabled||holds.length>=10} onClick={add}>+ Add soft hold</button><button type="button" disabled={disabled} onClick={save}>Save date proposals</button></div></>}
     {brief.shootStartsAt&&<p className="production-confirmed">Confirmed: {windowLabel(shootWindow(brief))}</p>}
   </section>
 }

@@ -3,7 +3,7 @@ import {useState} from 'react'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import type {AccountClient} from '../../api/accounts'
 import type {JoinCode,PendingAccessRequest,WorkspaceDomain} from '../../types/accounts'
-import {Button,FieldError,Select} from '../../components/workspace/WorkspaceUI'
+import {Button,FieldError,Notice,Select} from '../../components/workspace/WorkspaceUI'
 import {firstProblem,invalidProps,isBlank,notWholeNumber,type FieldProblem,type FieldRule} from '../../components/workspace/fieldCheck'
 import { Pagination } from '../../components/workspace/Pagination'
 import { usePagination } from '../../components/workspace/usePagination'
@@ -92,8 +92,8 @@ export default function JoinMethods({owner,busy,run,codes,domains}:{owner:boolea
     </div>}
     <div className="administration-group"><h3>Join codes</h3>
       <p className="administration-lede">Anyone with a code and a verified email can join as Production or Client Services. The main code never expires and is always shown here and on People. Extra codes can have a use limit or an expiry date, and are shown once when you create them.</p>
-      {replayed&&<div className="administration-code"><p role="status">The code for {replayed.label} was created earlier. Its value can only be shown once.</p><Button type="button" disabled={busy} onClick={()=>void replaceCode(codes.find(c=>c.id===replayed.id)??replayed)}>Revoke and replace {replayed.label}</Button></div>}
-      {shown&&<div className="administration-code" role="status"><strong>New code: {shown.label}</strong><code>{shown.code}</code><Button type="button" onClick={()=>copy(shown.code)}>{copied===shown.code?'Copied':'Copy code'}</Button><small>Copy it now. This code is not shown again.</small></div>}
+      {replayed&&<Notice kind="warning" action={<Button variant="danger" disabled={busy} onClick={()=>void replaceCode(codes.find(c=>c.id===replayed.id)??replayed)}>Revoke and replace {replayed.label}</Button>}>The code for {replayed.label} was created earlier. Its value can only be shown once.</Notice>}
+      {shown&&<Notice kind="success" action={<Button onClick={()=>copy(shown.code)}>{copied===shown.code?'Copied':'Copy code'}</Button>}><strong>New code: {shown.label}</strong><code>{shown.code}</code>Copy it now. This code is not shown again.</Notice>}
       {(main||active.length>0)&&<ul className="administration-list">
         {main&&<li key={main.id}><div><strong>Main code <code className="administration-code-value">{main.code}</code></strong><span>{main.uses} used. No use limit or expiry. Replace it from People.</span></div><Button type="button" onClick={()=>copy(main.code!)}>{copied===main.code?'Copied':'Copy code'}</Button></li>}
         {active.map(c=><li key={c.id}><div><strong>{c.label}</strong><span>{c.uses}{c.maxUses?` of ${c.maxUses}`:''} used{c.expiresAt?`, expires ${dateLabel(c.expiresAt)}`:''}</span></div><Button variant="quiet" className="administration-quiet administration-danger" disabled={busy} onClick={()=>setPending({title:'Revoke this join code?',subject:c.label,description:`${c.uses} ${c.uses===1?'person has':'people have'} used it. It stops working now; anyone who already joined keeps access.`,confirmLabel:'Revoke join code',returnFocus:()=>document.getElementById('joining-title'),go:()=>void revokeCode(c)})}>Revoke {c.label}</Button></li>)}

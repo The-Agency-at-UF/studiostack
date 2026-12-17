@@ -23,7 +23,7 @@
 - To return some separately labeled items, scan only those present and select **Return matched items only**. The remaining items stay on the original checkout. For a single-label kit, mark each missing unit on the checklist. Resolve the linked high-severity report after recovery or authorized replacement before restoring service.
 - Administrators may attach one private photo per returned item. Use **Refresh photo links** in activity history to renew expired links.
 - A failed lookup retains the code. For a connection loss during saving, check current custody before retrying. Keep the same form and unchanged values to reuse its request ID. The app does not queue offline writes.
-- Inventory and Pickup & return warn after two idle minutes and sign out after three. Set `NEXT_PUBLIC_SHARED_DEVICE=true` at web build time to apply this to all authenticated pages. Inactive drafts keep matches and notes in memory for up to ten minutes for the same subject, organization, reservation and revision. Explicit logout, account switching or a full page reload clears the draft. Re-select photos and reconfirm partial returns.
+- Inventory and Pickup & return ask “Are you still here?” after 30 minutes of inactivity. Select **Stay signed in** within one minute to reset the timer. After 31 minutes of inactivity, StudioStack signs you out. Set `NEXT_PUBLIC_SHARED_DEVICE=true` at web build time to apply this to all authenticated pages. Inactive drafts keep matches and notes in memory for up to ten minutes for the same subject, organization, reservation and revision. Explicit logout, account switching or a full page reload clears the draft. Re-select photos and reconfirm partial returns.
 
 ## Five-minute check with test gear
 

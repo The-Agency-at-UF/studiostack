@@ -582,3 +582,5 @@
 .app-content#workspace-content .shoot-picker .fc button[data-between],
 .app-content#workspace-content .shoot-picker .production-review-range button[aria-pressed=true] { background: rgba(var(--accent-rgb),.08); color: var(--accent); border-color: var(--accent); }
 .app-content#workspace-content .shoot-picker .fc button[aria-pressed=true] { background: var(--accent); color: var(--on-frame); }
+
+.production-email-verification { padding:0; border:0; background:transparent; }

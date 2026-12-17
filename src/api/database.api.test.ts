@@ -6,7 +6,7 @@ import {accountRequest,accountRoutes,joinMethodRoutes} from '../../backend/accou
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda'
-import { apiConfiguration, createDatabaseApiHandler, databaseApiRoutes, bugReportRoutes, onboardingRoutes, retiredRoutes, databaseApiScope } from '../../backend/database/api'
+import { apiConfiguration, createDatabaseApiHandler, databaseApiRoutes, equipmentDeletionRoutes, bugReportRoutes, onboardingRoutes, retiredRoutes, databaseApiScope } from '../../backend/database/api'
 import { ApiError, constraintError, createEquipment, updateEquipment, createReservation, pagination } from '../../backend/database/api-validation'
 import { createApiRepository } from '../../backend/database/api-repository'
 import { reservationList } from '../../backend/equipment/validation'
@@ -198,6 +198,16 @@ describe('tenant authorization and atomic repository operations', () => {
     expect(select[1]).toEqual([org, null, 11])
     expect(query.mock.calls.at(-1)?.[0]).toBe('COMMIT')
   })
+  it('requires an exact versioned request to delete equipment', async () => {
+    const execute = vi.fn().mockResolvedValue({id:itemId}), handler = createDatabaseApiHandler({execute},config,()=>now)
+    const route='POST /organizations/{organizationId}/inventory/{itemId}/delete'
+    for(const body of [{},{version:0},{version:1,equipmentCode:'NEW'}]){
+      expect((await handler(event(route,body))).statusCode).toBe(400)
+    }
+    expect(execute).not.toHaveBeenCalled()
+    expect((await handler(event(route,{version:1}))).statusCode).toBe(200)
+    expect(execute.mock.calls[0][1]).toEqual({operation:'deleteEquipment',organizationId:org,itemId,version:1})
+  })
   it.each(['members', 'createEquipment', 'updateEquipment'] as const)('requires an admin for %s', async operation => {
     const { repository, query } = repoFixture()
     const request = operation === 'members' ? { operation, organizationId: org, page: { limit: 50, after: null } }
@@ -339,6 +349,7 @@ describe('validation, additive infrastructure and least-privilege grants', () =>
   it('validates equipment codes/categories and rejects empty patches', () => {
     expect(createEquipment({ name: 'Camera', equipmentCode: 'QR-1', category: 'Camera & Accessories' })).toMatchObject({ equipmentCode: 'QR-1' })
     expect(() => createEquipment({ name: 'Camera', equipmentCode: 'https://example.com', category: 'Audio' })).toThrow(ApiError)
+    expect(() => updateEquipment({ version: 1, name: 'Camera', equipmentCode: 'NEW-1' })).toThrow(ApiError)
     expect(() => updateEquipment({})).toThrow(ApiError)
     expect(() => updateEquipment({ status: 'checked-out' })).toThrow(ApiError)
   })
@@ -359,7 +370,7 @@ describe('validation, additive infrastructure and least-privilege grants', () =>
   it('gives every route JWT authorization and a required access scope; permissions target the matching API', () => {
     const template = databaseApiInfrastructure({ STUDIOSTACK_ENV: 'dev', DATABASE_API_ID: config.apiId, COGNITO_USER_POOL_ID: 'us-east-2_example', COGNITO_APP_CLIENT_ID: config.clientId })
     const routes = Object.values(template.Resources).filter((resource: unknown) => (resource as { Type: string }).Type === 'AWS::ApiGatewayV2::Route') as { Properties: { AuthorizationType: string; AuthorizationScopes: string[]; RouteKey: string } }[]
-    expect(routes).toHaveLength(databaseApiRoutes.length + bugReportRoutes.length + productionRoutes.length + accountRoutes.length + joinMethodRoutes.length + equipmentRoutes.length + reportRoutes.length + alertRoutes.length + onboardingRoutes.length - retiredRoutes.size)
+    expect(routes).toHaveLength(databaseApiRoutes.length + equipmentDeletionRoutes.length + bugReportRoutes.length + productionRoutes.length + accountRoutes.length + joinMethodRoutes.length + equipmentRoutes.length + reportRoutes.length + alertRoutes.length + onboardingRoutes.length - retiredRoutes.size)
     // Retired routes keep their slots, so later route resource IDs do not shift.
     expect(routes.some(route => retiredRoutes.has(route.Properties.RouteKey))).toBe(false)
     expect((template.Resources.Route6 as { Properties: { RouteKey: string } }).Properties.RouteKey).toBe('GET /organizations/{organizationId}/inventory')

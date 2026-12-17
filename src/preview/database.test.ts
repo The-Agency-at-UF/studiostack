@@ -16,6 +16,23 @@ async function action(actor:ReturnType<typeof owner>,b:ProductionBrief,name:'sub
 beforeEach(()=>{localStorage.clear();vi.spyOn(globalThis,'fetch').mockRejectedValue(new Error('Preview must not access the network'))})
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals()})
 describe('complete isolated preview workflows',()=>{
+ it('deletes only unused equipment and protects a replacement from stale requests',async()=>{
+  const row=await item()
+  await expect(author().deleteEquipment(org,row.id,row.version)).rejects.toThrow()
+  await expect(owner().deleteEquipment(org,row.id,row.version+1)).rejects.toThrow()
+  await owner().deleteEquipment(org,row.id,row.version)
+  const replacement=await owner().createEquipment(org,{equipmentCode:row.equipmentCode,name:row.name,category:row.category})
+  expect(replacement.id).not.toBe(row.id)
+  await expect(owner().deleteEquipment(org,row.id,row.version)).rejects.toThrow()
+  await owner().createReservation(org,booking(replacement.id))
+  await expect(owner().deleteEquipment(org,replacement.id,replacement.version)).rejects.toThrow(/history/)
+ })
+ it('rejects equipment code changes even alongside a valid edit',async()=>{
+  const row=await item()
+  const patch={version:row.version,name:'Renamed camera',equipmentCode:'NEW-1'}
+  await expect(owner().updateEquipment(org,row.id,patch)).rejects.toThrow(/equipment codes cannot be changed/i)
+  expect((await owner().inventory(org)).items).toContainEqual(row)
+ })
  it('persists inventory, bookings, colors and versions for a fresh client without network calls',async()=>{
   const row=await owner().createEquipment(org,{equipmentCode:id(),name:'Example SD card',category:'SD Cards',colorTag:'blue'})
   const r=await owner().createReservation(org,booking(row.id))

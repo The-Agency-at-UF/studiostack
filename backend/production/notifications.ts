@@ -1,3 +1,5 @@
+import { dateLabel, statusLabel } from '../../src/format'
+import { emailButton, emailDetails, emailHtml, emailParagraph, emailTime } from '../email/html'
 import {assertRecipientAllowed} from '../email/feedback'
 import {alertEmail,deliverAppAlerts} from '../alerts/delivery'
 import {bugReportEmail,deliverBugReports} from '../bug-reports/delivery'
@@ -11,11 +13,27 @@ export function decisionEmail(job: NotificationJob, webUrl: string) {
   const url = new URL('/production/',webUrl)
   url.searchParams.set('organization',job.organizationId); url.searchParams.set('brief',job.briefId)
   const p = job.payload, decision = p.decision.replaceAll('_',' ')
-  return { subject: `StudioStack: ${decision} — ${p.projectName}`.replace(/[\r\n]/g,' ').slice(0,200), text: [
+  const title = p.decision === 'scheduled' ? 'Shoot scheduled'
+    : p.decision === 'changes_requested' ? statusLabel(p.decision) : `Production brief ${decision}`
+  const html = emailHtml({
+    origin: webUrl, title, preview: `${p.projectName} · ${decision}`,
+    body: emailParagraph(p.projectName) + emailDetails([
+      ['Client', p.client], ['Reviewer', p.reviewer || 'Production leadership'], ['Revision', String(p.version)],
+      ['Section', p.section], ['Target delivery', dateLabel(p.deliveryDate, { utc: true, fallback: 'Not set' })],
+      ['Confirmed shoot', p.shootStartsAt ? emailTime(p.shootStartsAt, p.shootEndsAt) : ''],
+    ]) + (p.comment ? emailParagraph(`Comments: ${p.comment}`) : '') + emailButton(url, 'Open brief'),
+    footer: 'Executive Leadership Team · Production decision',
+  })
+  return { html, subject: `StudioStack: ${decision} — ${p.projectName}`.replace(/[\r\n]/g,' ').slice(0,200), text: [
     'Executive Leadership Team · Production decision', '', `Project: ${p.projectName}`, `Client: ${p.client}`, `Decision: ${decision}`, `Reviewer: ${p.reviewer || 'Production leadership'}`, `Revision: ${p.version}`,
     p.section ? `Section: ${p.section}` : '', p.comment ? `Comments: ${p.comment}` : '', `Target delivery: ${p.deliveryDate || 'Not set'}`, p.shootStartsAt ? `Confirmed shoot: ${p.shootStartsAt} to ${p.shootEndsAt} (end exclusive)` : '', '', `Open brief: ${url.href}`,
   ].filter(Boolean).join('\n') }
 }
+export function notificationContent(email: { subject: string; text: string; html: string }) {
+  const utf8 = (Data: string) => ({ Data, Charset: 'UTF-8' })
+  return { Simple: { Subject: utf8(email.subject), Body: { Text: utf8(email.text), Html: utf8(email.html) } } }
+}
+
 interface NotificationDependencies {
   store(request: OutboxRequest): Promise<OutboxResult>
   resolveRecipient(job: NotificationLease): Promise<string>
@@ -101,17 +119,17 @@ export async function handler(event:{source?:string;[key:string]:unknown}={}) {
       return recipient
     },
     async send(job,recipient) {
-      const email = decisionEmail(job,webUrl);await ses.send(new SendEmailCommand({...(process.env.SES_CONFIGURATION_SET?{ConfigurationSetName:process.env.SES_CONFIGURATION_SET}:{}), FromEmailAddress: sender, Destination: { ToAddresses: [recipient] }, Content: { Simple: { Subject: { Data: email.subject, Charset: 'UTF-8' }, Body: { Text: { Data: email.text, Charset: 'UTF-8' } } } }, EmailTags: [{ Name: 'StudioStackDelivery', Value: job.id }, { Name: 'StudioStackAttempt', Value: job.leaseToken }] })); await new Promise(resolve=>setTimeout(resolve,1100)) },
+      const email = decisionEmail(job,webUrl);await ses.send(new SendEmailCommand({...(process.env.SES_CONFIGURATION_SET?{ConfigurationSetName:process.env.SES_CONFIGURATION_SET}:{}), FromEmailAddress: sender, Destination: { ToAddresses: [recipient] }, Content: notificationContent(email), EmailTags: [{ Name: 'StudioStackDelivery', Value: job.id }, { Name: 'StudioStackAttempt', Value: job.leaseToken }] })); await new Promise(resolve=>setTimeout(resolve,1100)) },
   })
     const alerts=await deliverAppAlerts({
       async store(request){const response=await lambda.send(new InvokeCommand({FunctionName:storeName,InvocationType:'RequestResponse',Payload:Buffer.from(JSON.stringify({task:'app-alert-outbox',...request}))}));if(response.FunctionError||!response.Payload)throw new Error('Alert outbox unavailable');const value=JSON.parse(Buffer.from(response.Payload).toString('utf8'));if(request.action==='claim'?!Array.isArray(value.jobs):request.action==='authorize'?typeof value.allowed!=='boolean':typeof value.updated!=='boolean')throw new Error('Invalid alert outbox response');return value},
-      async prepare(job){const recipient=await verifiedRecipient(job,pool,{async find(subject){return (await cognito.send(new ListUsersCommand({UserPoolId:pool,Filter:`sub = "${subject}"`,Limit:2}))).Users??[]},get(username){return cognito.send(new AdminGetUserCommand({UserPoolId:pool,Username:username}))}});await recipientAllowed(recipient);return async()=>{const email=alertEmail(job,webUrl);await ses.send(new SendEmailCommand({...(process.env.SES_CONFIGURATION_SET?{ConfigurationSetName:process.env.SES_CONFIGURATION_SET}:{}),FromEmailAddress:sender,Destination:{ToAddresses:[recipient]},Content:{Simple:{Subject:{Data:email.subject,Charset:'UTF-8'},Body:{Text:{Data:email.text,Charset:'UTF-8'}}}},EmailTags:[{Name:'StudioStackDelivery',Value:job.id},{Name:'StudioStackAttempt',Value:job.leaseToken}]}));await new Promise(resolve=>setTimeout(resolve,1100))}},
+      async prepare(job){const recipient=await verifiedRecipient(job,pool,{async find(subject){return (await cognito.send(new ListUsersCommand({UserPoolId:pool,Filter:`sub = "${subject}"`,Limit:2}))).Users??[]},get(username){return cognito.send(new AdminGetUserCommand({UserPoolId:pool,Username:username}))}});await recipientAllowed(recipient);return async()=>{const email=alertEmail(job,webUrl);await ses.send(new SendEmailCommand({...(process.env.SES_CONFIGURATION_SET?{ConfigurationSetName:process.env.SES_CONFIGURATION_SET}:{}),FromEmailAddress:sender,Destination:{ToAddresses:[recipient]},Content: notificationContent(email), EmailTags:[{Name:'StudioStackDelivery',Value:job.id},{Name:'StudioStackAttempt',Value:job.leaseToken}]}));await new Promise(resolve=>setTimeout(resolve,1100))}},
     })
     // Without a configured support address, reports stay pending until one is set.
     const bugReports=feedbackRecipient?await deliverBugReports({
       async store(request){const response=await lambda.send(new InvokeCommand({FunctionName:storeName,InvocationType:'RequestResponse',Payload:Buffer.from(JSON.stringify({task:'bug-report-outbox',...request}))}));if(response.FunctionError||!response.Payload)throw new Error('Bug report outbox unavailable');const value=JSON.parse(Buffer.from(response.Payload).toString('utf8'));if(request.action==='claim'?!Array.isArray(value.jobs):typeof value.updated!=='boolean')throw new Error('Invalid bug report outbox response');return value},
       async prepare(){await recipientAllowed(feedbackRecipient)},
-      async send(job){const email=bugReportEmail(job,webUrl);await ses.send(new SendEmailCommand({...(process.env.SES_CONFIGURATION_SET?{ConfigurationSetName:process.env.SES_CONFIGURATION_SET}:{}),FromEmailAddress:sender,Destination:{ToAddresses:[feedbackRecipient]},Content:{Simple:{Subject:{Data:email.subject,Charset:'UTF-8'},Body:{Text:{Data:email.text,Charset:'UTF-8'}}}},EmailTags:[{Name:'StudioStackDelivery',Value:job.id},{Name:'StudioStackAttempt',Value:job.leaseToken}]}));await new Promise(resolve=>setTimeout(resolve,1100))},
+      async send(job){const email=bugReportEmail(job,webUrl);await ses.send(new SendEmailCommand({...(process.env.SES_CONFIGURATION_SET?{ConfigurationSetName:process.env.SES_CONFIGURATION_SET}:{}),FromEmailAddress:sender,Destination:{ToAddresses:[feedbackRecipient]},Content: notificationContent(email), EmailTags:[{Name:'StudioStackDelivery',Value:job.id},{Name:'StudioStackAttempt',Value:job.leaseToken}]}));await new Promise(resolve=>setTimeout(resolve,1100))},
     }):undefined
     console.log(JSON.stringify({service:'app-alerts',...alerts}));if(bugReports)console.log(JSON.stringify({service:'bug-reports',...bugReports}));console.log(JSON.stringify({service:'production-notifications',...result}));return {...result,alerts,...(bugReports?{bugReports}:{})} } finally { lambda.destroy(); ses.destroy(); cognito.destroy() }
 }

@@ -1,3 +1,4 @@
+import { Notice } from '../../components/workspace/WorkspaceUI'
 import { HiOutlineCheckCircle, HiOutlineClock, HiOutlineFlag, HiOutlineChatBubbleLeftRight } from 'react-icons/hi2'
 import type { ReactNode } from 'react'
 import type { ProductionBrief } from '../../types/production'
@@ -64,7 +65,7 @@ export default function BriefLifecycle({ brief, own, canReview, canAssign, busy,
       {emailsOff && <span className="brief-track-flag">Decision email sender disabled</span>}
       <button type="button" className="brief-track-panel" disabled={busy} onClick={onOpenPanel}><HiOutlineChatBubbleLeftRight aria-hidden="true" />{canReview ? 'Activity' : 'Review & activity'}{activityCount > 0 && <span className="brief-track-count">{activityCount}</span>}</button>
     </div>
-    {readiness.flagged && <p role="alert" className="production-error">Shoot is within 3 days. Resolve: {readiness.missing.join(', ')}.</p>}
+    {readiness.flagged && <Notice kind="warning" role="alert" icon={HiOutlineFlag}><strong>Shoot is within 3 days.</strong> Resolve: {readiness.missing.join(', ')}.</Notice>}
     {review.state === 'stopped' ? <div className="brief-stopped">
       <small>{review.detail}</small>
       {review.body}

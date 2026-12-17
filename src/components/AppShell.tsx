@@ -171,7 +171,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     router.replace('/login/')
   }, [mode, router,closeWorkspace])
 
-  const idleWarning=useSharedDevice(mode==='authenticated',
+  const staySignedIn=useSharedDevice(mode==='authenticated',
     process.env.NEXT_PUBLIC_SHARED_DEVICE==='true'||/^\/(inventory|check-in-out)\/?$/.test(pathname),
     ()=>{
       window.dispatchEvent(new Event('studiostack:pause'))
@@ -246,7 +246,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     ...(mode === 'authenticated' ? { getAccessToken: operatorToken } : {}) }), [operatorToken,subject,previewEmail, mode, signIn, openPreview, logOut, busy, authError, configured, displayedOrganizations,previewPersonId,choosePreviewPerson,currentAdmin,selectedOrganization?.id,refreshOrganizations,completeSignIn,chooseOrganization,needsWelcome,markOnboarded])
 
   return <AppSessionProvider value={session}><ToastProvider>
-    {idleWarning&&<Notice className="desk-warning" kind="warning" role="alert" action={<Button onClick={()=>setAuthError('')}>Keep working</Button>}>This device will sign out in one minute.</Notice>}
+    {staySignedIn&&<Notice className="desk-warning" kind="warning" role="alert" action={<Button onClick={staySignedIn}>Stay signed in</Button>}>Are you still here?</Notice>}
     <SessionNotice message={authError} active={mode === 'authenticated' && !loginPage && !welcomePage} onSignIn={logOut} />
     {/* Keep the password form mounted while it owns a pending sign-in or challenge. */}
     {loginPage ? children

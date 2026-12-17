@@ -36,6 +36,7 @@ export type ApiRequest =
   | { operation:'bugReports';organizationId:string;page:Page;kind:FeedbackKind }
   | { operation:'bugReport';organizationId:string;kind:FeedbackKind;title:string;description:string;pagePath:string;requestId:string }
   | { operation: 'createEquipment'; organizationId: string; input: CreateEquipment }
+  | { operation: 'deleteEquipment'; organizationId: string; itemId: string; version: number }
   | { operation: 'updateEquipment'; organizationId: string; itemId: string; input: UpdateEquipment }
   | { operation: 'createReservation'; organizationId: string; input: CreateReservation }
   | { operation: 'reservation'; organizationId: string; reservationId: string }
@@ -138,6 +139,16 @@ export function createApiRepository(database: Pick<ReturnType<typeof createDatab
         const { equipmentCode, name, category, photoId, colorTag } = request.input
         await checkAttachment(client, organizationId, photoId)
         return (await client.query(`INSERT INTO app.inventory (organization_id, equipment_code, name, category, photo_id, color_tag,kit_components) VALUES ($1, $2, $3, $4, $5, $6,$7) RETURNING ${equipmentColumns}`, [organizationId, equipmentCode, name, category, photoId ?? null, colorTag ?? null,request.input.kitComponents??[]])).rows[0]
+      }
+      case 'deleteEquipment': {
+        admin(membership)
+        const { rows } = await client.query('SELECT app.delete_unused_equipment($1, $2) AS result', [request.itemId, request.version])
+        switch (rows[0].result) {
+          case 'deleted': return { id: request.itemId }
+          case 'missing': throw new ApiError(404, 'Equipment not found')
+          case 'stale': throw new ApiError(409, 'Equipment changed. Refresh before deleting')
+          default: throw new ApiError(409, 'This item has history. Archive it instead to keep its records.')
+        }
       }
       case 'updateEquipment': {
         admin(membership)

@@ -98,7 +98,7 @@ describe('Equipment check-in area on Google Maps',()=>{
     maps.importLibrary.mockImplementation(async(name:string)=>name==='maps'?{Map:maps.Map,Circle:maps.Circle}:{PlaceAutocompleteElement})
     open(weimer);await waitFor(()=>expect(document.querySelector('[data-search]')).not.toBeNull())
     act(()=>{document.querySelector('[data-search]')!.dispatchEvent(new Event('gmp-error'))})
-    expect(screen.getByText('Address search isn’t available right now. Click the map or use your current location instead.')).toHaveAttribute('role','status')
+    expect(screen.getByText('Address search isn’t available right now. Click the map or use your current location instead.').closest('[role="status"]')).toBeInTheDocument()
     expect(document.querySelector('[data-search]')).toBeNull();expect(screen.getByText(/^Click the map to set the center\./)).toBeInTheDocument()
   })
   it('falls back to the current location when the map cannot load',async()=>{

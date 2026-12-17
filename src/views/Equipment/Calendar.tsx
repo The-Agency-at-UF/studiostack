@@ -135,7 +135,7 @@ function Handoffs({bookings,now,failed=false,onRetry}:{bookings:EquipmentReserva
  ].sort((a,b)=>Number(b.overdue)-Number(a.overdue)||a.at-b.at)
  return <section className="ws-calendar-card" aria-label="Pickups and returns">
   <div><h2 className="ws-calendar-card-title">Pickups & returns</h2></div>
-  {failed&&!rows.length?<div role="alert"><p>Pickups and returns couldn’t load, so today’s aren’t shown.</p>{onRetry&&<Button onClick={onRetry}>Retry</Button>}</div>:rows.length?<ul className="ws-calendar-rows">{rows.map(r=><li key={r.id} className={`ws-handoff${r.overdue?' is-overdue':''}`}><strong>{r.title}</strong><span>{r.name}</span>{r.detail&&<small>{r.detail}</small>}</li>)}</ul>:<p>No pickups or returns due today or tomorrow.</p>}
+  {failed&&!rows.length?<Notice compact kind="error" action={onRetry&&<Button onClick={onRetry}>Retry</Button>}>Pickups and returns couldn’t load, so today’s aren’t shown.</Notice>:rows.length?<ul className="ws-calendar-rows">{rows.map(r=>r.overdue?<li key={r.id}><Notice compact kind="warning" role="note"><strong>{r.title}</strong>{r.name}{r.detail&&<div>{r.detail}</div>}</Notice></li>:<li key={r.id} className="ws-handoff"><strong>{r.title}</strong><span>{r.name}</span>{r.detail&&<small>{r.detail}</small>}</li>)}</ul>:<p>No pickups or returns due today or tomorrow.</p>}
   <ButtonLink href="/check-in-out/">Scan for pickup or return</ButtonLink>
  </section>
 }

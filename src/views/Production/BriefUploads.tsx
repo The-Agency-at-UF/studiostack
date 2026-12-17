@@ -1,3 +1,4 @@
+import { Notice } from '../../components/workspace/WorkspaceUI'
 import {useRef,useState} from 'react'
 import {HiOutlinePlus,HiOutlineArrowUpTray,HiOutlineDocumentText} from 'react-icons/hi2'
 import type {ProductionBrief,BriefAttachment,AttachmentCategory} from '../../types/production'
@@ -11,7 +12,7 @@ export default function BriefUploads({brief,editable,disabled,preview,categories
  return <div className={embedded?'production-embedded-uploads':'production-attachments'}>
  {!embedded&&<><h2>Files & creative assets</h2><p>Up to 20 files per brief, 20 MiB each. Save draft changes before uploading.</p>{preview&&<p>Preview files stay in this browser.</p>}</>}
  {categories.map(category=><UploadCategory key={category} category={category} files={brief.attachments.filter(a=>(a.category??'reference')===category)} editable={editable} disabled={disabled} onUpload={files=>upload(files,category)} onDownload={onDownload} onRemove={onRemove} onComplete={onComplete}/>)}
- {error&&<p role="alert" className="production-file-error">{error}</p>}
+ {error&&<Notice compact kind="error">{error}</Notice>}
  </div>
 }
 function UploadCategory({category,files,editable,disabled,onUpload,onDownload,onRemove,onComplete}:{category:AttachmentCategory;files:BriefAttachment[];editable:boolean;disabled:boolean;onUpload:(files:File[])=>void;onDownload:(file:BriefAttachment)=>void;onRemove:(file:BriefAttachment)=>void;onComplete:(file:BriefAttachment)=>void}) {

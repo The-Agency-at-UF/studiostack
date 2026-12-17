@@ -7,7 +7,7 @@ import type {OrganizationSettings} from '../../types/accounts'
 import {sliderMeters,sliderPosition,SLIDER_STEPS as STEPS} from './checkInRadius'
 import {checkInRadiusLimits,formatDistance,normalizeCheckInArea,type CheckInArea} from '../../types/campus'
 import {currentLocation,LocationError} from '../../api/location'
-import {Button,FieldError} from '../../components/workspace/WorkspaceUI'
+import {Notice,Button,FieldError} from '../../components/workspace/WorkspaceUI'
 import {firstProblem,invalidProps,isBlank,type FieldProblem} from '../../components/workspace/fieldCheck'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import {useUnsavedGuard} from '../../components/workspace/useUnsavedGuard'
@@ -56,12 +56,12 @@ export default function CheckInAreaForm({settings,busy,run}:{settings:Organizati
       <div className="administration-field"><label>Place name<input name="label" maxLength={80} value={label} placeholder="Weimer Hall" disabled={off} onChange={e=>{setLabel(e.target.value);setProblem(null)}} {...invalidProps(problem,'label','check-in')}/><small className="administration-field-hint">Members see it in messages, like “within 500 m of Weimer Hall.”</small></label>{fieldError('label')}</div>
       <label className="check-in-toggle"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>{setEnabled(e.target.checked);setProblem(null)}}/><span><strong>Only allow check-out and return inside this area</strong><small className="administration-field-hint">Members share their location when they check equipment out or return it. With this off, handoffs work anywhere and no one is asked for their location.</small></span></label>
       <div className="check-in-tools"><Button ref={locate} type="button" disabled={off||locating} onClick={useMyLocation} aria-describedby={!showMap&&problem?.field==='center'?'check-in-center-error':undefined}>{locating?'Finding your location…':'Use my current location'}</Button></div>
-      {locateError&&<p role="alert">{locateError}</p>}
+      {locateError&&<Notice compact kind="error">{locateError}</Notice>}
     </div>
     <div className={`check-in-place${enabled?'':' is-off'}`}>
       {showMap
         ?<AreaMap apiKey={key!} center={center} radius={radius} mapNode={mapNode} disabled={off} invalid={problem?.field==='center'} onCenter={moveTo} onRadius={setRadius} onPlace={name=>{if(name&&!label.trim())setLabel(name.slice(0,80))}} onFail={()=>setMapFailed(true)}/>
-        :<p className="administration-hint" role="status">{key?'The map couldn’t load. ':''}{center?'The area is centered where you were when you last used your current location.':'Use your current location to set the area’s center.'}</p>}
+        :<Notice compact kind={key?'warning':'info'}>{key?'The map couldn’t load. ':''}{center?'The area is centered where you were when you last used your current location.':'Use your current location to set the area’s center.'}</Notice>}
       {fieldError('center')}
       <RadiusSlider value={radius} disabled={off} onChange={setRadius}/>
     </div>
@@ -142,7 +142,7 @@ function AreaMap({apiKey,center,radius,mapNode,disabled,invalid,onCenter,onRadiu
       <div ref={mapNode} className="check-in-map" tabIndex={-1} role="application" aria-label="Check-in area map. Click to move the center, or drag the circle’s edge to resize it." aria-invalid={invalid||undefined} aria-describedby={invalid?'check-in-center-error':undefined}/>
       {!loaded&&<span className="check-in-map-loading administration-field-hint" role="status">Loading map…</span>}
     </div>
-    {searchFailed&&<p className="administration-hint" role="status">Address search isn’t available right now. Click the map or use your current location instead.</p>}
+    {searchFailed&&<Notice compact kind="warning">Address search isn’t available right now. Click the map or use your current location instead.</Notice>}
     <small className="administration-field-hint">{searchable?'Search for a place or click the map to set the center. ':'Click the map to set the center. '}Drag the circle’s center or edge to adjust it.</small>
   </div>
 }

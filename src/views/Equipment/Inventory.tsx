@@ -105,6 +105,16 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
   })
   const refresh=()=>{setError('');return load()}
   const unknown=Boolean(loadFailed)&&!items.length
+  const onDeleted=(item:EquipmentRecord)=>{
+    returnTo.current=item.id
+    setEditorDirty(false);setEditing(false);setSelected(null);setAdded('')
+    setItems(previous=>previous.filter(existing=>existing.id!==item.id))
+    invalidateCache(`photo:${organizationId}:${item.id}`)
+    invalidateCache(cacheKey)
+    invalidateCache('dashboard:')
+    toast.success(`${item.name} deleted.`,{id:'equipment'})
+    void load()
+  }
   const onSaved=async (item:EquipmentRecord)=>{
     if(adding)setAdded(item.id)
     else toast.success(`${item.name} saved.`,{id:'equipment'})
@@ -131,13 +141,13 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
       </div>
       <dialog ref={qrDialog} className="inventory-qr" aria-labelledby="inventory-qr-title" onClose={()=>setAdded('')}>
         <h2 id="inventory-qr-title">Equipment QR label</h2>
-        {added===current.id&&<p role="status">{current.name} added. Download its QR label and attach it so it can be scanned at pickup and return.</p>}
+        {added===current.id&&<Notice kind="success">{current.name} added. Download its QR label and attach it so it can be scanned at pickup and return.</Notice>}
         <QRCodeGenerator equipmentID={current.equipmentCode}/>
         <Button onClick={()=>qrDialog.current?.close()}>Close</Button>
       </dialog>
       {editing&&admin?<section className="inventory-edit">
         <h1 ref={panelHeading} tabIndex={-1}>Edit details</h1>
-        <ItemEditor key={current.id} onDirtyChange={setEditorDirty} api={api} organizationId={organizationId} items={items} item={current} onSaved={onSaved}
+        <ItemEditor key={current.id} onDirtyChange={setEditorDirty} api={api} organizationId={organizationId} items={items} item={current} onSaved={onSaved} onDeleted={onDeleted}
           onCancel={()=>guard(()=>{setEditorDirty(false);setEditing(false)})}/>
       </section>:<>
         <section className="inventory-overview">
@@ -176,7 +186,7 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
         {admin&&<Button variant="primary" onClick={()=>guard(()=>{setEditorDirty(false);setAdding(true);setAddCode('');setAdded('');setSelected(null)})}><HiOutlinePlus aria-hidden="true"/>Add item</Button>}
       </div>
     </header>
-    {error&&<p role="alert" className="inventory-error">{error}</p>}
+    {error&&<Notice compact kind="error">{error}</Notice>}
     {scanning&&<ScanHandoff subject={subject} operator={operator} ready={verified} api={api} organizationId={organizationId} checkInArea={checkInArea} items={items} admin={admin} onClose={()=>setScanning(false)} onAdd={code=>guard(()=>{setEditorDirty(false);setScanning(false);setAddCode(code);setAdded('');setAdding(true);setSelected(null)})} onSaved={async (_,receipt)=>{setItems(items=>applyReceipt(items,receipt));for(const key of ['fulfillment','reservations','inventory','dashboard','reports','calendar'])invalidateCache(`${key}:${organizationId}`);await load().catch(e=>setError(equipmentError(e)))}}/>}
     <WorkspaceTabs className="inventory-tabs" label="Equipment views" active={view} onChange={value=>setView(value as InventoryView)} items={inventoryViews.map(([value,label])=>({value,label}))} counts={!loading&&!unknown?counts:undefined}/>
     <div className="inventory-toolbar">
@@ -214,7 +224,20 @@ const capitalize=(value?:string|null)=>value?value.charAt(0).toUpperCase()+value
 const plural=(count:number,noun:string)=>`${count} ${noun}${count===1?'':'s'}`
 const titles = ['Details', 'Kit', 'Label', 'Review']
 const requiredMark = <span className="production-required" aria-hidden="true"> *</span>
-function ItemEditor({api,organizationId,items,item:loadedItem,initialCode='',onSaved,onDirtyChange,onCancel}:{onCancel?:()=>void;api:DatabaseApi;organizationId:string;items:EquipmentRecord[];item?:EquipmentRecord;initialCode?:string;onSaved:(item:EquipmentRecord)=>Promise<void>;onDirtyChange?:(dirty:boolean)=>void}) {
+function ItemEditor({api,organizationId,items,item:loadedItem,initialCode='',onSaved,onDeleted,onDirtyChange,onCancel}:{onDeleted?:(item:EquipmentRecord)=>void;onCancel?:()=>void;api:DatabaseApi;organizationId:string;items:EquipmentRecord[];item?:EquipmentRecord;initialCode?:string;onSaved:(item:EquipmentRecord)=>Promise<void>;onDirtyChange?:(dirty:boolean)=>void}) {
+  const [confirmDelete,setConfirmDelete]=useState(false)
+  async function deleteItem(){
+    if(!item||!onDeleted||busy)return
+    setBusy(true);setError('')
+    try{
+      await api.deleteEquipment(organizationId,item.id,item.version)
+      onDeleted(item)
+    }catch(e){
+      setError(equipmentError(e))
+      setConfirmDelete(false)
+      setBusy(false)
+    }
+  }
   const [item]=useState(loadedItem)
   const original=(item?.kitComponents??[]).join('\n')
   const [manifest,setManifest]=useState(original)
@@ -222,7 +245,7 @@ function ItemEditor({api,organizationId,items,item:loadedItem,initialCode='',onS
   const rows=manifest.split('\n')
   const kitComponents=item||kit?rows.map(name=>name.trim()).filter(Boolean):[]
   const kitChanged=original!==manifest
-  const [code,setCode]=useState(item?.equipmentCode??initialCode),[name,setName]=useState(item?.name??''),[category,setCategory]=useState<EquipmentCategory|''>(item?.category??''),[status,setStatus]=useState<EquipmentStatus>(item?.status??'available'),[colorTag,setColorTag]=useState(item?.colorTag??''),[photo,setPhoto]=useState<File|null>(null),[removePhoto,setRemovePhoto]=useState(false),[scan,setScan]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('')
+  const [code,setCode]=useState(initialCode),[name,setName]=useState(item?.name??''),[category,setCategory]=useState<EquipmentCategory|''>(item?.category??''),[status,setStatus]=useState<EquipmentStatus>(item?.status??'available'),[colorTag,setColorTag]=useState(item?.colorTag??''),[photo,setPhoto]=useState<File|null>(null),[removePhoto,setRemovePhoto]=useState(false),[scan,setScan]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('')
   const uploaded=useRef<{file:File;photoId:string}|null>(null)
   const dirty=kitChanged||Boolean(photo)||removePhoto||(item?name!==item.name||category!==item.category||status!==item.status||colorTag!==(item.colorTag??''):Boolean(name.trim()||category||colorTag||kit||code!==initialCode))
   useEffect(()=>{onDirtyChange?.(dirty)},[dirty,onDirtyChange])
@@ -322,14 +345,23 @@ function ItemEditor({api,organizationId,items,item:loadedItem,initialCode='',onS
   </>
   if(item)return <form ref={form} className="equipment-editor" noValidate onSubmit={submit}>
     <fieldset disabled={busy}>
-      <label>Equipment code<input value={code} disabled/></label>
+      <div>
+        <strong>Equipment code</strong>
+        <p>{item.equipmentCode}</p>
+        <small>Codes are permanent. If this item has no history, delete it and add it again with the correct code.</small>
+      </div>
       {details}{components}
       <div className="inventory-edit-actions">
+        <Button variant="danger" onClick={()=>setConfirmDelete(true)}>Delete item</Button>
         <Button onClick={onCancel}>Cancel</Button>
         <Button type="submit" variant="primary" disabled={busy||unchanged}>{busy?'Saving equipment…':'Save equipment'}</Button>
       </div>
     </fieldset>
-    {error&&<p role="alert">{error}</p>}
+    {confirmDelete&&<ConfirmDialog title="Permanently delete this item?" subject={`${item.name} · ${item.equipmentCode}`}
+      description="Only items with no history can be deleted. This cannot be undone."
+      confirmLabel="Delete permanently" cancelLabel="Keep item" busy={busy} busyLabel="Deleting…"
+      onCancel={()=>setConfirmDelete(false)} onConfirm={deleteItem}/>}
+    {error&&<Notice compact kind="error">{error}</Notice>}
   </form>
   const kitFill=kit?Math.round(100*new Set(kitComponents.map(c=>c.toLowerCase())).size/rows.length):step>1?100:0
   const fills=[100-50*missing[0],kitFill,codeError?0:100,0]
@@ -378,14 +410,14 @@ function ItemEditor({api,organizationId,items,item:loadedItem,initialCode='',onS
           <Button onClick={()=>setScan(true)}>Scan existing label</Button>
           <Button onClick={()=>category&&setCode(generatedEquipmentCode(category))}>Generate new code</Button>
         </div>
-        <p>Enter a code, scan an existing label or generate a code. You can download the QR label after saving.</p>
+        <p>Enter a code, scan an existing label or generate a code. Saving locks the code and makes the QR label available to download.</p>
         {scan&&<EquipmentQrScanner onCancel={()=>setScan(false)} rejectedMessage="That QR code isn’t an equipment label. Labels use letters, numbers, dot, dash or underscore." onCode={value=>{if(!codeRule.test(value))return false;setCode(value);setScan(false);return true}}/>}
       </fieldset>}
       {step===3&&summaries.map((value,i)=><div className="equipment-review-row" key={titles[i]}>
         <div><strong>{titles[i]}</strong><p>{value}</p>{i===0&&<p>{[category,colorTag,photo?.name].filter(Boolean).join(' · ')}</p>}</div>
         <Button disabled={busy} onClick={()=>go(i)}>Edit {titles[i]}</Button>
       </div>)}
-      {error&&<p role="alert">{error}</p>}
+      {error&&<Notice compact kind="error">{error}</Notice>}
       <footer>
         <Button disabled={busy} onClick={onCancel}>Cancel</Button>
         {step>0&&<Button disabled={busy} onClick={()=>go(step-1)}>Back</Button>}

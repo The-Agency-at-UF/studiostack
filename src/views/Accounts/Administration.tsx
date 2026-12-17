@@ -8,7 +8,7 @@ import {authConfiguration} from '../../auth/cognito'
 import {useAppSession} from '../../context/AppSessionContext'
 import type {ApiPage} from '../../types/database-api'
 import type {JoinCode,OrganizationInvitation,OrganizationSettings,OrganizationActivity,PendingAccessRequest,WorkspaceDomain} from '../../types/accounts'
-import {Button,FieldError,Skeleton,LoadError} from '../../components/workspace/WorkspaceUI'
+import {Notice,Button,FieldError,Skeleton,LoadError} from '../../components/workspace/WorkspaceUI'
 import {firstProblem,invalidProps,isBlank,notWholeNumber,type FieldProblem} from '../../components/workspace/fieldCheck'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import {useUnsavedGuard} from '../../components/workspace/useUnsavedGuard'
@@ -88,7 +88,7 @@ export default function Administration() {
   return <main className="administration administration-settings-page workspace-surface">
     <OrganizationHeader settings={settings} active="settings"/>
     <ConfirmChange pending={pending} onDone={()=>setPending(null)}/>
-    {error&&(!settings&&!loading?<LoadError what="Organization settings" message={error} onRetry={()=>setAttempt(n=>n+1)}/>:<p role="alert">{error}</p>)}{loading&&<Skeleton label="Loading organization…" variant="row" count={4}/>}
+    {error&&(!settings&&!loading?<LoadError what="Organization settings" message={error} onRetry={()=>setAttempt(n=>n+1)}/>:<Notice compact kind="error">{error}</Notice>)}{loading&&<Skeleton label="Loading organization…" variant="row" count={4}/>}
     {!loading&&settings&&!admin&&<p>Only organization owners and administrators can manage the organization.</p>}
     {ready&&<div className="administration-layout">
       <nav className="administration-index" aria-label="Settings sections">

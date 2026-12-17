@@ -44,7 +44,7 @@ it('escapes invitation text without creating a second link or a Cognito token', 
   expect(email.Body.Html.Data).toContain('A&amp;B &lt;a')
 })
 
-it.each([devAuthInfrastructure, productionAuthInfrastructure])('personalizes the deployed Cognito message and preserves other auth flows', async build => {
+it.each([devAuthInfrastructure, productionAuthInfrastructure])('brands invitations and account codes in the bundled Cognito trigger', async build => {
   const { Pool, InvitationPermission, InvitationMessage } = build(origin).Resources
   expect(Pool.Properties.EmailConfiguration.EmailSendingAccount).toBe('DEVELOPER')
   expect(Pool.Properties.LambdaConfig.CustomMessage).toEqual({ 'Fn::GetAtt': ['InvitationMessage', 'Arn'] })
@@ -80,7 +80,18 @@ it.each([devAuthInfrastructure, productionAuthInfrastructure])('personalizes the
   expect(fallback.response.emailSubject).not.toMatch(/[\r\n{}<>]/)
   expect((await handle({ triggerSource, request: {}, response: {} })).response).toEqual({})
 
-  for (const triggerSource of ['CustomMessage_SignUp', 'CustomMessage_ForgotPassword', 'CustomMessage_VerifyUserAttribute', 'CustomMessage_ResendCode']) {
-    expect((await handle({ triggerSource, request, response: {} })).response).toEqual({})
+  for (const [source, label] of [
+    ['SignUp', 'Verification code'], ['ResendCode', 'Verification code'],
+    ['VerifyUserAttribute', 'Verification code'], ['UpdateUserAttribute', 'Verification code'],
+    ['ForgotPassword', 'Password reset code'], ['Authentication', 'Sign-in code'],
+  ]) {
+    const triggerSource = 'CustomMessage_' + source
+    const { response } = await handle({ triggerSource, request: { ...request, usernameParameter: null, codeParameter: '{####}' }, response: {} })
+    expect(response.emailMessage).toContain('alt="StudioStack"')
+    expect(response.emailMessage).toContain(label)
+    expect(response.emailMessage.split('{####}')).toHaveLength(2)
+    expect(response.emailMessage).not.toMatch(/Studio North|María José|<a href/)
+    expect(response.emailSubject).toContain('StudioStack')
+    expect((await handle({ triggerSource, request: {}, response: {} })).response).toEqual({})
   }
 })

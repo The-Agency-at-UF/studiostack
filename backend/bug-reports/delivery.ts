@@ -1,11 +1,20 @@
+import { emailButton, emailDetails, emailHtml, emailParagraph, emailTime } from '../email/html'
 import {isApplicationPagePath} from './page-path'
 import {deliverLeased,prepareDelivery,rejectedSesErrors} from '../email/delivery'
 import type {BugReportJob,BugReportOutboxRequest} from './outbox'
 export function bugReportEmail(job:BugReportJob,webUrl:string){
  const label=job.kind==='feature'?'Feature request':'Bug report',reporter=job.reporterName?`${job.reporterName} <${job.reporterEmail}>`:job.reporterEmail
  const page=isApplicationPagePath(job.pagePath)?new URL(job.pagePath,webUrl):null
- const pageLine=page?.origin===new URL(webUrl).origin?[`Page: ${page.href}`]:[]
- return {subject:`StudioStack ${label.toLowerCase()}: ${job.title}`.replace(/[\r\n]/g,' ').slice(0,200),text:[
+ const link = page?.origin === new URL(webUrl).origin ? page : null
+ const pageLine = link ? [`Page: ${link.href}`] : []
+ const html = emailHtml({
+   origin: webUrl, title: label, preview: `${job.organizationName} · ${job.title}`,
+   body: emailParagraph(job.title) + emailDetails([
+     ['Workspace', job.organizationName], ['From', reporter], ['Submitted', emailTime(job.createdAt)],
+   ]) + emailParagraph(job.description) + (link ? emailButton(link, 'Open page in StudioStack') : ''),
+   footer: `Report ID: ${job.id}`,
+ })
+ return {html,subject:`StudioStack ${label.toLowerCase()}: ${job.title}`.replace(/[\r\n]/g,' ').slice(0,200),text:[
   `${label} · ${job.organizationName}`,'',`Title: ${job.title}`,`From: ${reporter}`,...pageLine,`Submitted: ${job.createdAt}`,`Report ID: ${job.id}`,'','Description:',job.description,
  ].join('\n')}
 }

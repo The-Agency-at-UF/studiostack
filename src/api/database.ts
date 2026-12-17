@@ -129,6 +129,7 @@ export function createDatabaseApiClient(options: ClientOptions) {
     members: (org: string, page?: PageOptions) => request<ApiPage<ApiMember>>(paged(path(org, 'members'), page)),
     inventory: (org: string, page?: PageOptions) => request<ApiPage<EquipmentRecord>>(paged(path(org, 'inventory'), page)),
     createEquipment: (org: string, input: CreateEquipment) => request<EquipmentRecord>(path(org, 'inventory'), 'POST', input),
+    deleteEquipment: (org: string, itemId: string, version: number) => request<{id:string}>(path(org, `inventory/${encodeURIComponent(itemId)}/delete`), 'POST', {version}),
     updateEquipment: (org: string, itemId: string, input: UpdateEquipment) => revisionedWrite<EquipmentRecord>(path(org, `inventory/${encodeURIComponent(itemId)}`), 'PATCH', input),
     reservations: (org: string, page?: PageOptions & { open?: boolean }) => {
       const resource = paged(path(org, 'reservations'), page)

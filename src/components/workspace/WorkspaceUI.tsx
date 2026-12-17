@@ -32,15 +32,20 @@ const noticeIcons = {
   error: HiOutlineExclamationCircle,
 }
 /** Inline feedback. `action` sits at the end of the notice, e.g. a Retry button. */
-export function Notice({ children, kind = 'info', icon: Icon = noticeIcons[kind], action, className = '', ...props }: HTMLAttributes<HTMLDivElement> & { kind?: keyof typeof noticeIcons; icon?: IconType; action?: ReactNode }) {
-  return <div className={`ws-notice ws-notice-${kind} ${className}`.trim()} role={kind === 'error' ? 'alert' : 'status'} {...props}>
+export const Notice = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement> & {
+  kind?: keyof typeof noticeIcons
+  icon?: IconType
+  compact?: boolean
+  action?: ReactNode
+}>(function Notice({ children, kind = 'info', icon: Icon = noticeIcons[kind], compact, action, className = '', ...props }, ref) {
+  return <div ref={ref} className={`ws-notice ws-notice-${kind} ${compact ? 'ws-notice-compact ' : ''}${className}`.trim()} role={kind === 'error' ? 'alert' : 'status'} {...props}>
     <div className="ws-notice-content">
       <span className="ws-notice-icon" aria-hidden="true"><Icon /></span>
       <div className="ws-notice-body">{children}</div>
     </div>
     {action && <div className="ws-notice-action">{action}</div>}
   </div>
-}
+})
 /** A read that failed. Never shown as an empty list or a zero count. */
 export function LoadError({ what, message, onRetry, retrying = false }: { what: string; message: string; onRetry?: () => void; retrying?: boolean }) {
   return <Notice kind="error" action={onRetry && <Button onClick={onRetry} disabled={retrying}>{retrying ? 'Retrying…' : 'Retry'}</Button>}><strong>{what} couldn’t load.</strong> {message}</Notice>
