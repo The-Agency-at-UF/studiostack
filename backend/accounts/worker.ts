@@ -1,4 +1,5 @@
 import { joinRole } from './validation'
+import { roleLabel } from '../../src/format'
 import {reconcileDeletion,deletionTask,type DeletionRequest} from './deletion'
 import {assertRecipientAllowed} from '../email/feedback'
 import {deliverLeased,prepareDelivery} from '../email/delivery'
@@ -61,6 +62,25 @@ export async function handleDirectory(event:APIGatewayProxyEventV2WithJWTAuthori
     return result.statusCode?response(result.statusCode,{error:result.error}):response(200,result)
   } catch(error){return error instanceof ApiError?response(error.status,{error:error.message}):response(503,{error:'Account services are temporarily unavailable'})}
 }
+export function workspaceInvitationEmail(job: Pick<InvitationJob, 'displayName' | 'organizationName' | 'role'>, web: string) {
+  const workspace = job.organizationName.replace(/\s+/g, ' ').trim()
+  const name = job.displayName.replace(/\s+/g, ' ').trim()
+  // Invitations without a supplied name store the email address as the display name.
+  const greeting = name && !name.includes('@') ? `Hi ${name},` : 'Hi there,'
+  const message = [
+    greeting,
+    `The team at ${workspace} invited you to join their StudioStack workspace. Your role will be ${roleLabel(job.role)}.`,
+    `Sign in with this email address to accept your invitation: ${new URL('/login/', web).href}`,
+    'Verify your email if prompted, then open your account and accept the invitation. Invitations expire seven days after they’re created.',
+    `We’re glad you’re joining ${workspace}!\nThe StudioStack team`,
+    'If you weren’t expecting this invitation, you can ignore this email.',
+  ].join('\n\n')
+  return {
+    Subject: { Data: `Join ${workspace} on StudioStack`.slice(0, 200), Charset: 'UTF-8' },
+    Body: { Text: { Data: message, Charset: 'UTF-8' } },
+  }
+}
+
 export async function deliverInvitations(deps:{store(request:InvitationQueueRequest):Promise<{jobs?:InvitationJob[];updated?:boolean}>;prepare(job:InvitationJob):Promise<()=>Promise<void>>}) {
   const {jobs=[]}=await deps.store({action:'claim'})
   const {claimed,sent,failed}=await deliverLeased({jobs,rejected:['MessageRejected','InvalidParameterException','CodeDeliveryFailureException','UnverifiedRecipient'],ackError:'Invitation acknowledgement failed',
@@ -116,11 +136,15 @@ export async function handler(event:Record<string,unknown>={}) {
       })
       const users=(await cognito.send(new ListUsersCommand({UserPoolId:pool,Filter:`email = ${JSON.stringify(job.email)}`,Limit:2}))).Users??[]
       if(users.length>1)throw Object.assign(new Error('Ambiguous recipient'),{name:'UnverifiedRecipient'})
-      if(!users.length)return async()=>{await cognito.send(new AdminCreateUserCommand({UserPoolId:pool,Username:job.email,DesiredDeliveryMediums:['EMAIL'],UserAttributes:[{Name:'email',Value:job.email},{Name:'name',Value:job.displayName}]}))}
+      const invitation = {
+        UserPoolId: pool, Username: job.email, DesiredDeliveryMediums: ['EMAIL' as const],
+        ClientMetadata: { displayName: job.displayName, workspace: job.organizationName },
+      }
+      if(!users.length)return async()=>{await cognito.send(new AdminCreateUserCommand({...invitation,UserAttributes:[{Name:'email',Value:job.email},{Name:'name',Value:job.displayName}]}))}
       const user=await cognito.send(new AdminGetUserCommand({UserPoolId:pool,Username:users[0].Username!})),attrs=Object.fromEntries((user.UserAttributes??[]).map(a=>[a.Name,a.Value]))
       if(!user.Enabled||attrs.email?.toLowerCase()!==job.email)throw Object.assign(new Error('Recipient unavailable'),{name:'UnverifiedRecipient'})
-      if(user.UserStatus==='FORCE_CHANGE_PASSWORD')return async()=>{await cognito.send(new AdminCreateUserCommand({UserPoolId:pool,Username:user.Username!,MessageAction:'RESEND',DesiredDeliveryMediums:['EMAIL']}))}
-      return async()=>{await ses.send(new SendEmailCommand({FromEmailAddress:from,Destination:{ToAddresses:[job.email]},...(process.env.SES_CONFIGURATION_SET?{ConfigurationSetName:process.env.SES_CONFIGURATION_SET}:{}),Content:{Simple:{Subject:{Data:`StudioStack invitation: ${job.organizationName}`.replace(/[\r\n]/g,' ').slice(0,200)},Body:{Text:{Data:`You were invited to ${job.organizationName} as ${job.role}.\n\nSign in at ${new URL('/login/',web).href}, verify your sign-in email and accept the invitation in your account. The invitation expires after seven days. If you did not expect it, you can ignore it.`}}}},EmailTags:[{Name:'StudioStackInvitation',Value:job.id},{Name:'StudioStackAttempt',Value:job.leaseToken}]}));await new Promise(resolve=>setTimeout(resolve,1100))}
+      if(user.UserStatus==='FORCE_CHANGE_PASSWORD')return async()=>{await cognito.send(new AdminCreateUserCommand({...invitation,MessageAction:'RESEND'}))}
+      return async()=>{await ses.send(new SendEmailCommand({FromEmailAddress:from,Destination:{ToAddresses:[job.email]},...(process.env.SES_CONFIGURATION_SET?{ConfigurationSetName:process.env.SES_CONFIGURATION_SET}:{}),Content:{Simple:workspaceInvitationEmail(job,web)},EmailTags:[{Name:'StudioStackInvitation',Value:job.id},{Name:'StudioStackAttempt',Value:job.leaseToken}]}));await new Promise(resolve=>setTimeout(resolve,1100))}
     }})
     console.log(JSON.stringify({service:'account-invitations',...result}));return result
   } finally {lambda.destroy();cognito.destroy();ses.destroy()}

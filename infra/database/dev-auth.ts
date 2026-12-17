@@ -1,11 +1,14 @@
+import { invitationDelivery } from './invitation-template'
 import {studioStackPasswordPolicy,studioStackAccountRecovery} from './auth-policy'
 import { account, region } from './resources'
 
 /** Dev only. Email-verified signup; no client secret, SMS or production changes. */
-export function devAuthInfrastructure(origin='https://dev.dvmmztb0u3m9g.amplifyapp.com') {
+export function devAuthInfrastructure(origin='https://dev.dvmmztb0u3m9g.amplifyapp.com', sender?: string) {
   if(new URL(origin).protocol!=='https:'||new URL(origin).origin!==origin)throw new Error('An explicit HTTPS development website origin is required')
+  const invitation = invitationDelivery('dev', origin, sender)
   return { AWSTemplateFormatVersion: '2010-09-09', Description: 'StudioStack development user authentication', Resources: {
-    Pool: { Type: 'AWS::Cognito::UserPool', Properties: { UserPoolName: 'studiostack-dev-users', UserPoolTier: 'LITE', AdminCreateUserConfig: { AllowAdminCreateUserOnly: false,InviteMessageTemplate:{EmailSubject:'Your StudioStack invitation',EmailMessage:`You have been invited to StudioStack. Sign in at ${origin}/login/ with username {username} and temporary password {####}. Choose your own password, verify your email and accept your organization invitation. If you did not expect this invitation, ignore this message.`} },
+    ...invitation.resources,
+  Pool: { Type: 'AWS::Cognito::UserPool', Properties: { UserPoolName: 'studiostack-dev-users', UserPoolTier: 'LITE', ...invitation.pool,
       AutoVerifiedAttributes:['email'],
       AccountRecoverySetting:studioStackAccountRecovery,
       Policies: { PasswordPolicy:studioStackPasswordPolicy }, MfaConfiguration: 'OFF', UserPoolTags: { ManagedBy: 'StudioStack', Environment: 'dev' } } },

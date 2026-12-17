@@ -13,7 +13,7 @@ async function main(){
   const identity=await aws<{VerifiedForSendingStatus:boolean}>('sesv2','get-email-identity',['--email-identity',sender])
   if(!identity.VerifiedForSendingStatus)throw new Error('Approved sender must be verified')
   const routes=JSON.parse(await readFile(`${devDirectory}/api-deployment.json`,'utf8')) as {routes:{AuthorizerId:string}}
-  const updated=await applyStack('studiostack-dev-auth',devAuthInfrastructure(web.origin))
+  const updated=await applyStack('studiostack-dev-auth',devAuthInfrastructure(web.origin,sender))
   if(updated.UserPoolId!==metadata.auth.UserPoolId||updated.AppClientId!==metadata.auth.AppClientId)throw new Error('Authentication resources changed unexpectedly')
   const directory=resolve('.aws/accounts');await mkdir(directory,{recursive:true})
   await execute(resolve('node_modules/.bin/esbuild'),['backend/accounts/worker.ts','--bundle','--platform=node','--target=node24','--format=cjs',`--outfile=${directory}/index.js`])

@@ -15,6 +15,6 @@ it('allows email-verified development signup and uses scoped public OAuth code c
   expect(client.AllowedOAuthScopes).toContain('studiostack-api/access')
   expect(client.AccessTokenValidity).toBe(15)
   expect(client.CallbackURLs).toEqual(['http://localhost:5174/login/','http://localhost:5417/callback','https://dev.dvmmztb0u3m9g.amplifyapp.com/login/'])
-  expect(template.Resources.Pool.Properties.AdminCreateUserConfig.InviteMessageTemplate.EmailMessage).toContain('{####}')
+  expect(template.Resources.Pool.Properties.AdminCreateUserConfig).not.toHaveProperty('InviteMessageTemplate')
   expect(JSON.stringify(template)).not.toContain('studiostack-prod')
 })
