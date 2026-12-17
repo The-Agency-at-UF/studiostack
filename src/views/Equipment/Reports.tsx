@@ -13,7 +13,11 @@ import {equipmentConditions,type EquipmentRecord,type EquipmentReport,type Equip
 import {getCached,setCached,invalidateCache} from '../../api/cache'
 import {PhotoThumbnail,PrivatePhoto} from './EquipmentPhoto'
 import {revealPanel} from '../../components/workspace/revealPanel'
-import {HiOutlinePlus,HiOutlineXMark} from 'react-icons/hi2'
+import {WorkflowSteps} from '../../components/workspace/WorkflowSteps'
+import {useUnsavedGuard} from '../../components/workspace/useUnsavedGuard'
+import ConfirmDialog from '../../components/workspace/ConfirmDialog'
+import {invalidProps} from '../../components/workspace/fieldCheck'
+import {HiOutlineMagnifyingGlass,HiOutlinePlus,HiOutlineXMark} from 'react-icons/hi2'
 type CachedReports = { rows: EquipmentReport[]; items: EquipmentRecord[]; bookings: EquipmentReservation[] }
 const label=(status:string)=>sentenceCase(status.replaceAll('_',' '))
 export default function LiveReports({create=false}:{create?:boolean}){const c=useLiveOrganization();return c?<ReportsWorkspace key={c.organization.id} api={c.api} org={c.organization.id} admin={c.admin} create={create}/>:<main className="administration"><h1>Equipment reports</h1><p>Select an active organization in your account to report equipment issues.</p></main>}
@@ -43,31 +47,205 @@ function ReportsWorkspace({api,org,admin,create}:{api:DatabaseApi;org:string;adm
   async function saved(row:EquipmentReport){
     invalidateCache(`reports:${org}`)
     invalidateCache(`dashboard:${org}`)
-    setRows(v=>[row,...v.filter(r=>r.id!==row.id)]);setSelected(row.id);setAdding(false);toast.success('Report saved.');try{accept(await load())}catch(e){setError(equipmentError(e))}
+    if(adding){
+      setFilter('active')
+      if(row.severity==='high')invalidateCache(`inventory:${org}`)
+    }
+    setError('')
+    setRows(v=>[row,...v.filter(r=>r.id!==row.id)])
+    setSelected(row.id)
+    setAdding(false)
+    toast.success(adding?'Report submitted.':'Report saved.')
+    try{accept(await load())}catch(e){setError(equipmentError(e,'load'))}
   }
   const filterNames:Record<string,string>={active:'active',resolved:'resolved',all:''}
-  // Opening a report or the new-report form moves focus (and the view) to it; closing returns focus to the row.
-  const lastRow=useRef<string|null>(null),opened=useRef(false)
-  useEffect(()=>{if(selected||adding){opened.current=true;if(selected)lastRow.current=selected;revealPanel('.equipment-report-inspector h2');return}if(opened.current){opened.current=false;const id=lastRow.current;if(id)document.querySelector<HTMLElement>(`[data-report="${id}"]`)?.focus()}},[selected,adding])
+  const trigger=useRef<HTMLButtonElement>(null)
+  const lastRow=useRef<string|null>(null)
+  useEffect(()=>{
+    if(adding){lastRow.current=null;return}
+    if(selected){lastRow.current=selected;revealPanel('.equipment-report-inspector h2');return}
+    if(lastRow.current){
+      const row=document.querySelector<HTMLElement>(`[data-report="${lastRow.current}"]`)
+      const target=row??trigger.current
+      target?.focus()
+      lastRow.current=null
+    }
+  },[selected,adding])
+  function cancelReport(){
+    setAdding(false)
+    requestAnimationFrame(()=>trigger.current?.focus())
+  }
   const unknown=Boolean(error)&&!rows.length
   const current=rows.find(r=>r.id===selected),visible=rows.filter(r=>filter==='all'||(filter==='resolved'?r.status==='resolved':r.status!=='resolved')).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))
   const {pageRows,pagination}=usePagination(visible,[org,filter])
-  return <main className="administration workspace-surface"><header><div><h1>Equipment reports</h1></div><div className="administration-actions"><button disabled={loading} onClick={()=>void refresh()}>Refresh</button><Button variant="primary" onClick={()=>{setAdding(true);setSelected('');}}><HiOutlinePlus aria-hidden="true"/>Report an issue</Button></div></header>
+  if(adding)return <main className="administration workspace-surface inventory-workspace">
+    <div className="equipment-create report-create">
+      {error&&!items.length?<><LoadError what="Equipment" message={error} onRetry={()=>void refresh()} retrying={loading}/><Button onClick={cancelReport}>Cancel</Button></>:
+        loading&&!items.length?<><Skeleton label="Loading equipment…" variant="row" count={4}/><Button onClick={cancelReport}>Cancel</Button></>:<>
+          {error&&<Notice kind="warning" action={<Button disabled={loading} onClick={()=>void refresh()}>Retry</Button>}>Showing cached equipment. {error}</Notice>}
+          <ReportForm api={api} org={org} items={items} bookings={bookings} admin={admin} onSaved={saved} onCancel={cancelReport}/>
+        </>}
+    </div>
+  </main>
+  return <main className="administration workspace-surface"><header><div><h1>Equipment reports</h1></div><div className="administration-actions"><button disabled={loading} onClick={()=>void refresh()}>Refresh</button><Button ref={trigger} variant="primary" onClick={()=>{setAdding(true);setSelected('')}}><HiOutlinePlus aria-hidden="true"/>Report an issue</Button></div></header>
     {error&&(unknown?<LoadError what="Equipment reports" message={error} onRetry={()=>void refresh()} retrying={loading}/>:<Notice kind="warning" action={<Button disabled={loading} onClick={()=>void refresh()}>Retry</Button>}>Showing reports saved on this device. {error}</Notice>)}
     <div className="equipment-filter-row"><label className="equipment-filter">Show reports<Select value={filter} onChange={e=>setFilter(e.target.value)}><option value="active">Active reports</option><option value="resolved">Resolved reports</option><option value="all">All reports</option></Select></label>{!loading&&!unknown&&<p className="inventory-result-count" aria-live="polite">{visible.length} of {rows.length} {rows.length===1?'report':'reports'}</p>}</div>
-    <div className="equipment-layout"><section className="administration-table">{loading&&!rows.length?<Skeleton label="Loading equipment reports…" variant="row" count={4}/>:<table><thead><tr><th>Issue / equipment</th><th>Severity</th><th>Status</th></tr></thead><tbody className="ws-stagger">{pageRows.map(r=><tr key={r.id}><td>{(()=>{const item=items.find(i=>i.id===r.equipmentId);return <div className="inventory-item">{item?<PhotoThumbnail api={api} organizationId={org} item={item}/>:<span className="inventory-thumb" aria-hidden="true"/>}<div><button className="equipment-item-link" data-report={r.id} onClick={()=>{setSelected(r.id);setAdding(false);}}>{r.title}</button><small>{item?.name??'Equipment item'}</small></div></div>})()}</td><td>{label(r.severity)}</td><td>{label(r.status)}</td></tr>)}</tbody></table>}{!loading&&!unknown&&!visible.length&&<div className="equipment-empty">{rows.length?<><p>No {filterNames[filter]} reports.</p><Button onClick={()=>setFilter('all')}>Show all reports</Button></>:<p>No reports yet. Use Report an issue when gear is damaged or missing.</p>}</div>}<Pagination label="Equipment reports" pagination={pagination}/></section>
-    {!(loading&&!rows.length)&&(adding||current)&&<DetailPanel className="equipment-inspector equipment-report-inspector" label="Report details"><button type="button" className="ws-inspector-close" aria-label="Close details" onClick={()=>{setAdding(false);setSelected('')}}><HiOutlineXMark aria-hidden="true"/></button>{adding?<><h2>Report an equipment issue</h2><ReportForm api={api} org={org} items={items} bookings={bookings} onSaved={saved}/></>:current&&<ReportDetails key={current.id} api={api} org={org} admin={admin} report={current} item={items.find(i=>i.id===current.equipmentId)} onSaved={saved}/>}</DetailPanel>}
+    <div className="equipment-layout"><section className="administration-table">{loading&&!rows.length?<Skeleton label="Loading equipment reports…" variant="row" count={4}/>:<table><thead><tr><th>Issue / equipment</th><th>Severity</th><th>Status</th></tr></thead><tbody className="ws-stagger">{pageRows.map(r=><tr key={r.id}><td>{(()=>{const item=items.find(i=>i.id===r.equipmentId);return <div className="inventory-item">{item?<PhotoThumbnail api={api} organizationId={org} item={item}/>:<span className="inventory-thumb" aria-hidden="true"/>}<div><button className="equipment-item-link" data-report={r.id} onClick={()=>setSelected(r.id)}>{r.title}</button><small>{item?.name??'Equipment item'}</small></div></div>})()}</td><td>{label(r.severity)}</td><td>{label(r.status)}</td></tr>)}</tbody></table>}{!loading&&!unknown&&!visible.length&&<div className="equipment-empty">{rows.length?<><p>No {filterNames[filter]} reports.</p><Button onClick={()=>setFilter('all')}>Show all reports</Button></>:<p>No reports yet. Use Report an issue when gear is damaged or missing.</p>}</div>}<Pagination label="Equipment reports" pagination={pagination}/></section>
+    {!(loading&&!rows.length)&&current&&<DetailPanel className="equipment-inspector equipment-report-inspector" label="Report details"><button type="button" className="ws-inspector-close" aria-label="Close details" onClick={()=>setSelected('')}><HiOutlineXMark aria-hidden="true"/></button><ReportDetails key={current.id} api={api} org={org} admin={admin} report={current} item={items.find(i=>i.id===current.equipmentId)} onSaved={saved}/></DetailPanel>}
     </div>
   </main>
 }
 function useCommandId(){const command=useRef<{key:string;id:string}|null>(null);return (value:unknown)=>{const key=JSON.stringify(value);if(command.current?.key!==key)command.current={key,id:crypto.randomUUID()};return command.current.id}}
-function ReportForm({api,org,items,bookings,onSaved}:{api:DatabaseApi;org:string;items:EquipmentRecord[];bookings:EquipmentReservation[];onSaved:(r:EquipmentReport)=>Promise<void>}){
-  const [equipmentId,setEquipment]=useState(''),[reservationId,setReservation]=useState(''),[title,setTitle]=useState(''),[description,setDescription]=useState(''),[severity,setSeverity]=useState<EquipmentReport['severity']>('medium'),[busy,setBusy]=useState(false),[error,setError]=useState(''),commandId=useCommandId()
-  const [missing,setMissing]=useState<'equipment'|'title'|'description'|''>('')
-  const invalid=(field:typeof missing)=>missing===field?{'aria-invalid':true as const,'aria-describedby':`report-${field}-error`}:{}
-  const messages={equipment:'Choose the equipment this report is about.',title:'Enter an issue title.',description:'Describe what happened.',"":""}
-  async function submit(e:FormEvent){e.preventDefault();if(busy)return;const gap=!equipmentId?'equipment':!title.trim()?'title':!description.trim()?'description':'';setMissing(gap);if(gap){document.getElementById(`report-${gap}`)?.focus();return}setBusy(true);setError('');try{const input={equipmentId,...(reservationId?{reservationId}:{}),title:title.trim(),description:description.trim(),severity};await onSaved(await api.reports(org).create({...input,requestId:commandId(input)}))}catch(e){setError(equipmentError(e))}finally{setBusy(false)}}
-  return <form className="equipment-editor" noValidate onSubmit={submit}><fieldset disabled={busy}><label>Equipment<Select id="report-equipment" value={equipmentId} onChange={e=>{setEquipment(e.target.value);setReservation('');setMissing('')}} required {...invalid('equipment')}><option value="">Choose equipment</option>{items.map(i=><option key={i.id} value={i.id}>{i.name} ({i.equipmentCode})</option>)}</Select></label>{missing==='equipment'&&<FieldError id="report-equipment-error">{messages.equipment}</FieldError>}{!items.length&&<p className="administration-hint">There’s no equipment in this organization yet. <Link href="/inventory/">Add equipment</Link> first, then report an issue with it.</p>}<label>Related reservation (optional)<Select value={reservationId} onChange={e=>setReservation(e.target.value)}><option value="">No reservation</option>{bookings.filter(r=>r.equipmentIds.includes(equipmentId)).map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</Select></label><label>Issue title<input id="report-title" value={title} onChange={e=>{setTitle(e.target.value);setMissing('')}} maxLength={120} required {...invalid('title')}/></label>{missing==='title'&&<FieldError id="report-title-error">{messages.title}</FieldError>}<label>What happened?<textarea id="report-description" value={description} onChange={e=>{setDescription(e.target.value);setMissing('')}} maxLength={4000} required {...invalid('description')}/></label>{missing==='description'&&<FieldError id="report-description-error">{messages.description}</FieldError>}<label>Severity<Select value={severity} onChange={e=>setSeverity(e.target.value as EquipmentReport['severity'])}><option value="low">Low — minor issue</option><option value="medium">Medium — needs attention</option><option value="high">High — unsafe or unusable</option></Select></label>{severity==='high'&&<p className="administration-hint">High-severity reports place this item in maintenance until an administrator resolves the issue and restores service.</p>}{error&&<p role="alert">{error}</p>}<button className="ws-button-primary" disabled={busy}>{busy?'Saving report…':'Submit report'}</button></fieldset></form>
+const reportSteps = ['Equipment', 'Issue', 'Review']
+const severityHints = {low:'Minor issue', medium:'Needs attention', high:'Unsafe or unusable'}
+const reportMessages = {
+  equipment:'Choose the equipment this report is about.',
+  title:'Enter an issue title.',
+  description:'Describe what happened.',
+}
+function ReportForm({api,org,items,bookings,onSaved,onCancel,admin}:{
+  api:DatabaseApi; org:string; items:EquipmentRecord[]; bookings:EquipmentReservation[]
+  onSaved:(r:EquipmentReport)=>Promise<void>; onCancel:()=>void; admin:boolean
+}){
+  const [step,setStep]=useState(0)
+  const [query,setQuery]=useState('')
+  const [equipmentId,setEquipment]=useState('')
+  const [reservationId,setReservation]=useState('')
+  const [title,setTitle]=useState('')
+  const [description,setDescription]=useState('')
+  const [severity,setSeverity]=useState<EquipmentReport['severity']>('medium')
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const [missing,setMissing]=useState<keyof typeof reportMessages|null>(null)
+  const [leave,setLeave]=useState<(()=>void)|null>(null)
+  const commandId=useCommandId()
+  const dirty=Boolean(equipmentId||title||description||severity!=='medium')
+  useUnsavedGuard(dirty,proceed=>{if(!busy)setLeave(()=>proceed)})
+
+  const item=items.find(i=>i.id===equipmentId)
+  const related=bookings.filter(r=>r.equipmentIds.includes(equipmentId))
+  const reservation=related.find(r=>r.id===reservationId)
+  const search=query.trim().toLowerCase()
+  const matches=step===0&&search?items.filter(i=>i.name.toLowerCase().includes(search)||i.equipmentCode.toLowerCase().includes(search)):items
+  const choices=item&&!matches.includes(item)?[item,...matches]:matches
+  const gaps=[item?0:1,Number(!title.trim())+Number(!description.trim()),0]
+  const problem=missing?{field:missing,message:reportMessages[missing]}:null
+  const heading=useRef<HTMLHeadingElement>(null)
+  useEffect(()=>{
+    heading.current?.focus({preventScroll:true})
+    heading.current?.closest('.equipment-create')?.scrollIntoView?.({block:'start'})
+  },[step])
+
+  function showProblem(field:keyof typeof reportMessages){
+    setMissing(field)
+    document.getElementById('report-'+field)?.focus()
+  }
+
+  function go(target:number){
+    if(busy||target===step)return
+    setError('')
+    if(target>step&&!item){showProblem('equipment');return}
+    if(target===2&&gaps[1]){
+      if(step===0){setStep(1);setMissing(null)}
+      else showProblem(title.trim()?'description':'title')
+      return
+    }
+    setMissing(null)
+    setStep(target)
+  }
+
+  async function submit(e:FormEvent){
+    e.preventDefault()
+    if(busy)return
+    if(step<2){go(step+1);return}
+    if(!item){go(0);return}
+    setBusy(true)
+    setError('')
+    try{
+      const input={equipmentId,...(reservation?{reservationId:reservation.id}:{}),title:title.trim(),description:description.trim(),severity}
+      await onSaved(await api.reports(org).create({...input,requestId:commandId(input)}))
+    }catch(e){setError(equipmentError(e))}finally{setBusy(false)}
+  }
+
+  return <>
+    {leave&&<ConfirmDialog title="Discard this report?" description="Your changes haven’t been submitted." cancelLabel="Keep editing" confirmLabel="Discard report"
+      onCancel={()=>setLeave(null)} onConfirm={()=>{setLeave(null);leave()}}/>}
+    <header><h1>Report an equipment issue</h1><span className="administration-hint">{dirty?'Unsaved changes':'New report'}</span></header>
+    <form className="equipment-editor equipment-flow report-flow" noValidate onSubmit={submit}>
+      <div className="production-page equipment-progress"><div className="production-steps">
+        <WorkflowSteps label="Report steps" index={step} disabled={busy} onChange={go}
+          steps={reportSteps.map((title,i)=>({
+            title,missing:gaps[i],checked:i<step||(i===step&&!!missing),complete:i<step&&!gaps[i],
+            fill:i>step?0:100-gaps[i]*(i===1?50:100),
+          }))}/>
+      </div></div>
+      <section aria-labelledby="report-step-title">
+        <p>Step {step+1} of 3</p>
+        <h2 id="report-step-title" tabIndex={-1} ref={heading}>{['Which item has an issue?','Describe the issue','Review your report'][step]}</h2>
+        {step===0&&(!items.length?<p>There’s no equipment in this organization yet. {admin?<Link href="/inventory/">Add equipment</Link>:'Ask an administrator to add equipment.'}</p>:
+          <fieldset>
+            <legend>Equipment</legend>
+            <div className="inventory-search">
+              <HiOutlineMagnifyingGlass aria-hidden="true"/>
+              <input id="report-equipment" type="search" aria-label="Search equipment" placeholder="Search by name or equipment code"
+                value={query} onChange={e=>setQuery(e.target.value)} {...invalidProps(problem,'equipment','report')}/>
+            </div>
+            {missing==='equipment'&&<FieldError id="report-equipment-error">{reportMessages.equipment}</FieldError>}
+            {!matches.length&&<p role="status">No matches. Try another name or code.{item?' Your selection is still shown.':''}</p>}
+            <div className="report-items" role="radiogroup" aria-label="Equipment">
+              {choices.map(i=><label key={i.id} className="report-choice">
+                <PhotoThumbnail api={api} organizationId={org} item={i}/>
+                <span>{i.name}<small>{i.equipmentCode}</small></span>
+                <input type="radio" name="equipment" required checked={equipmentId===i.id} value={i.id}
+                  onChange={()=>{setEquipment(i.id);setReservation('');setMissing(null)}}/>
+              </label>)}
+            </div>
+            <label>Related reservation (optional)
+              <Select value={reservation?.id??''} disabled={!item} onChange={e=>setReservation(e.target.value)}>
+                <option value="">No reservation</option>
+                {related.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
+              </Select>
+            </label>
+          </fieldset>)}
+        {step===1&&<>
+          <div className="equipment-review-row"><div><strong>{item?.name}</strong> · {item?.equipmentCode}</div><Button variant="link" onClick={()=>go(0)}>Change</Button></div>
+          <fieldset>
+            <label>Issue title
+              <input id="report-title" required maxLength={120} placeholder="e.g. Loose HDMI port" value={title}
+                onChange={e=>{setTitle(e.target.value);if(missing==='title')setMissing(null)}} {...invalidProps(problem,'title','report')}/>
+            </label>
+            {missing==='title'&&<FieldError id="report-title-error">{reportMessages.title}</FieldError>}
+            <label>What happened?
+              <textarea id="report-description" required rows={4} maxLength={4000} placeholder="Describe what you noticed and when it happened."
+                value={description} onChange={e=>{setDescription(e.target.value);if(missing==='description')setMissing(null)}} {...invalidProps(problem,'description','report')}/>
+            </label>
+            {missing==='description'&&<FieldError id="report-description-error">{reportMessages.description}</FieldError>}
+            <fieldset className="report-severity"><legend>Severity</legend>
+              {(['low','medium','high'] as const).map(level=><label className="report-choice" key={level}>
+                <input type="radio" name="severity" value={level} checked={severity===level} onChange={()=>setSeverity(level)}/>
+                <span>{label(level)}<small>{severityHints[level]}</small></span>
+              </label>)}
+            </fieldset>
+          </fieldset>
+        </>}
+        {step===2&&[
+          ['Equipment',item?.name+' · '+item?.equipmentCode,reservation?.name??'No reservation'],
+          ['Issue',title.trim(),description.trim()],
+          ['Severity',label(severity),severityHints[severity]],
+        ].map(([name,value,detail],i)=><div className="equipment-review-row" key={name}>
+          <div><p>{name}</p><strong>{value}</strong><p className="equipment-report-description">{detail}</p></div>
+          <Button variant="link" disabled={busy} aria-label={'Edit '+name.toLowerCase()} onClick={()=>go(i?1:0)}>Edit</Button>
+        </div>)}
+        {step>0&&severity==='high'&&<Notice kind="warning">High-severity reports place this item in maintenance until an administrator resolves the issue and restores service.</Notice>}
+        {error&&<Notice kind="error">{error}</Notice>}
+        <footer>
+          <Button variant="link" disabled={busy} onClick={()=>dirty?setLeave(()=>onCancel):onCancel()}>Cancel</Button>
+          {step>0&&<Button disabled={busy} onClick={()=>go(step-1)}>Back</Button>}
+          <Button type="submit" variant="primary" disabled={busy||!items.length}>{busy?'Submitting…':['Next: Issue','Review report','Submit report'][step]}</Button>
+        </footer>
+      </section>
+    </form>
+  </>
 }
 function ReportDetails({api,org,admin,report:r,item,onSaved}:{api:DatabaseApi;org:string;admin:boolean;report:EquipmentReport;item?:EquipmentRecord;onSaved:(r:EquipmentReport)=>Promise<void>}){
   const client=useMemo(()=>api.reports(org),[api,org]),[history,setHistory]=useState<EquipmentEvent[]>([]),[historyError,setHistoryError]=useState(''),[historyLoading,setHistoryLoading]=useState(true),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[reload,setReload]=useState(0),commandId=useCommandId(),toast=useToast()
