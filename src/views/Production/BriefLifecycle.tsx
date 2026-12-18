@@ -62,9 +62,9 @@ export default function BriefLifecycle({ brief, own, canReview, canAssign, busy,
     <div className="brief-track-head">
       <h3>{readiness.flagged && <HiOutlineFlag aria-label="Shoot needs attention" />}{review.state === 'stopped' ? review.title : 'Brief progress'}</h3>
       {review.state !== 'stopped' && <span className="brief-track-step">Step {(position < 0 ? stages.length - 1 : position) + 1} of {stages.length}</span>}
-      {emailsOff && <span className="brief-track-flag">Decision email sender disabled</span>}
       <button type="button" className="brief-track-panel" disabled={busy} onClick={onOpenPanel}><HiOutlineChatBubbleLeftRight aria-hidden="true" />{canReview ? 'Activity' : 'Review & activity'}{activityCount > 0 && <span className="brief-track-count">{activityCount}</span>}</button>
     </div>
+    {emailsOff && <Notice compact kind="warning" role="note">Decision email sender disabled</Notice>}
     {readiness.flagged && <Notice kind="warning" role="alert" icon={HiOutlineFlag}><strong>Shoot is within 3 days.</strong> Resolve: {readiness.missing.join(', ')}.</Notice>}
     {review.state === 'stopped' ? <div className="brief-stopped">
       <small>{review.detail}</small>

@@ -114,10 +114,10 @@ export default function Organization({ isAdmin, initialTab = 'members' }: { isAd
     setDialog(null)
   }
 
-  if (!isAdmin) return <main className="organization-page"><h1>Organization administration</h1><p>You must be an admin to preview this organization.</p></main>
+  if (!isAdmin) return <main className="organization-page"><h1>Organization administration</h1><Notice kind="warning">You must be an admin to preview this organization.</Notice></main>
 
   return <main className="organization-page">
-    <div className="org-preview"><span>UI preview</span><p>A fictional organization and users. Changes reset when you refresh the page; no emails, AWS changes, or real permissions.</p></div>
+    <Notice role="note"><strong>UI preview</strong> A fictional organization and users. Changes reset when you refresh the page; no emails, AWS changes, or real permissions.</Notice>
     <header className="org-heading">
       <div><h1>Your organization</h1></div>
     </header>
@@ -186,7 +186,7 @@ export default function Organization({ isAdmin, initialTab = 'members' }: { isAd
         changeMember(dialog.member, { role }, `${dialog.member.name}'s preview role changed to ${role.toLowerCase()}.`)
       }}><p>{dialog.member.name}&apos;s role in {org.name}.</p>
         <label>Organization role<Select name="role" defaultValue={dialog.member.role} data-autofocus><option disabled={soleAdmin(dialog.member)}>Production</option><option disabled={soleAdmin(dialog.member)}>Client Services</option><option>Administrator</option></Select></label>
-        {soleAdmin(dialog.member) && <p className="org-scope-note">{dialog.member.name} is the only active administrator. Make someone else an administrator before changing this role.</p>}
+        {soleAdmin(dialog.member) && <Notice compact kind="warning">{dialog.member.name} is the only active administrator. Make someone else an administrator before changing this role.</Notice>}
         <div className="org-dialog-actions"><button type="button" onClick={() => setDialog(null)}>Cancel</button><button className="org-primary" type="submit">Save role</button></div>
       </form> : <div className="org-dialog-form"><p>{dialog.member.status === 'Invited' ? 'Remove this preview invitation' : dialog.member.status === 'Suspended' ? 'Restore this preview membership' : 'Suspend this preview membership'} for {dialog.member.name} in {org.name}? This does not delete their identity or affect another organization.</p>
         <div className="org-dialog-actions"><button data-autofocus onClick={() => setDialog(null)}>Keep as is</button><button className={dialog.member.status === 'Suspended' ? 'org-primary' : 'org-primary org-danger'} onClick={() => {

@@ -67,3 +67,5 @@
 .ws-confirm-fields input[aria-invalid=true] { border-color: var(--danger); }
 .ws-confirm-fields .ws-field-error { margin: 0; }
 @media (max-width: 767px) { .ws-confirm-fields input { font-size: var(--text-base); } }
+.ws-feedback .ws-feedback-close { z-index:var(--z-raised); }
+.ws-feedback-result .ws-feedback-actions { justify-self:stretch; }

@@ -1,3 +1,4 @@
+import {Notice} from '../../components/workspace/WorkspaceUI'
 import {useEffect,useRef,useState} from 'react'
 import {confirmEmailCode,emailCodeError,sendEmailCode} from '../../auth/emailVerification'
 import WelcomeActions from './WelcomeActions'
@@ -21,7 +22,7 @@ export default function VerifyEmailStep({email,getAccessToken,onVerified,onBack}
         onChange={e=>fill(i,e.target.value)} onPaste={e=>{e.preventDefault();fill(i,e.clipboardData.getData('text'))}}
         onKeyDown={e=>{if(e.key==='Backspace'&&!digit&&i>0)boxes.current[i-1]?.focus()}}/>)}</div>
     </fieldset>
-    {error&&<p className="login-error" id="welcome-code-error" role="alert">{error}</p>}
+    {error&&<Notice compact kind="error" id="welcome-code-error">{error}</Notice>}
     <WelcomeActions primary={busy?'Verifying…':'Verify email'} busy={busy} secondary={<span className="welcome-links">
       <button type="button" className="login-text-action" onClick={onBack}>Back</button>
       <button type="button" className="login-text-action" onClick={()=>{setDigits(Array(length).fill(''));void send()}}>Send another code</button></span>}/>

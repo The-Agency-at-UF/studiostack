@@ -618,3 +618,20 @@ blockquote { hanging-punctuation:first; }
 :is(.equipment-dashboard-alerts,.equipment-alert-list) .ws-notice { width:100%; }
 .equipment-dashboard-alerts .ws-notice h3 { font-size:var(--text-base); font-weight:var(--weight-bold); }
 .equipment-dashboard-alerts .ws-notice-action a.ws-button { text-decoration:none; font-size:var(--text-sm); }
+
+/* Notices inside the sign-in frame, feedback dialog and local preview controls. */
+.welcome-code-join > .ws-notice { grid-column:1 / -1; }
+.session-unavailable > .ws-notice { max-width:100%; }
+.ws-notice .ws-notice-body > h2:first-child {
+  margin:0;
+  font-size:var(--text-base);
+  font-weight:var(--weight-bold);
+  line-height:var(--line-body);
+  color:var(--ink);
+}
+.ws-feedback-result > .ws-notice { margin:0; width:100%; padding:0; border:0; animation:none; }
+.ws-feedback-result .ws-notice .ws-notice-content { align-items:flex-start; }
+.ws-preview-controls:has(> .ws-notice) { padding:0; border:0; background:transparent; }
+.ws-preview-controls > .ws-notice { min-width:0; margin:0; }
+.ws-preview-controls .ws-notice .ws-notice-action { gap:var(--space-4); }
+.ws-preview-controls .ws-notice-action label { min-width:0; max-width:100%; }

@@ -28,11 +28,6 @@
 .administration.workspace-surface { background:var(--surface); }
 .administration.workspace-surface header h1 { font-family:var(--font-ui);font-size:clamp(38px,4vw,58px);font-weight:var(--weight-bold);line-height:.95;letter-spacing:-.055em; }
 @media(max-width:767px){.administration.workspace-surface header h1{font-size:2.25rem}}
-/* The Organization settings page uses the shared Organization header instead of the page header above. */
-.administration.workspace-surface header.org-header { justify-content:flex-start;align-items:center;flex-direction:row;padding-bottom:0; }
-.administration.workspace-surface header.org-header h1 { font-size:var(--text-title);font-weight:var(--weight-bold);line-height:var(--line-heading);letter-spacing:normal; }
-.administration.workspace-surface header.org-header p { margin-top:var(--space-1); }
-.administration .org-header-tabs { margin:var(--space-6) 0; }
 .administration .administration-secondary { background:transparent;color:var(--ink);border:1px solid var(--line-strong); }
 .administration .administration-secondary:hover { background:var(--line); }
 .administration-count { display:inline-block;min-width:22px;margin-left:10px;padding:2px 7px;border-radius:999px;background:var(--accent);color:var(--on-frame);font-size:var(--text-xs);text-align:center;vertical-align:middle; }
@@ -50,16 +45,22 @@
 .administration .administration-logo-pick input { position:absolute; inset:0; opacity:0; cursor:pointer; padding:0; }
 .administration .administration-logo small { flex-basis:100%; color:var(--muted); }
 
-/* Access & settings uses a sticky section menu beside the selected card.
-   workspace-surface hides overflow, which would stop the index sticking; clip keeps the clipping without a scroll container. */
-.workspace-surface.administration-settings-page { overflow:clip; }
-.administration-layout { display:grid; grid-template-columns:216px minmax(0,1fr); gap:var(--space-8); align-items:start; }
-.administration-index { position:sticky; top:var(--space-6); display:grid; gap:2px; }
-.administration-index a { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); min-height:var(--control-height); padding:var(--space-2) var(--space-3); border-radius:var(--radius-control); color:var(--muted); font-size:var(--text-sm); font-weight:var(--weight-medium); text-decoration:none; transition:background var(--motion-fast),color var(--motion-fast); }
-.administration-index a:hover { color:var(--ink); background:var(--surface-tray); }
-.administration-index a[aria-current] { color:var(--ink); background:var(--surface); box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 8%,transparent); }
-.administration-index .administration-count { margin-left:0; }
-.administration-sections { min-width:0; }
+.administration-settings-page header.ws-page-header { padding-bottom:0; align-items:flex-start; }
+.administration-layout .administration-count { margin-left:0; }
+.administration-sections > #general { padding:0; border:0; }
+.administration-profile { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(0,1fr); gap:var(--space-6); align-items:start; }
+.administration-profile .administration-settings { grid-template-columns:minmax(0,1fr); max-width:none; }
+.administration-limit { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:var(--space-3); padding-top:var(--space-5); border-top:1px solid var(--line); }
+.administration-limit small { display:block; margin-top:var(--space-1); }
+.administration-preview { display:flex; align-items:center; flex-direction:column; gap:var(--space-2); text-align:center; overflow-wrap:anywhere; }
+.administration-preview :is(h2,p) { display:flex; align-items:center; gap:var(--space-2); }
+.administration-preview svg { flex:none; }
+.administration-preview h2 { align-self:flex-start; }
+.administration-preview .account-org-logo { width:var(--space-16); height:var(--space-16); margin:var(--space-6) 0 var(--space-2); font-size:var(--text-title); }
+.administration-preview strong { font-size:var(--text-lg); }
+.administration-preview :is(p,small) { color:var(--muted); font-size:var(--text-sm); }
+.administration-preview small { border-top:1px solid var(--line); padding-top:var(--space-5); margin-top:var(--space-5); text-align:left; }
+.administration-sections { min-width:0; container-type:inline-size; }
 .administration-sections > section { scroll-margin-top:var(--space-6); }
 .administration-layout .administration-panel { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-card); box-shadow:var(--shadow-card); padding:var(--space-8); margin:0; }
 .administration-layout header.administration-panel-header { display:block; padding:0 0 var(--space-5); margin:0 0 var(--space-6); border-bottom:1px solid var(--line); }
@@ -141,10 +142,11 @@
 .administration-dirty::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; }
 
 @media(max-width:1023px){
-  .administration-layout { grid-template-columns:minmax(0,1fr); gap:var(--space-4); }
-  .administration-index { position:static; display:flex; flex-wrap:wrap; gap:var(--space-2); }
   /* Clear the fixed mobile top bar when jumping to a section. */
   .administration-sections > section { scroll-margin-top:calc(var(--header-height) + var(--space-4)); }
+}
+@container (max-width: 44rem) {
+  .administration-profile { grid-template-columns:minmax(0,1fr); }
 }
 @media(max-width:767px){
   .administration-layout .administration-panel { padding:var(--space-5); }
@@ -152,7 +154,7 @@
   .administration-settings .administration-logo { flex-wrap:wrap; }
   .administration-form-footer { flex-wrap:wrap; }
 }
-@media(prefers-reduced-motion:reduce){ .administration-index a { transition:none; } }
+
 
 .administration td button + button { margin-left:10px; }
 

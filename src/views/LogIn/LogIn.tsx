@@ -4,7 +4,7 @@ import { roleLabel } from '../../format'
 
 import type {ReactNode} from 'react'
 import Link from 'next/link'
-import { HiOutlineArrowRight, HiOutlineLockClosed, HiOutlineCheckCircle, HiOutlineBuildingOffice2 } from 'react-icons/hi2'
+import { HiOutlineArrowRight, HiOutlineLockClosed, HiOutlineBuildingOffice2 } from 'react-icons/hi2'
 import { FcGoogle } from 'react-icons/fc'
 import { SiApple } from 'react-icons/si'
 import type { ApiOrganization } from '../../types/database-api'
@@ -43,7 +43,7 @@ export default function LogIn({ onSignIn, onSignOut, providers = [], busy = fals
         <h1 id="login-title">{authenticated ? 'You’re signed in.' : accessHeading??'Welcome back.'}</h1>
         <p className="login-description">{authenticated ? label : accessDescription??'Sign in to access your organization’s workspace.'}</p>
         {authenticated ? <>
-          <div className="login-connected"><HiOutlineCheckCircle aria-hidden="true" /><span>Account connected securely</span></div>
+          <Notice compact kind="success">Account connected securely</Notice>
           {organizations.length>0&&<div className="login-memberships">
             <h2>Your organizations</h2>
             {(()=>{const current=organizations.find(org=>org.id===selectedOrganizationId)??organizations[0];return <p className="login-workspace-current">{current.name} ({roleLabel(current.role)})</p>})()}
@@ -74,7 +74,7 @@ export default function LogIn({ onSignIn, onSignOut, providers = [], busy = fals
           {accountSignIn??<><button type="button" className="login-primary" onClick={() => void onSignIn()} disabled={busy || !configured}>
             {busy ? <><span className="login-spinner" aria-hidden="true" />Connecting securely…</> : <>Continue to sign in <HiOutlineArrowRight aria-hidden="true" /></>}
           </button>
-          {!configured && <p className="login-inline-note">Sign-in is not configured for this website address yet.</p>}
+          {!configured && <Notice compact kind="warning">Sign-in is not configured for this website address yet.</Notice>}
           {error && <Notice kind="error">{error}</Notice>}
           {busy && <p className="login-security-note" role="status">Connecting to secure sign-in. Please wait.</p>}
           <p className="login-password-note"><HiOutlineLockClosed aria-hidden="true" />Your password stays with the sign-in provider.</p></>}

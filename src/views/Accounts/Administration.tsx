@@ -8,7 +8,7 @@ import {authConfiguration} from '../../auth/cognito'
 import {useAppSession} from '../../context/AppSessionContext'
 import type {ApiPage} from '../../types/database-api'
 import type {JoinCode,OrganizationInvitation,OrganizationSettings,OrganizationActivity,PendingAccessRequest,WorkspaceDomain} from '../../types/accounts'
-import {Notice,Button,FieldError,Skeleton,LoadError} from '../../components/workspace/WorkspaceUI'
+import {PageHeader,Notice,Button,FieldError,Skeleton,LoadError} from '../../components/workspace/WorkspaceUI'
 import {firstProblem,invalidProps,isBlank,notWholeNumber,type FieldProblem} from '../../components/workspace/fieldCheck'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import {useUnsavedGuard} from '../../components/workspace/useUnsavedGuard'
@@ -18,7 +18,8 @@ import {useToast} from '../../components/workspace/Toast'
 import JoinMethods,{AccessRequests,ConfirmChange,settled,type AdminLists,type PendingConfirm,type Run} from './JoinMethods'
 import {uploadOrganizationPhoto} from '../../api/privatePhotos'
 import {OrganizationLogo} from '../Account/Account'
-import OrganizationHeader from '../Organization/OrganizationHeader'
+import {TabPill} from '../../components/workspace/TabPill'
+import {HiOutlineMagnifyingGlass,HiOutlineMapPin} from 'react-icons/hi2'
 import CheckInAreaForm from './CheckInArea'
 import { dateLabel, roleLabel } from '../../format'
 /** What each administration change says once it is saved, keyed by the prefix of its request key. */
@@ -81,22 +82,31 @@ export default function Administration() {
     window.addEventListener('hashchange',update)
     return()=>window.removeEventListener('hashchange',update)
   },[])
+  const tabs=useRef<HTMLElement>(null)
+  useEffect(()=>{
+    const bar=tabs.current
+    const active=bar?.querySelector<HTMLElement>('[aria-current="page"]')
+    if(!bar||!active)return
+    // Keep deep links and browser history visible without scrolling the page.
+    if(active.offsetLeft<bar.scrollLeft||active.offsetLeft+active.offsetWidth>bar.scrollLeft+bar.clientWidth)
+      bar.scrollLeft=active.offsetLeft-(bar.clientWidth-active.offsetWidth)/2
+  },[current,ready])
   const waiting=requests.length+invitations.filter(i=>i.status==='pending'&&Date.parse(i.expiresAt)>Date.now()).length
   const events=[...activity].sort((a,b)=>b.createdAt.localeCompare(a.createdAt))
   const activityPage=usePagination(events,[org])
   const invitationPage=usePagination(invitations,[org])
   return <main className="administration administration-settings-page workspace-surface">
-    <OrganizationHeader settings={settings} active="settings"/>
+    <PageHeader title="Organization settings"/>
     <ConfirmChange pending={pending} onDone={()=>setPending(null)}/>
     {error&&(!settings&&!loading?<LoadError what="Organization settings" message={error} onRetry={()=>setAttempt(n=>n+1)}/>:<Notice compact kind="error">{error}</Notice>)}{loading&&<Skeleton label="Loading organization…" variant="row" count={4}/>}
     {!loading&&settings&&!admin&&<p>Only organization owners and administrators can manage the organization.</p>}
     {ready&&<div className="administration-layout">
-      <nav className="administration-index" aria-label="Settings sections">
-        {SECTIONS.map(s=><a key={s.id} href={`#${s.id}`} aria-current={current===s.id?'location':undefined}>{s.label}{s.id==='invitations'&&waiting>0&&<><span className="administration-count" aria-hidden="true">{waiting}</span><span className="ws-sr-only">, {waiting} pending</span></>}</a>)}
+      <nav ref={tabs} className="ws-pill-tabs" aria-label="Settings sections">
+        <TabPill id="settings-sections"/>
+        {SECTIONS.map(s=><a key={s.id} href={`#${s.id}`} aria-current={current===s.id?'page':undefined}>{s.label}{s.id==='invitations'&&waiting>0&&<><span className="administration-count" aria-hidden="true">{waiting}</span><span className="ws-sr-only">, {waiting} pending</span></>}</a>)}
       </nav>
       <div className="administration-sections">
-        <section id="general" className="administration-panel" aria-labelledby="general-title" hidden={current!=='general'}>
-          <header className="administration-panel-header"><h2 id="general-title">General</h2></header>
+        <section id="general" aria-label="General" hidden={current!=='general'}>
           <SettingsForm key={settings.version} settings={settings} busy={busy} run={run} logoUrl={session.organizations?.find(o=>o.id===org)?.logoUrl??null} uploadLogo={async file=>{if(!database||!org)throw new Error('Sign in to upload a logo');return (await uploadOrganizationPhoto(file,org,database)).photoId}}/>
           <p className="administration-hint">Production Leads and Executive Leadership Team members are chosen in <Link href="/production/">Production</Link> → Production roles.</p>
         </section>
@@ -134,6 +144,8 @@ function SettingsForm({settings,busy,run,logoUrl,uploadLogo}:{settings:Organizat
   // undefined keeps the saved logo, null removes it, a File replaces it on save.
   const [logo,setLogo]=useState<File|null|undefined>(undefined),[preview,setPreview]=useState<string|null>(null),[edited,setEdited]=useState(false)
   useEffect(()=>{if(!logo){setPreview(null);return}const url=URL.createObjectURL(logo);setPreview(url);return()=>URL.revokeObjectURL(url)},[logo])
+  const [name,setName]=useState(settings.name)
+  const [location,setLocation]=useState(settings.location??'')
   const shownLogo=logo===null?null:preview??(settings.logoPhotoId?logoUrl:null)
   const dirty=edited||logo!==undefined
   const form=useRef<HTMLFormElement>(null)
@@ -143,30 +155,50 @@ function SettingsForm({settings,busy,run,logoUrl,uploadLogo}:{settings:Organizat
   // Mistakes show under their field, not in a browser bubble.
   const [problem,setProblem]=useState<FieldProblem<'name'|'days'>|null>(null)
   const error=(field:'name'|'days')=>problem?.field===field&&<FieldError id={`settings-${field}-error`}>{problem.message}</FieldError>
-  return <>{leave&&<ConfirmDialog title="Discard unsaved settings?" description="Your changes to the organization’s name, location, reservation limit or logo haven’t been saved." confirmLabel="Discard changes" cancelLabel="Keep editing" onCancel={()=>setLeave(null)} onConfirm={()=>{const go=leave;setLeave(null);form.current?.reset();go()}}/>}<form ref={form} className="administration-settings" noValidate onInput={()=>{setEdited(true);setProblem(null)}} onReset={()=>{setEdited(false);setLogo(undefined);setProblem(null)}} onSubmit={e=>{e.preventDefault()
+  return <>{leave&&<ConfirmDialog title="Discard unsaved settings?" description="Your changes to the organization’s name, location, reservation limit or logo haven’t been saved." confirmLabel="Discard changes" cancelLabel="Keep editing" onCancel={()=>setLeave(null)} onConfirm={()=>{const go=leave;setLeave(null);form.current?.reset();go()}}/>}<form ref={form} className="administration-profile" noValidate onInput={()=>{setEdited(true);setProblem(null)}} onReset={()=>{setName(settings.name);setLocation(settings.location??'');setEdited(false);setLogo(undefined);setProblem(null)}} onSubmit={e=>{e.preventDefault()
     const found=firstProblem(e.currentTarget,[
       {field:'name',fails:isBlank,message:'Enter an organization name.'},
       {field:'days',fails:notWholeNumber(1,90),message:'Maximum reservation days must be a whole number from 1 to 90.'},
     ]);setProblem(found);if(found)return
     const f=new FormData(e.currentTarget),value={name:String(f.get('name')),reservationDays:Number(f.get('days')),location:String(f.get('location')).trim()||null,version:settings.version},file=logo
     void run(JSON.stringify({...value,logo:file===undefined?'keep':file&&[file.name,file.size,file.lastModified]}),async(c,requestId)=>c.saveSettings({...value,...(file===undefined?{}:{logoPhotoId:file?await uploadLogo(file):null}),requestId}))}}>
-    <fieldset className="administration-logo"><legend>Organization logo</legend>
-      <OrganizationLogo organization={{name:settings.name,logoUrl:shownLogo}}/>
-      <div className="administration-logo-controls">
-        <div className="administration-actions">
-          <label className="administration-logo-pick">{shownLogo?'Replace logo':'Upload logo'}<input type="file" accept="image/*,.heic,.heif,.avif" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)setLogo(file);e.target.value=''}}/></label>
-          {shownLogo&&<Button type="button" variant="quiet" className="administration-quiet administration-danger" disabled={busy} onClick={()=>setLogo(null)}>Remove logo</Button>}
+    <div className="administration-panel">
+      <header className="administration-panel-header"><h2>Organization profile</h2></header>
+      <div className="administration-settings">
+        <fieldset className="administration-logo"><legend>Organization logo</legend>
+          <OrganizationLogo organization={{name,logoUrl:shownLogo}}/>
+          <div className="administration-logo-controls">
+            <div className="administration-actions">
+              <label className="administration-logo-pick">{shownLogo?'Replace logo':'Upload logo'}<input type="file" accept="image/*,.heic,.heif,.avif" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)setLogo(file);e.target.value=''}}/></label>
+              {shownLogo&&<Button type="button" variant="quiet" className="administration-quiet administration-danger" disabled={busy} onClick={()=>setLogo(null)}>Remove logo</Button>}
+            </div>
+            <small>{logo===undefined?'A square image works best. Members see it next to the organization name.':logo?'New logo selected. Save settings to apply it.':'The logo will be removed when you save settings.'}</small>
+          </div>
+        </fieldset>
+        <div className="administration-field"><label>Organization name<input name="name" maxLength={120} value={name} onChange={e=>setName(e.target.value)} required {...invalidProps(problem,'name','settings')}/></label>{error('name')}</div>
+        <label>Location<input name="location" maxLength={80} value={location} onChange={e=>setLocation(e.target.value)} placeholder="Gainesville"/></label>
+        <div className="administration-field">
+          <div className="administration-limit">
+            <div><label htmlFor="reservation-days">Maximum reservation days</label>
+              <small className="administration-field-hint">Limit each equipment reservation to 1–90 days.</small>
+            </div>
+            <span className="administration-days"><input id="reservation-days" name="days" type="number" inputMode="numeric" min={1} max={90} step={1} defaultValue={settings.reservationDays} required {...invalidProps(problem,'days','settings')}/><span aria-hidden="true">days</span></span>
+          </div>
+          {error('days')}
         </div>
-        <small>{logo===undefined?'A square image works best. Members see it next to the organization name.':logo?'New logo selected. Save settings to apply it.':'The logo will be removed when you save settings.'}</small>
+        <div className="administration-form-footer">
+          {dirty&&<span className="administration-dirty">Unsaved changes</span>}
+          <Button type="reset" disabled={busy||!dirty}>Discard</Button>
+          <Button type="submit" variant="primary" disabled={busy}>Save settings</Button>
+        </div>
       </div>
-    </fieldset>
-    <div className="administration-field"><label>Organization name<input name="name" maxLength={120} defaultValue={settings.name} required {...invalidProps(problem,'name','settings')}/></label>{error('name')}</div>
-    <label>Location<input name="location" maxLength={80} defaultValue={settings.location??''} placeholder="Gainesville"/><small className="administration-field-hint">Shown under your name when people search for organizations.</small></label>
-    <div className="administration-field"><label>Maximum reservation days<span className="administration-days"><input name="days" type="number" inputMode="numeric" min={1} max={90} step={1} defaultValue={settings.reservationDays} required {...invalidProps(problem,'days','settings')}/><span aria-hidden="true">days</span></span></label>{error('days')}</div>
-    <div className="administration-form-footer">
-      {dirty&&<span className="administration-dirty">Unsaved changes</span>}
-      <Button type="reset" disabled={busy||!dirty}>Discard</Button>
-      <Button type="submit" variant="primary" disabled={busy}>Save settings</Button>
     </div>
+    <aside className="administration-panel administration-preview" aria-labelledby="search-preview-title">
+      <h2 id="search-preview-title"><HiOutlineMagnifyingGlass aria-hidden="true"/>Search preview</h2>
+      <OrganizationLogo organization={{name,logoUrl:shownLogo}}/>
+      <strong>{name.trim()||'Organization name'}</strong>
+      {location.trim()&&<p><HiOutlineMapPin aria-hidden="true"/>{location.trim()}</p>}
+      <small>This is how your organization will appear in search results.</small>
+    </aside>
   </form></>
 }

@@ -62,7 +62,7 @@ function ProductionQueueWorkspace({ client, org, identity, preview }: { client: 
     return softHoldsFor(b).some(h=>h.endsAt>=today)
   }).sort((a, b) => (a.shootStartsAt || softHoldsFor(a)[0]?.startsAt || '').localeCompare(b.shootStartsAt || softHoldsFor(b)[0]?.startsAt || '')) ?? []
   return <div className="ws-production-overview">
-    {preview && <p className="ws-preview-note">Example production records</p>}
+    {preview && <Notice compact role="note">Example production records</Notice>}
     {error && <Notice kind="error"><span>Production: {error}</span><Button disabled={loading} onClick={() => void refresh()}>{loading ? 'Retrying…' : 'Retry production'}</Button></Notice>}
     {loading && !snapshot && <Skeleton label="Loading production queues…" variant="row" count={3} />}
     {snapshot && <div className="ws-queue-columns ws-stagger">

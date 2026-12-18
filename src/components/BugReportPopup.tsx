@@ -7,7 +7,7 @@ import {createDatabaseApiClient,DatabaseApiClientError} from '../api/database';
 import {errorText} from '../api/errorText';
 import {authConfiguration} from '../auth/cognito';
 import type {ApiBugReport,FeedbackKind} from '../types/database-api';
-import { HiOutlineBugAnt, HiOutlineLightBulb, HiOutlineXMark, HiOutlineCheckCircle, HiOutlineExclamationCircle } from "react-icons/hi2";
+import { HiOutlineBugAnt, HiOutlineLightBulb, HiOutlineXMark } from "react-icons/hi2";
 import {createPreviewDatabaseApi} from '../preview/database';
 import { db, collection, addDoc, serverTimestamp } from '../data/localStore';
 import { dateLabel } from '../format'
@@ -120,14 +120,10 @@ function BugReportPopup({ userEmail, open, onOpenChange, kind = 'bug', showTrigg
           <button type="submit" className="ws-confirm-primary" disabled={isSubmitting}>{isSubmitting ? "Submitting…" : text.submit}</button>
         </div>
       </form> : <div className="ws-feedback-result">
-        {submitted ? <>
-          <HiOutlineCheckCircle aria-hidden="true" className="ws-feedback-icon is-success" />
-          <h2 id={`${fieldId}-heading`} role="status" tabIndex={-1} ref={resultHeading}>{text.success}</h2>
-          <p>{session.mode === 'authenticated' ? text.thanks : text.previewThanks}</p>
-        </> : <>
-          <HiOutlineExclamationCircle aria-hidden="true" className="ws-feedback-icon is-error" />
-          <div role="alert"><h2 id={`${fieldId}-heading`} tabIndex={-1} ref={resultHeading}>Submission failed</h2><p>{error}</p></div>
-        </>}
+        <Notice kind={submitted ? 'success' : 'error'}>
+          <h2 id={`${fieldId}-heading`} tabIndex={-1} ref={resultHeading}>{submitted ? text.success : 'Submission failed'}</h2>
+          <p>{submitted ? (session.mode === 'authenticated' ? text.thanks : text.previewThanks) : error}</p>
+        </Notice>
         <div className="ws-confirm-actions ws-feedback-actions">
           {!submitted && <button type="button" className="ws-confirm-primary" onClick={() => setError(null)}>Try again</button>}
           <button type="button" onClick={close}>Close</button>

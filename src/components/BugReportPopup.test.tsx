@@ -31,6 +31,7 @@ it('starts a fresh form after closing a submitted report',async()=>{
  await user.click(screen.getByRole('button',{name:'Report a bug'}))
  await user.type(screen.getByLabelText(/^Title/),'Broken');await user.type(screen.getByLabelText(/^Description/),'Details');await user.click(screen.getByRole('button',{name:'Submit report'}))
  expect(await screen.findByText('Report submitted')).toHaveFocus()
+ expect(screen.getByRole('status')).toHaveClass('ws-notice-success')
  await user.click(screen.getByRole('button',{name:'Close dialog'}))
  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
  await user.click(screen.getByRole('button',{name:'Report a bug'}))

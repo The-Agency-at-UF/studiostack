@@ -48,6 +48,7 @@ describe('StudioStack sign-in', () => {
   })
   it('disables sign-in when hosting auth is not configured', () => {
     render(<LogIn onSignIn={vi.fn()} configured={false} />)
+    expect(screen.getByText(/Sign-in is not configured/).closest('[role="status"]')).toHaveClass('ws-notice-warning')
     expect(screen.getByRole('button', { name: 'Continue to sign in' })).toBeDisabled()
   })
   it('explains missing organization access without granting admin rights', () => {

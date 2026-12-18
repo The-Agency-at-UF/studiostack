@@ -1,5 +1,7 @@
 'use client'
 import {useState} from 'react'
+import {HiOutlineClipboardDocument,HiOutlineGlobeAlt,HiOutlineKey,HiOutlinePlus,HiOutlineTrash} from 'react-icons/hi2'
+import './JoinMethods.css'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import type {AccountClient} from '../../api/accounts'
 import type {JoinCode,PendingAccessRequest,WorkspaceDomain} from '../../types/accounts'
@@ -49,9 +51,9 @@ export default function JoinMethods({owner,busy,run,codes,domains}:{owner:boolea
   const invalid=(field:Field)=>invalidProps(fieldError,field,'join')
   const open=(form:'code'|'domain'|null)=>{setFieldError(null);setAdding(form)}
   const check=(form:HTMLFormElement,rules:FieldRule<Field>[])=>{const problem=firstProblem(form,rules);setFieldError(problem);return !problem}
-  // The main code is the one reusable code whose value the server keeps; it is replaced from People, never revoked here.
-  const main=codes.find(c=>c.code&&!c.revokedAt)
-  const active=codes.filter(c=>!c.code&&!c.revokedAt&&(!c.expiresAt||Date.parse(c.expiresAt)>Date.now()))
+  // Only reusable codes can be read again. Keep them first in the same list.
+  const active=codes.filter(c=>!c.revokedAt&&(!c.expiresAt||Date.parse(c.expiresAt)>Date.now()))
+    .sort((a,b)=>Number(Boolean(b.code))-Number(Boolean(a.code)))
   const copyFailed=()=>toast.error('Copy failed. Select the code and copy it manually.',{id:'join-code-copy'})
   const copy=(code:string)=>{if(!navigator.clipboard)return copyFailed();void navigator.clipboard.writeText(code).then(()=>{setCopied(code);toast.success('Join code copied.',{id:'join-code-copy'})},copyFailed)}
   const revokeCode=(c:JoinCode)=>run(`revoke-code:${c.id}:${c.version}`,(cl,requestId)=>cl.revokeJoinCode(c.id,{version:c.version,requestId}),{
@@ -81,26 +83,66 @@ export default function JoinMethods({owner,busy,run,codes,domains}:{owner:boolea
     const f=new FormData(form),input={domain:String(f.get('domain')),autoJoin:f.get('mode')==='auto'}
     if(await run(JSON.stringify({domain:input}),(c,requestId)=>c.addDomain({...input,requestId}))!==undefined)setAdding(null)
   }
-  return <>
+  return <div className="join-methods">
     <ConfirmChange pending={pending} onDone={()=>setPending(null)}/>
-    {owner&&<div className="administration-group"><h3>Email domains</h3>
-      <p className="administration-lede">People with a verified address on these domains can find and join you. Add a domain your own verified email uses; public email providers can’t be added.</p>
-      {domains.length>0&&<ul className="administration-list">{domains.map(d=><li key={d.domain}><div><strong>{d.domain}</strong><span>{d.autoJoin?'Verified accounts choose a role and join directly':'Verified accounts request access'}</span></div><div className="administration-actions"><Button disabled={busy} onClick={()=>void run(`domain:${d.domain}:${d.version}`,(c,requestId)=>c.updateDomain(d.domain,{autoJoin:!d.autoJoin,version:d.version,requestId}),{apply:l=>({...l,domains:l.domains.map(v=>v.domain===d.domain?{...v,autoJoin:!d.autoJoin}:v)}),settle:(l,saved)=>({...l,domains:settled(l.domains,'domain',saved)})})}>{d.autoJoin?'Require requests':'Allow direct join'}</Button><Button variant="quiet" className="administration-quiet administration-danger" disabled={busy} onClick={()=>setPending({title:'Remove this email domain?',subject:d.domain,description:`People with @${d.domain} addresses can no longer find or join this organization on their own. Members who already joined keep access.`,confirmLabel:'Remove domain',returnFocus:()=>document.getElementById('joining-title'),go:()=>void run(`remove-domain:${d.domain}:${d.version}`,(c,requestId)=>c.removeDomain(d.domain,{version:d.version,requestId}),{apply:l=>({...l,domains:l.domains.filter(v=>v.domain!==d.domain)})})})}>Remove {d.domain}</Button></div></li>)}</ul>}
-      {adding==='domain'
-        ?<form className="administration-form administration-inline-form" noValidate onInput={()=>setFieldError(null)} onSubmit={e=>{e.preventDefault();void addDomain(e.currentTarget)}}><label>Email domain<input name="domain" maxLength={253} placeholder="studio.example.edu" required autoFocus {...invalid('domain')}/></label><label>People with this email<Select name="mode"><option value="auto">Join directly</option><option value="request">Request access</option></Select></label><div className="administration-actions"><Button type="submit" disabled={busy}>Add domain</Button><Button type="button" variant="quiet" className="administration-quiet" onClick={()=>open(null)}>Cancel</Button></div>{fieldError&&<FieldError id={`join-${fieldError.field}-error`}>{fieldError.message}</FieldError>}</form>
-        :<div className={domains.length?'administration-add':'administration-empty'}>{!domains.length&&<span>No domains yet.</span>}<Button type="button" disabled={busy} onClick={()=>open('domain')}>Add a domain</Button></div>}
+    {owner&&<div className="join-card">
+      <div className="join-heading">
+        <h3><HiOutlineGlobeAlt aria-hidden/>Email domains</h3>
+        {adding!=='domain'&&<Button variant="quiet" className="administration-quiet" disabled={busy} onClick={()=>open('domain')}><HiOutlinePlus aria-hidden/>Add domain</Button>}
+      </div>
+      <p>People can find this workspace with a verified email address from a listed domain.</p>
+      {adding==='domain'&&<>
+        <p>Use the domain of your verified email. Public email providers aren’t eligible.</p>
+        <form className="administration-form administration-inline-form" noValidate onInput={()=>setFieldError(null)} onSubmit={e=>{e.preventDefault();void addDomain(e.currentTarget)}}><label>Email domain<input name="domain" maxLength={253} placeholder="studio.example.edu" required autoFocus {...invalid('domain')}/></label><label>People with this email<Select name="mode"><option value="auto">Join directly</option><option value="request">Request access</option></Select></label><div className="administration-actions"><Button type="submit" disabled={busy}>Add domain</Button><Button type="button" variant="quiet" className="administration-quiet" onClick={()=>open(null)}>Cancel</Button></div>{fieldError&&<FieldError id={`join-${fieldError.field}-error`}>{fieldError.message}</FieldError>}</form>
+      </>}
+      {domains.length===0&&adding!=='domain'&&<p className="administration-empty">No domains yet.</p>}
+      <ul className="join-list">{domains.map(d=><li key={d.domain}>
+        <div className="join-row join-domain">
+          <div><span>Allowed domain</span><strong>{d.domain}</strong><p>Verified email required</p></div>
+          <Button variant="quiet" className="join-remove" disabled={busy} aria-label={`Remove ${d.domain}`} title="Remove domain" onClick={()=>setPending({
+            title:'Remove this email domain?',subject:d.domain,
+            description:`People with @${d.domain} addresses can no longer find or join this organization on their own. Members who already joined keep access.`,
+            confirmLabel:'Remove domain',returnFocus:()=>document.getElementById('joining-title'),
+            go:()=>void run(`remove-domain:${d.domain}:${d.version}`,(c,requestId)=>c.removeDomain(d.domain,{version:d.version,requestId}),{apply:l=>({...l,domains:l.domains.filter(v=>v.domain!==d.domain)})})
+          })}><HiOutlineTrash aria-hidden/></Button>
+        </div>
+        <div className="join-row">
+          <div><strong>Require approval</strong><p id={`join-rule-${d.domain}`}>{d.autoJoin?'Members choose a role and join directly.':'An admin must approve each request.'}</p></div>
+          <Button variant="quiet" className="join-toggle" disabled={busy} aria-pressed={!d.autoJoin}
+            aria-label={d.autoJoin?'Require requests':'Allow direct join'} aria-describedby={`join-rule-${d.domain}`}
+            onClick={()=>void run(`domain:${d.domain}:${d.version}`,(c,requestId)=>c.updateDomain(d.domain,{autoJoin:!d.autoJoin,version:d.version,requestId}),{
+              apply:l=>({...l,domains:l.domains.map(v=>v.domain===d.domain?{...v,autoJoin:!d.autoJoin}:v)}),
+              settle:(l,saved)=>({...l,domains:settled(l.domains,'domain',saved)})
+            })}><span aria-hidden/></Button>
+        </div>
+      </li>)}</ul>
     </div>}
-    <div className="administration-group"><h3>Join codes</h3>
-      <p className="administration-lede">Anyone with a code and a verified email can join as Production or Client Services. The main code never expires and is always shown here and on People. Extra codes can have a use limit or an expiry date, and are shown once when you create them.</p>
+    <div className="join-card">
+      <div className="join-heading">
+        <h3><HiOutlineKey aria-hidden/>Join codes</h3>
+        {adding!=='code'&&<Button variant="quiet" className="administration-quiet" disabled={busy} onClick={()=>{setShown(null);setReplayed(null);open('code')}}><HiOutlinePlus aria-hidden/>New join code</Button>}
+      </div>
+      <p>Anyone with a code and a verified email can join as Production or Client Services.</p>
+      {adding==='code'&&<>
+        <p>Copy the new code when it appears. It’s only shown once.</p>
+        <form className="administration-form administration-inline-form" noValidate onInput={()=>setFieldError(null)} onSubmit={e=>{e.preventDefault();void createCode(e.currentTarget)}}><label>Code label<input name="label" maxLength={80} placeholder="Spring crew" required autoFocus {...invalid('label')}/></label><label>Maximum uses<input name="uses" type="number" inputMode="numeric" min={1} max={10000} step={1} placeholder="Unlimited" {...invalid('uses')}/></label><label>Expires after (days)<input name="days" type="number" inputMode="numeric" min={1} max={365} step={1} placeholder="Never" {...invalid('days')}/></label><div className="administration-actions"><Button type="submit" disabled={busy}>Create join code</Button><Button type="button" variant="quiet" className="administration-quiet" onClick={()=>open(null)}>Cancel</Button></div>{fieldError&&<FieldError id={`join-${fieldError.field}-error`}>{fieldError.message}</FieldError>}</form>
+      </>}
       {replayed&&<Notice kind="warning" action={<Button variant="danger" disabled={busy} onClick={()=>void replaceCode(codes.find(c=>c.id===replayed.id)??replayed)}>Revoke and replace {replayed.label}</Button>}>The code for {replayed.label} was created earlier. Its value can only be shown once.</Notice>}
       {shown&&<Notice kind="success" action={<Button onClick={()=>copy(shown.code)}>{copied===shown.code?'Copied':'Copy code'}</Button>}><strong>New code: {shown.label}</strong><code>{shown.code}</code>Copy it now. This code is not shown again.</Notice>}
-      {(main||active.length>0)&&<ul className="administration-list">
-        {main&&<li key={main.id}><div><strong>Main code <code className="administration-code-value">{main.code}</code></strong><span>{main.uses} used. No use limit or expiry. Replace it from People.</span></div><Button type="button" onClick={()=>copy(main.code!)}>{copied===main.code?'Copied':'Copy code'}</Button></li>}
-        {active.map(c=><li key={c.id}><div><strong>{c.label}</strong><span>{c.uses}{c.maxUses?` of ${c.maxUses}`:''} used{c.expiresAt?`, expires ${dateLabel(c.expiresAt)}`:''}</span></div><Button variant="quiet" className="administration-quiet administration-danger" disabled={busy} onClick={()=>setPending({title:'Revoke this join code?',subject:c.label,description:`${c.uses} ${c.uses===1?'person has':'people have'} used it. It stops working now; anyone who already joined keeps access.`,confirmLabel:'Revoke join code',returnFocus:()=>document.getElementById('joining-title'),go:()=>void revokeCode(c)})}>Revoke {c.label}</Button></li>)}
-      </ul>}
-      {adding==='code'
-        ?<form className="administration-form administration-inline-form" noValidate onInput={()=>setFieldError(null)} onSubmit={e=>{e.preventDefault();void createCode(e.currentTarget)}}><label>Code label<input name="label" maxLength={80} placeholder="Spring crew" required autoFocus {...invalid('label')}/></label><label>Maximum uses<input name="uses" type="number" inputMode="numeric" min={1} max={10000} step={1} placeholder="Unlimited" {...invalid('uses')}/></label><label>Expires after (days)<input name="days" type="number" inputMode="numeric" min={1} max={365} step={1} placeholder="Never" {...invalid('days')}/></label><div className="administration-actions"><Button type="submit" disabled={busy}>Create join code</Button><Button type="button" variant="quiet" className="administration-quiet" onClick={()=>open(null)}>Cancel</Button></div>{fieldError&&<FieldError id={`join-${fieldError.field}-error`}>{fieldError.message}</FieldError>}</form>
-        :<div className={main||active.length?'administration-add':'administration-empty'}>{!main&&!active.length&&<span>No active join codes.</span>}<Button type="button" disabled={busy} onClick={()=>{setShown(null);setReplayed(null);open('code')}}>New join code</Button></div>}
+      {active.length===0&&adding!=='code'&&<p className="administration-empty">No active join codes.</p>}
+      <ul className="join-list">{active.map(c=><li key={c.id} className="join-row">
+        <div>
+          <strong>{c.code?'General access':c.label}</strong>
+          {c.code&&<code>{c.code}</code>}
+          <p>{c.uses}{c.maxUses?` of ${c.maxUses}`:''} used. {!c.maxUses&&!c.expiresAt?'No use limit or expiry.':c.expiresAt?`Expires ${dateLabel(c.expiresAt)}.`:'Never expires.'}</p>
+        </div>
+        {c.code
+          ?<Button variant="primary" className="join-copy" onClick={()=>copy(c.code!)}><HiOutlineClipboardDocument aria-hidden/><span>{copied===c.code?'Copied':'Copy code'}</span></Button>
+          :<Button variant="quiet" className="join-remove" disabled={busy} aria-label={`Revoke ${c.label}`} title="Revoke join code" onClick={()=>setPending({
+            title:'Revoke this join code?',subject:c.label,description:`${c.uses} ${c.uses===1?'person has':'people have'} used it. It stops working now; anyone who already joined keeps access.`,
+            confirmLabel:'Revoke join code',returnFocus:()=>document.getElementById('joining-title'),go:()=>void revokeCode(c)
+          })}><HiOutlineTrash aria-hidden/></Button>}
+      </li>)}</ul>
     </div>
-  </>
+  </div>
 }

@@ -341,11 +341,10 @@ export default function Production({ view = 'workspace' }: { view?: 'workspace' 
     <div className="production-feedback">{error && <Notice kind="error" role="alert" action={<Button disabled={busy} onClick={reload}>Reload</Button>}>{error}</Notice>}</div>
     <div className="production-view-panel" {...(calendarPage ? {} : tabPanelProps('Production views', tab))}>
     {loading ? <Skeleton label="Loading production workspace…" variant="row" count={5} /> : !api ? null : !access ? (
-      <div className="production-empty">
+      <Notice kind="error" role="note" action={<Button disabled={busy} onClick={() => void retryWorkspace()}>Retry loading workspace</Button>}>
         <h2>Production workspace unavailable</h2>
         <p>The production workspace could not be loaded. Check your connection or try again.</p>
-        <button className="production-primary" disabled={busy} onClick={() => void retryWorkspace()}>Retry loading workspace</button>
-      </div>
+      </Notice>
     ) : tab === 'ideas' ? <IdeaBoard key={organizationId+person} api={api} access={access} clients={clients} onBrief={idea=>{setTab('briefs');void run(async c=>{
       const data={...emptyBrief(),projectName:idea.title,clientAccountId:idea.clientAccountId,client:clients.find(c=>c.id===idea.clientAccountId)?.name??'',fields:{...emptyBrief().fields,concept:idea.pitch}}
       const request=await pendingRequest(JSON.stringify([organizationId,access.userId,idea.id,idea.version,data]))

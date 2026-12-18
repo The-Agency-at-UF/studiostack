@@ -243,9 +243,9 @@ export default function BriefSteps({
                   ))}
                 </ul>
               </>
-            ) : <p><strong>Required details are complete.</strong></p>}
-            {dirty && !attempted && <p>Save the draft before submitting.</p>}
-            {!canSubmit && <p id="brief-submit-owner"><strong>Only the person who created this brief can submit it.</strong></p>}
+            ) : <Notice compact kind="success" role="note">Required details are complete.</Notice>}
+            {dirty && !attempted && <Notice compact kind="warning" role="note">Save the draft before submitting.</Notice>}
+            {!canSubmit && <Notice compact kind="warning" role="note" id="brief-submit-owner">Only the person who created this brief can submit it.</Notice>}
             <p>Shoot dates are confirmed when Production approves the brief.</p>
             {reviewNotes}
           </div>

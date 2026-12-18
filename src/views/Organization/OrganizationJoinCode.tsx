@@ -51,7 +51,7 @@ export default function OrganizationJoinCode({ api, name }: { api: AccountClient
         <Button onClick={() => void copy()}>{copied ? 'Copied' : 'Copy code'}</Button>
         <Button disabled={busy} onClick={() => setConfirm(true)}>Replace code</Button>
       </div> : <Button variant="primary" disabled={busy || loadFailed} onClick={() => void create()}>{busy ? 'Creating…' : 'Create reusable code'}</Button>)}
-      <p className="org-directory-join-help">Anyone with this code and a verified email can join {name} as Production or Client Services. It stays valid until replaced. Codes with a use limit or expiry are in Access & settings.</p>
+      <p className="org-directory-join-help">Anyone with this code and a verified email can join {name} as Production or Client Services. It stays valid until replaced. Codes with a use limit or expiry are in Settings → How people join.</p>
     </div>
     {error && <Notice kind="error">{error}</Notice>}
     {confirm && <div className="org-directory-code-confirm"><p>Replacing this code stops the old code from working. Existing members keep their access.</p>

@@ -9,7 +9,7 @@ import { createDatabaseApiClient, DatabaseApiClientError } from '../../api/datab
 import { authConfiguration } from '../../auth/cognito'
 import { useAppSession } from '../../context/AppSessionContext'
 import { DetailPanel, EmptyState, Notice, Select, Skeleton, StatusLabel, TableRegion, Button, Field, FieldError } from '../../components/workspace/WorkspaceUI'
-import { isBlank, notEmail } from '../../components/workspace/fieldCheck'
+import { notEmail } from '../../components/workspace/fieldCheck'
 import { Pagination } from '../../components/workspace/Pagination'
 import { usePagination } from '../../components/workspace/usePagination'
 import { useToast } from '../../components/workspace/Toast'
@@ -108,6 +108,52 @@ export default function OrganizationDirectory() {
     }
     finally { if (g === generation.current) setBusy(false) }
   }
+  const inviteIds = useRef(new Map<string, string>())
+  async function invitePeople(emails: string[], role: InvitationRole) {
+    if (!api || busy) return emails
+    const g = generation.current
+    const failed: string[] = []
+    let reason = 'Check the remaining addresses and try again.'
+    setBusy(true)
+    toast.dismiss('people')
+    try {
+      for (const [index, email] of emails.entries()) {
+        if (g !== generation.current) return
+        const key = JSON.stringify([org, role, email])
+        const requestId = inviteIds.current.get(key) ?? crypto.randomUUID()
+        inviteIds.current.set(key, requestId)
+        try {
+          await api.invite({ email, role, requestId })
+          inviteIds.current.delete(key)
+        } catch (error) {
+          failed.push(email)
+          const denied = status(error) === 401 || status(error) === 403
+          if (denied || emails.length === 1) reason = actionMessage(error)
+          if (denied) {
+            failed.push(...emails.slice(index + 1))
+            break
+          }
+        }
+      }
+      if (g !== generation.current) return
+      const sent = emails.length - failed.length
+      if (failed.length) {
+        toast.error(emails.length === 1 ? reason : `${sent} of ${emails.length} invitations confirmed. ${reason}`, { id: 'people' })
+      } else {
+        setInviting(false)
+        toast.success(sent === 1 ? `Invitation sent to ${emails[0]}.` : `${sent} invitations sent.`, { id: 'people' })
+      }
+      if (sent) {
+        try { await load() } catch {
+          if (g === generation.current) toast.error('Refresh to see the latest pending invitations.', { id: 'people-reload' })
+        }
+      }
+      return failed
+    } finally {
+      if (g === generation.current) setBusy(false)
+    }
+  }
+
   const change = (person: Person, role: Role, next: Status, done: string) => {
     void run(JSON.stringify({ member: person.id, version: person.version, role, status: next }), done,
       (client, requestId) => client.updateMember(person.id, { role, status: next, version: person.version!, requestId }),
@@ -139,17 +185,13 @@ export default function OrganizationDirectory() {
   const filtered = query !== '' || roleFilter !== 'all'
 
   return <main className="org-directory workspace-surface">
-    <OrganizationHeader settings={settings} active="people"
-      action={manager && <Button variant="primary" className="org-directory-invite" aria-expanded={inviting} aria-controls="org-invite" onClick={() => setInviting(open => !open)}><HiOutlinePlus aria-hidden="true" />Invite people</Button>} />
+    <OrganizationHeader settings={settings}
+      action={manager && <Button variant="primary" className="org-directory-invite" disabled={busy} aria-expanded={inviting} aria-controls="org-invite" onClick={() => setInviting(open => !open)}><HiOutlinePlus aria-hidden="true" />Invite people</Button>} />
     {error && <Notice kind="error" action={!settings && !loading && <Button onClick={() => setAttempt(n => n + 1)}>Retry</Button>}>{error}</Notice>}
     {loading && <Skeleton label="Loading organization…" variant="row" count={4} />}
     {!org && !loading && <EmptyState title="Select an organization to continue." />}
     {settings && <>
-      {manager && inviting && <InviteForm busy={busy} onCancel={() => setInviting(false)} onInvite={async input => {
-        const sent = await run(JSON.stringify({ invite: input }), `Invitation sent to ${input.email}.`, (client, requestId) => client.invite({ ...input, requestId }))
-        if (sent) setInviting(false)
-        return sent
-      }} />}
+      {manager && inviting && <InviteForm busy={busy} onCancel={() => setInviting(false)} onInvite={invitePeople} />}
       {manager && api && <OrganizationJoinCode key={org} api={api} name={settings.name} />}
       <div className="org-directory-layout">
       <section className="org-directory-card org-directory-people" aria-labelledby="org-people">
@@ -195,32 +237,43 @@ export default function OrganizationDirectory() {
   </main>
 }
 
-function InviteForm({ busy, onCancel, onInvite }: { busy: boolean; onCancel: () => void; onInvite: (input: { email: string; role: InvitationRole }) => Promise<boolean> }) {
+function InviteForm({ busy, onCancel, onInvite }: { busy: boolean; onCancel: () => void; onInvite: (emails: string[], role: InvitationRole) => Promise<string[] | undefined> }) {
   const [email, setEmail] = useState(''), [role, setRole] = useState<InvitationRole>('production')
-  const field = useRef<HTMLInputElement>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
   const [emailError, setEmailError] = useState('')
+  const emails = [...new Set(email.toLowerCase().split(/[\s,;]+/).filter(Boolean))]
   useEffect(() => { field.current?.focus() }, [])
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
-    // A missing or malformed address is explained under the form, not in a browser bubble.
-    const problem = isBlank({ value: email }) ? 'Enter an email address.' : notEmail({ value: email }) ? 'Enter a full email address, like name@school.edu.' : ''
+    const invalid = emails.find(value => value.length > 254 || notEmail({ value }))
+    const problem = !emails.length ? 'Enter an email address.'
+      : invalid && invalid.length > 254 ? 'Each email address must be 254 characters or fewer.'
+      : invalid && emails.length > 1 ? `Check the email address “${invalid}”.`
+      : invalid ? 'Enter a full email address, like name@school.edu.' : ''
     setEmailError(problem)
     if (problem) { field.current?.focus(); return }
-    void onInvite({ email: email.trim(), role })
+    const failed = await onInvite(emails, role)
+    if (failed?.length) setEmail(failed.join('\n'))
   }
   return <section id="org-invite" className="org-directory-card org-directory-invite-card" aria-labelledby="org-invite-title">
     <h2 id="org-invite-title">Invite people</h2>
     <form className="org-directory-invite-form" noValidate onSubmit={submit}>
-      <Field label="Email"><input ref={field} type="email" maxLength={254} required placeholder="name@school.edu" value={email} aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? 'org-invite-email-error' : undefined} onChange={event => { setEmail(event.target.value); setEmailError('') }} /></Field>
-      <Field label="Role"><Select value={role} onChange={event => setRole(event.target.value as typeof role)}>{inviteRoles.map(value => <option key={value} value={value}>{roleLabel(value)}</option>)}</Select></Field>
+      <Field label="Email">
+        <textarea ref={field} rows={2} inputMode="email" autoCapitalize="none" spellCheck={false} required disabled={busy}
+          placeholder="name@school.edu" value={email} aria-invalid={emailError ? true : undefined}
+          aria-describedby={emailError ? 'org-invite-email-error' : 'org-invite-hint'}
+          onChange={event => { setEmail(event.target.value); setEmailError('') }} />
+      </Field>
+      <Field label="Role"><Select disabled={busy} value={role} onChange={event => setRole(event.target.value as typeof role)}>{inviteRoles.map(value => <option key={value} value={value}>{roleLabel(value)}</option>)}</Select></Field>
       <div className="org-directory-invite-actions">
-        <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</Button>
+        <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Sending…' : emails.length > 1 ? `Send ${emails.length} invitations` : 'Send invitation'}</Button>
         <Button disabled={busy} onClick={onCancel}>Cancel</Button>
       </div>
       {emailError && <FieldError id="org-invite-email-error">{emailError}</FieldError>}
     </form>
-    <p className="org-directory-hint">Invitations expire after seven days. Track or revoke them under Access &amp; settings.</p>
+    <p id="org-invite-hint" className="org-directory-hint">Separate addresses with commas or line breaks. Everyone gets the selected role.</p>
+    <p className="org-directory-hint">Invitations expire after seven days. Track or revoke them in Settings → Invitations &amp; requests.</p>
   </section>
 }
 

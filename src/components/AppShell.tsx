@@ -250,7 +250,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
     <SessionNotice message={authError} active={mode === 'authenticated' && !loginPage && !welcomePage} onSignIn={logOut} />
     {/* Keep the password form mounted while it owns a pending sign-in or challenge. */}
     {loginPage ? children
-      : unavailable && mode === 'signed-out' ? <main className="session-loading session-unavailable" role="alert"><p>{authError||'Could not connect to StudioStack.'}</p><div className="session-unavailable-actions"><button type="button" className="ws-button ws-button-primary" onClick={retryBoot}>Retry</button><button type="button" className="ws-button" onClick={()=>{setUnavailable(false);void logOut()}}>Sign in again</button></div></main>
+      : unavailable && mode === 'signed-out' ? <main className="session-loading session-unavailable">
+          <Notice kind="error" action={<>
+            <Button onClick={retryBoot}>Retry</Button>
+            <Button variant="quiet" onClick={()=>{setUnavailable(false);void logOut()}}>Sign in again</Button>
+          </>}>{authError||'Could not connect to StudioStack.'}</Notice>
+        </main>
       : busy ? <main className="session-loading" aria-live="polite"><span className="login-spinner" aria-hidden="true" />Completing secure sign-in…</main>
       : mode === 'signed-out' ? <main className="session-loading" aria-live="polite"><span className="login-spinner" aria-hidden="true" />Opening StudioStack…</main>
       : welcomePage ? children

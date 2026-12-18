@@ -74,7 +74,7 @@ export default function OrganizationStep({api,onJoined,onBack,onTitle}:{api:Api;
       setBusy(true);setCodeError('');api.joinByCode(code,role).then(r=>enter(r.organizationId),e=>setCodeError(codeFailure(e))).finally(()=>setBusy(false))}}>
       <label>Join code<input value={code} onChange={e=>{setCode(e.target.value);setCodeError('')}} placeholder="ABCDE-FGHJK" maxLength={32} autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-invalid={Boolean(codeError)||undefined} aria-describedby={codeError?'welcome-join-error':undefined}/></label>
       <button className="welcome-secondary" disabled={busy}>Join with code</button>
-      {codeError&&<p className="login-error" id="welcome-join-error" role="alert">{codeError}</p>}
+      {codeError&&<Notice compact kind="error" id="welcome-join-error">{codeError}</Notice>}
     </form>
     <WelcomeActions form="welcome-organization" primary={busy?'Joining…':primary} busy={busy} secondary={onBack&&<button type="button" className="login-text-action" onClick={onBack}>Back</button>}/>
   </div>
