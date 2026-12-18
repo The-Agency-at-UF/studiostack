@@ -5,7 +5,7 @@ import './Resources.css'
 type Department = {
   name: string
   topic: string
-  contacts: { name: string; role?: string; slack: string }[]
+  contacts: { name: string; role: string; slack: string }[]
 }
 
 const departments: Department[] = [
@@ -23,19 +23,19 @@ const departments: Department[] = [
     name: 'Client Services',
     topic: 'Client briefs, deliverables and approvals',
     contacts: [
-      { name: 'Anna Fortenberry', slack: 'U06PRG70QDU' },
-      { name: 'Valentina Larco', slack: 'U06287AG9LY' },
+      { name: 'Anna Fortenberry', role: 'Department Manager', slack: 'U06PRG70QDU' },
+      { name: 'Valentina Larco', role: 'Department Manager', slack: 'U06287AG9LY' },
     ],
   },
   {
     name: 'Development',
     topic: 'StudioStack bugs, feature requests and technical help',
     contacts: [
-      { name: 'Hiral Shukla', slack: 'U08M07KJV6D' },
-      { name: 'Roger McKenzie', slack: 'U0AS0D7GQMB' },
-      { name: 'Paolo (Anilov Villanueva)', slack: 'U09TKG8D0SE' },
-      { name: 'Andy Tran', slack: 'U0ARXDQJ36F' },
-      { name: 'Litzy Rivero', slack: 'U09T3GCNGDQ' },
+      { name: 'Hiral Shukla', role: 'Department Manager', slack: 'U08M07KJV6D' },
+      { name: 'Roger McKenzie', role: 'Full Stack Developer', slack: 'U0AS0D7GQMB' },
+      { name: 'Paolo (Anilov Villanueva)', role: 'Developer', slack: 'U09TKG8D0SE' },
+      { name: 'Andy Tran', role: 'Developer', slack: 'U0ARXDQJ36F' },
+      { name: 'Litzy Rivero', role: 'Developer', slack: 'U09T3GCNGDQ' },
     ],
   },
 ]
@@ -54,7 +54,7 @@ export default function DepartmentContacts() {
       </div>
       <ul>
         {department.contacts.map(({ name, role, slack }) => <li key={name}>
-          <div><strong>{name}</strong>{role && <p>{role}</p>}</div>
+          <div><strong>{name}</strong><p>{role}</p></div>
           <MoreLink href={`https://theagencyuf.slack.com/team/${slack}`}
             target="_blank" rel="noopener noreferrer" aria-label={`Open ${name} on Slack`}>Slack</MoreLink>
         </li>)}

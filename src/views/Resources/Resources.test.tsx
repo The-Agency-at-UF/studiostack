@@ -22,7 +22,7 @@ it('lists Production leadership first and keeps guides available across workspac
   expect(screen.getAllByRole('heading', { level: 2 })[0]).toHaveTextContent('Department contacts')
   expect(within(contacts).getAllByRole('heading', { level: 3 }).map(h => h.textContent))
     .toEqual(['Production', 'Client Services', 'Development'])
-  const [production, , development] = within(contacts).getAllByRole('list')
+  const [production, clientServices, development] = within(contacts).getAllByRole('list')
   for (const [name, role] of [
     ['Allison Petruska', 'Department Manager'],
     ['Dahlia Harris', 'Production Lead'],
@@ -33,6 +33,9 @@ it('lists Production leadership first and keeps guides available across workspac
     expect(row).toHaveTextContent(role)
     expect(within(row).getByRole('link')).toHaveAccessibleName(`Open ${name} on Slack`)
   }
+  expect(within(clientServices).getAllByText('Department Manager')).toHaveLength(2)
+  expect(within(development).getAllByRole('paragraph').map(p => p.textContent))
+    .toEqual(['Department Manager', 'Full Stack Developer', 'Developer', 'Developer', 'Developer'])
   const links = within(development).getAllByRole('link')
   expect(links).toHaveLength(5)
   for (const name of ['Hiral', 'Roger', 'Paolo', 'Andy', 'Litzy']) {
