@@ -9,6 +9,7 @@ export function databaseApiGrants(environment: DatabaseEnvironment) {
   if (!['dev', 'prod'].includes(environment)) throw new Error('Explicit database environment required')
   const role = `"studiostack_${environment}_app"`
   return `
+    ALTER ROLE ${role} CONNECTION LIMIT 12;
     REVOKE ALL ON ALL TABLES IN SCHEMA app FROM ${role};
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA app FROM ${role};
     REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app FROM ${role};

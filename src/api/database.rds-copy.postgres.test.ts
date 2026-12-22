@@ -5,6 +5,7 @@ import pg from 'pg'
 import type { createDatabase } from '../../backend/database/client'
 import { loadMigrations } from '../../backend/database/migrations'
 import { databaseApiGrants } from '../../backend/database/api-grants'
+import { productionCapacity } from '../../infra/production/capacity'
 import { appTables, copyAppData, digestAppData, digestDifferences, prepareRdsLogin } from '../../backend/database/rds-copy'
 
 const connectionString = process.env.DATABASE_API_TEST_URL
@@ -49,9 +50,10 @@ integration('real PostgreSQL: Aurora to RDS copy', () => {
   it('creates an IAM-only app login before the schema and grants', async () => {
     expect(await prepareRdsLogin(wrap(target), 'prod')).toMatchObject({ ok: true, role: 'studiostack_prod_app' })
     expect((await prepareRdsLogin(wrap(target), 'prod')).created).toBe(false)
-    const { rows: [role] } = await target.query("SELECT rolcanlogin, rolsuper, rolconnlimit, rolpassword IS NULL AS no_password, pg_has_role('studiostack_prod_app', 'rds_iam', 'MEMBER') AS iam FROM pg_authid WHERE rolname = 'studiostack_prod_app'")
-    expect(role).toEqual({ rolcanlogin: true, rolsuper: false, rolconnlimit: 5, no_password: true, iam: true })
+    const { rows: [role] } = await target.query("SELECT rolcanlogin, rolsuper, rolpassword IS NULL AS no_password, pg_has_role('studiostack_prod_app', 'rds_iam', 'MEMBER') AS iam FROM pg_authid WHERE rolname = 'studiostack_prod_app'")
+    expect(role).toEqual({ rolcanlogin: true, rolsuper: false, no_password: true, iam: true })
     await target.query('CREATE SCHEMA app'); await migrate(target); await target.query(databaseApiGrants('prod'))
+    expect((await target.query("SELECT rolconnlimit FROM pg_roles WHERE rolname = 'studiostack_prod_app'")).rows).toEqual([{ rolconnlimit: productionCapacity.databaseConnections }])
   })
   it('orders parents before children', async () => {
     const tables = await appTables(source)

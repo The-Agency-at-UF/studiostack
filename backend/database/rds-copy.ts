@@ -20,7 +20,7 @@ export async function prepareRdsLogin(target: Database, environment: DatabaseEnv
   const role = `studiostack_${environment}_app`
   return target.transaction(async client => {
     const existing = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role])
-    if (!existing.rows.length) await client.query(`CREATE ROLE ${quoted(role)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS CONNECTION LIMIT 5`)
+    if (!existing.rows.length) await client.query(`CREATE ROLE ${quoted(role)} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`)
     await client.query(`GRANT rds_iam TO ${quoted(role)}`)
     return { ok: true, role, created: !existing.rows.length }
   }, 'maintenance')

@@ -31,7 +31,7 @@ export async function configureProductionCapacity(metadata:Awaited<ReturnType<ty
     aws<{ReservedConcurrentExecutions:number}>('lambda','get-function-concurrency',['--function-name',name]),
   ])
   if(concurrency.ReservedConcurrentExecutions!==productionCapacity.reservedConcurrency||stage.DefaultRouteSettings.ThrottlingRateLimit!==productionCapacity.routeSettings.ThrottlingRateLimit||stage.DefaultRouteSettings.ThrottlingBurstLimit!==productionCapacity.routeSettings.ThrottlingBurstLimit)throw new Error('Production capacity readback failed')
-  console.log('Verified production capacity: four database executions, API 10 requests/second, burst 12')
+  console.log('Verified production capacity: '+JSON.stringify(productionCapacity))
 }
 if(process.argv[1]?.endsWith('configure-production-capacity.ts')) {
   (async()=>{await guardProductionApply();await configureProductionCapacity(await productionMetadata())})().catch(error=>{console.error(error instanceof Error?error.message:'Production capacity configuration failed');process.exitCode=1})

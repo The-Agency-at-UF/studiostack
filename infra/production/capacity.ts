@@ -1,9 +1,10 @@
-// The runtime opens at most one connection per invocation. Keep one of the
-// restricted login's five connections free for diagnostics/maintenance.
+// The runtime opens at most one connection per invocation. Keep some of the restricted login's
+// connections (set in backend/database/api-grants.ts) free for diagnostics/maintenance.
+// shortcut: 10 executions because db.t4g.micro is short on memory, raise after moving to a larger instance.
 export const productionCapacity = {
-  databaseConnections: 5,
-  reservedConcurrency: 4,
-  routeSettings: { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 12 },
+  databaseConnections: 12,
+  reservedConcurrency: 10,
+  routeSettings: { ThrottlingRateLimit: 25, ThrottlingBurstLimit: 50 },
 } as const
 
 export function assertProductionCapacity(accountConcurrency: number) {
