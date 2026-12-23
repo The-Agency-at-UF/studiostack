@@ -99,7 +99,7 @@ describe('production workspace',()=>{
     expect(screen.getByRole('heading',{level:1,name:'Production calendar'})).toBeInTheDocument()
     expect(screen.getByText('Calendar surface')).toBeInTheDocument()
     expect(screen.getByRole('link',{name:'View briefs'})).toHaveAttribute('href',expect.stringMatching(/^\/production\/?$/))
-    expect(screen.getByRole('button',{name:'New brief'})).toBeInTheDocument()
+    expect(screen.getByRole('button',{name:'Add shoot'})).toBeInTheDocument()
     expect(screen.queryByRole('tab',{name:'Briefs'})).not.toBeInTheDocument()
   })
   it('stops a repeated brief cursor and lets a member retry without fetching deliveries',async()=>{
@@ -526,7 +526,7 @@ it('keeps briefs sectioned with a separated Summary step after submission and ac
  await user.type(screen.getByLabelText('Project name * (required)'),'Sectioned submission');
  await user.type(screen.getByLabelText('Client * (required)'),'Example client');
  await user.type(screen.getByLabelText('Account / project managers * (required)'),'Alex');
- await user.type(screen.getByLabelText('Target delivery date * (required)'),'2026-12-22');
+ await user.type(screen.getByLabelText('Target delivery date * (required)'),'2099-12-20');
  await user.click(screen.getByLabelText(/Video Editing/));
  await user.click(stepsNav().getByRole('button',{name:/Project overview/}));
  for(const [label,value] of [['Project summary * (required)','Summarize the project.'],['Primary objective * (required)','Deliver polished edits.'],['Target audience * (required)','Students'],['Where will the content appear? * (required)','Instagram']]) await user.type(screen.getByLabelText(label),value);
