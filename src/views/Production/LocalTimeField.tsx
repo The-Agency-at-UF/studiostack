@@ -1,4 +1,5 @@
 import {useState} from 'react'
+import {DateField} from '../../components/workspace/DateField'
 import {reservationInstants} from '../../equipment/wallTime'
 
 /** Keep the wall time visible while the user resolves a DST gap or fold. */
@@ -9,7 +10,7 @@ export function useLocalTime(label:string,disabled:boolean,initial='') {
   const instant=candidates.length===1?candidates[0]:choice
   function change(next:string){setValue(next);setChoice('')}
   const field=<div>
-    <label>{label}<input type="datetime-local" value={value} disabled={disabled} onChange={e=>change(e.target.value)}/></label>
+    <DateField withTime label={label} value={value} disabled={disabled} onChange={change}/>
     {value&&!candidates.length&&<p role="alert">That local time does not exist. Choose a different time.</p>}
     {candidates.length>1&&<label>{label} occurrence
       <select disabled={disabled} value={choice} onChange={e=>setChoice(e.target.value)}>

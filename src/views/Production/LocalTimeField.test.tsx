@@ -1,6 +1,8 @@
 import {cleanup,fireEvent,render,screen} from '@testing-library/react'
-import {expect,it} from 'vitest'
+import {expect,it,vi} from 'vitest'
 import {useLocalTime} from './LocalTimeField'
+// Form tests type dates; the calendar itself is covered by DateField.test.tsx.
+vi.mock('../../components/workspace/DateField',()=>import('../../test-utils/plainDateField'))
 
 it('blocks a DST gap and requires a choice for a repeated hour',()=>{
   const prior=process.env.TZ

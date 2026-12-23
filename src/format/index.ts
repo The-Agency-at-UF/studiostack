@@ -14,8 +14,11 @@ export const dateLabel = (value: string | number | Date | null | undefined, { ut
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric', ...(utc || (typeof value === 'string' && value.length === 10) ? { timeZone: 'UTC' } : {}) })
 }
 
-/** The reader's own calendar day as YYYY-MM-DD, matching what <input type="date"> shows. */
+/** The reader's own calendar day as YYYY-MM-DD, as date fields store it. */
 export const localToday = (now: Date = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+
+/** Moves a YYYY-MM-DD day by whole days. */
+export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10)
 
 /** Turns stored values such as "high" or "in_progress" into "High" and "In progress". */
 export const titleCase = (value: string | null | undefined) => { if (!value) return ''; const text = value.replace(/_/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1) }

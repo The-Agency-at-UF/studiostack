@@ -1,4 +1,5 @@
 'use client'
+import {DateField} from '../../components/workspace/DateField'
 import {reservationInstants,reservationLocalTime as localTime} from '../../equipment/wallTime'
 import { TabPill } from '../../components/workspace/TabPill'
 import {Select,Skeleton,Notice,Button,Field} from '../../components/workspace/WorkspaceUI'
@@ -307,7 +308,7 @@ function BookingFlow({api,organizationId,inventory,clients,canAddClients,canAddE
       {step===0&&<div className="rsv-question"><h2 ref={question} tabIndex={-1} aria-describedby="rsv-flow-step">When do you need it?</h2>
         {!limitKnown&&<Notice compact kind="warning">The length limit couldn’t load. It’s checked when you save.</Notice>}
         <p>{limitKnown&&`Up to ${plural(maxDays,'day')}. `}Times use your device’s local time zone.{out?' Checked-out reservations keep their pickup time and equipment.':''}</p>
-        <div className="rsv-pair"><label className="rsv-field">Pick up<input className="rsv-input" type="datetime-local" aria-invalid={!valid||undefined} aria-describedby={!valid?'rsv-date-error':undefined} value={startsAt} min={out?undefined:localTime(new Date(clock).toISOString())} disabled={out} onChange={e=>changeStart(e.target.value)} required/></label><label className="rsv-field">Return<input className="rsv-input" type="datetime-local" aria-invalid={!valid||undefined} aria-describedby={!valid?'rsv-date-error':undefined} value={endsAt} onChange={e=>{setEndsAt(e.target.value);setEndChoice('')}} required/></label></div>
+        <div className="rsv-pair"><DateField withTime required label="Pick up" aria-invalid={!valid||undefined} aria-describedby={!valid?'rsv-date-error':undefined} value={startsAt} min={out?undefined:localTime(new Date(clock).toISOString())} disabled={out} onChange={changeStart}/><DateField withTime required label="Return" aria-invalid={!valid||undefined} aria-describedby={!valid?'rsv-date-error':undefined} value={endsAt} min={startsAt} onChange={value=>{setEndsAt(value);setEndChoice('')}}/></div>
         <div className="rsv-pair">{occurrence('Pickup time occurrence',pickupOptions,startChoice,value=>{setStartChoice(value);if(value)moveReturn(value)})}{occurrence('Return time occurrence',returnOptions,endChoice,setEndChoice)}</div>
         <div className="rsv-chips" role="group" aria-label="Quick lengths">{presets.map(([label,ms])=><button type="button" key={label} aria-pressed={length===ms} onClick={()=>setReturnFromInstant(new Date(Date.parse(pickup)+ms).toISOString())} disabled={!pickup}>{label}</button>)}</div>
         <p className="rsv-length"><span>Length</span><b>{lengthLabel(length)}</b></p>
