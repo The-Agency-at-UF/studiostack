@@ -164,3 +164,42 @@
   .ws-calendar-page .ws-calendar-filters select::picker-icon { position:absolute; inset:0 0 0 auto; width:var(--space-10); height:100%; background:var(--ws-chevron) center / 12px no-repeat var(--surface); }
 }
 .ws-calendar-page > .inventory-result-count { margin:0 0 var(--space-2); }
+
+/* The compact month grid for picking a day: date fields and the shoot date picker. */
+.ws-day-grid .ws-calendar { margin-block: var(--space-2); }
+.ws-day-grid .ws-calendar-grid { min-width: 0; }
+.ws-day-grid .ws-calendar-toolbar { padding: var(--space-2); gap: var(--space-1); }
+.app-content#workspace-content .ws-day-grid .ws-calendar-title { order: -1; width: auto; font-size: var(--text-sm); }
+.app-content#workspace-content .ws-day-grid .ws-calendar-nav button { display: grid; place-items: center; padding: 0 8px; min-width: 32px; min-height: 32px; font-size: var(--text-xs); }
+.app-content#workspace-content .ws-day-grid .ws-calendar-nav button { border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--surface); color: var(--ink); font-weight: var(--weight-medium); }
+.ws-day-grid .ws-calendar-nav svg { width: 15px; height: 15px; }
+.app-content#workspace-content .ws-day-grid .fc th.fc-col-header-cell { text-align: center; }
+.ws-day-grid .fc .fc-col-header-cell-cushion { padding: 4px 0; }
+.ws-day-grid .ws-calendar .fc .fc-daygrid-day-frame { min-height: 0; }
+.ws-day-grid .fc .fc-daygrid-day-top { padding: 0; }
+.ws-day-grid .fc .fc-daygrid-day-events, .ws-day-grid .fc .fc-daygrid-day-bottom { display: none; }
+.ws-day-grid .ws-calendar .fc .fc-dayGridMonth-view .fc-daygrid-day-number { width: 100%; height: auto; background: transparent; }
+.app-content#workspace-content .ws-day-grid .fc button { width: 100%; padding: 0; min-height: 36px; border: 0; border-radius: 0; background: transparent; }
+.app-content#workspace-content .ws-day-grid .fc button[aria-current] { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.app-content#workspace-content .ws-day-grid .fc button[data-between] { background: rgba(var(--accent-rgb),.08); color: var(--accent); border-color: var(--accent); }
+.app-content#workspace-content .ws-day-grid .fc button[aria-pressed=true] { background: var(--accent); color: var(--on-frame); }
+.app-content#workspace-content .ws-day-grid .fc button:disabled { color:var(--muted); font-weight:var(--weight-regular); opacity:.45; cursor:not-allowed; }
+
+/* Date fields: a select-style trigger that opens the grid in the top layer. */
+.ws-date { min-width:0; --ws-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23625d6d' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v3M10.5 2v3'/%3E%3C/svg%3E"); }
+.ws-date > label { display:flex; flex-direction:column; gap:var(--space-2); font-size:var(--text-sm); font-weight:var(--weight-medium); }
+.app-content#workspace-content .ws-date button.ws-combo-trigger,.app-content#workspace-content .ws-date button.ws-combo-trigger:is([aria-expanded=true],:hover) { background-size:16px; background-position:right var(--space-4) center; font-variant-numeric:tabular-nums; }
+.app-content#workspace-content .ws-date button.ws-combo-trigger:disabled { border-color:var(--line); background-color:var(--surface-subtle); color:var(--muted); cursor:not-allowed; }
+.app-content#workspace-content .ws-date button.ws-combo-trigger[aria-invalid=true] { border-color:var(--danger); box-shadow:inset 0 0 0 1px var(--danger); }
+.app-content#workspace-content .rsv .ws-date button.ws-combo-trigger { min-height:48px; font-size:var(--text-base); }
+/* display wins over the closed-popover default, so the calendar can measure itself while it mounts. */
+.ws-date-panel { position:fixed; inset:auto; display:block; box-sizing:border-box; width:320px; max-width:calc(100vw - 2 * var(--space-2)); max-height:calc(100dvh - 2 * var(--space-2)); overflow:auto; margin:0; padding:var(--space-2); border:1px solid var(--line); border-radius:var(--radius-card); background:var(--surface); color:var(--ink); box-shadow:0 12px 32px rgba(25,23,30,.12),0 2px 6px rgba(25,23,30,.06); animation:ws-fade var(--motion-fast) var(--ease-out) both; }
+.ws-date-panel .ws-day-grid .ws-calendar { margin:0; border:0; border-radius:0; }
+.ws-date-panel :is(.ws-day-grid,.ws-date-loading) { min-height:300px; margin:0; }
+.ws-date-loading { display:grid; place-items:center; color:var(--muted); font-size:var(--text-sm); }
+.ws-date-foot { display:flex; align-items:flex-end; justify-content:flex-end; gap:var(--space-2); padding:var(--space-2); border-top:1px solid var(--line); }
+.ws-date-foot .ws-field { flex:1; min-width:0; margin:0; }
+.ws-date-foot select { width:100%; min-width:0; }
+.app-content#workspace-content .ws-date-foot :is(select,button) { height:var(--control-height); min-height:var(--control-height); }
+@media (max-width:767px) { .app-content#workspace-content .ws-date button.ws-combo-trigger { font-size:var(--text-base); } }
+@media (pointer:coarse) { .app-content#workspace-content .ws-day-grid .fc button { min-height:44px; } }

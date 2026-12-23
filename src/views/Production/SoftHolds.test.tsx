@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import SoftHolds from './SoftHolds'
 import { emptyBrief, type ProductionBrief } from '../../types/production'
+// Form tests type dates; the calendar itself is covered by DateField.test.tsx.
+vi.mock('../../components/workspace/DateField',()=>import('../../test-utils/plainDateField'))
 
 function brief(overrides: Partial<ProductionBrief> = {}): ProductionBrief {
   const data = emptyBrief()

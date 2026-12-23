@@ -1,7 +1,7 @@
 'use client'
 import { PageHeader, WorkspaceTabs, Field, TableRegion, Select, Skeleton, StatusLabel, LoadError, Notice, Button, ButtonLink, SwapText } from '../../components/workspace/WorkspaceUI'
 import { tabPanelProps } from '../../components/workspace/tabs'
-import { dateLabel, dateTimeLabel, localToday, statusLabel } from '../../format'
+import { addDays, dateLabel, dateTimeLabel, localToday, statusLabel } from '../../format'
 import { Pagination } from '../../components/workspace/Pagination'
 import { usePagination } from '../../components/workspace/usePagination'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -74,7 +74,6 @@ const draftKey = (briefId: string) => `studiostack.brief-draft.${briefId}`
 type StashedDraft = { version: number; savedAt: number; data: BriefData }
 const readDraft = (briefId: string): StashedDraft | null => { try { const raw = localStorage.getItem(draftKey(briefId)); return raw ? JSON.parse(raw) as StashedDraft : null } catch { return null } }
 const clearDraft = (briefId: string) => { try { localStorage.removeItem(draftKey(briefId)) } catch { /* storage unavailable */ } }
-const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10)
 /** Shoot and delivery days are stored as calendar dates, so they are shown in UTC and never shift a day. */
 const calendarDate = (value: string | null) => dateLabel(value, { utc: true })
 function useProductionClient(organizationId: string, person: string) {

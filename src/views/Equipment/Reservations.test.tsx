@@ -2,6 +2,8 @@ import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/r
 import userEvent from '@testing-library/user-event'
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest'
 import LiveReservations from './Reservations'
+// Form tests type dates; the calendar itself is covered by DateField.test.tsx.
+vi.mock('../../components/workspace/DateField',()=>import('../../test-utils/plainDateField'))
 const m=vi.hoisted(()=>({clients:vi.fn(),inventory:vi.fn(),reservations:vi.fn(),settings:vi.fn(),availability:vi.fn(),create:vi.fn(),edit:vi.fn(),cancel:vi.fn(),createEquipment:vi.fn(),access:vi.fn(),createClient:vi.fn(),admin:false,api:{} as Record<string,unknown>}))
 m.api={production:()=>({clients:m.clients,access:m.access,createClient:m.createClient}),inventory:m.inventory,reservations:m.reservations,accounts:()=>({settings:m.settings}),equipment:()=>({availability:m.availability,edit:m.edit}),createReservation:m.create,cancelReservation:m.cancel,createEquipment:m.createEquipment}
 vi.mock('./live',async()=>({...await vi.importActual('./live'),useLiveOrganization:()=>({api:m.api,organization:{id:'org'},admin:m.admin})}))

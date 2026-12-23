@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { DateField } from '../../components/workspace/DateField'
 import { Button, Field, Notice } from '../../components/workspace/WorkspaceUI'
 import type { SoftHold } from '../../types/production'
 import { useLocalTime } from './LocalTimeField'
@@ -31,8 +32,8 @@ export default function QuickHold({ draft, busy, onSave, onSaved }: { draft: Hol
     <Field label="Project name"><input ref={element => element?.setAttribute('autofocus', '')} aria-required maxLength={160} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></Field>
     <label className="quick-hold-check"><input type="checkbox" checked={allDay} disabled={busy} onChange={e => toggle(e.target.checked)} />All day</label>
     {allDay ? <div className="quick-hold-days">
-      <Field label="First day"><input type="date" value={first} disabled={busy} onChange={e => { setFirst(e.target.value); if (last < e.target.value) setLast(e.target.value) }} /></Field>
-      <Field label="Last day"><input type="date" value={last} min={first} disabled={busy} onChange={e => setLast(e.target.value)} /></Field>
+      <DateField required label="First day" value={first} disabled={busy} onChange={day => { setFirst(day); if (last < day) setLast(day) }} />
+      <DateField required label="Last day" value={last} min={first} disabled={busy} onChange={setLast} />
     </div> : <>{starts.field}{ends.field}</>}
     {error && <Notice compact kind="error" role="alert">{error}</Notice>}
     <p>Saves a draft brief with an unconfirmed soft hold. Only you and administrators can see it until you submit the brief.</p>

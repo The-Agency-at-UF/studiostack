@@ -9,6 +9,8 @@ import { dateLabel, localToday } from '../../format'
 import {emptyBrief} from '../../types/production'
 import {invalidateCache,setCached} from '../../api/cache'
 import { AppSessionProvider } from '../../context/AppSessionContext'
+// Form tests type dates; the calendar itself is covered by DateField.test.tsx.
+vi.mock('../../components/workspace/DateField',()=>import('../../test-utils/plainDateField'))
 vi.mock('next/dynamic',()=>({default:()=>()=> <p>Calendar surface</p>}))
 vi.mock('../../auth/cognito',()=>({authConfiguration:()=>({apiUrl:'https://api.example.org'})}))
 function PreviewHarness(){const [person,setPerson]=useState('preview-author');return <AppSessionProvider value={{email:'demo@example.org',isAdmin:person==='preview-admin',setEmail:vi.fn(),setIsAdmin:vi.fn(),mode:'preview',previewPersonId:person,setPreviewPersonId:setPerson}}><PreviewControls/><Production key={person}/></AppSessionProvider>}
