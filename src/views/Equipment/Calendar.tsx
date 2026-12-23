@@ -98,11 +98,13 @@ function CalendarWorkspace({api,org,admin}:{api:DatabaseApi;org:string;admin:boo
  return <main className="ws-calendar-page">
   <PageHeader title="Equipment calendar" actions={<><Button disabled={loading} onClick={retry}>{loading?'Refreshing…':'Refresh'}</Button><ButtonLink variant="primary" href="/create-reservation/"><HiOutlinePlus aria-hidden="true"/>Book gear</ButtonLink></>}/>
   <div className="ws-calendar-filters">
-   <Field label="Filter equipment"><Select value={equipment} onChange={e=>{setEquipment(e.target.value);setSelected('')}}><option value="">All equipment</option>{items.map(i=><option key={i.id} value={i.id}>{i.name} ({i.equipmentCode})</option>)}</Select></Field>
-   {equipment&&<p className="inventory-result-count" aria-live="polite">{visible.length} {visible.length===1?'booking':'bookings'} in view. <Button variant="link" onClick={()=>{setEquipment('');setSelected('')}}>Clear filter</Button></p>}
-   <div className="ws-calendar-toggles"><label className="ws-check-chip"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Equipment bookings</label><label className="ws-check-chip"><input type="checkbox" checked={holds} onChange={e=>setHolds(e.target.checked)}/>Production soft holds</label></div>
-   <ul className="ws-calendar-legend" aria-label="Legend">{(['reserved','checked-out','overdue'] as Status[]).map(s=><li key={s}><span className={`ws-swatch ws-swatch--${s}`} aria-hidden="true"/>{statusLabel[s]}</li>)}{holds&&<li><span className="ws-swatch ws-swatch--tentative" aria-hidden="true"/>Production soft hold</li>}</ul>
+   <div className="ws-calendar-filters-group">
+    <Field label="Filter equipment"><Select value={equipment} onChange={e=>{setEquipment(e.target.value);setSelected('')}}><option value="">All equipment</option>{items.map(i=><option key={i.id} value={i.id}>{i.name} ({i.equipmentCode})</option>)}</Select></Field>
+    <div className="ws-calendar-toggles" role="group" aria-label="Show on calendar"><label className="ws-check-chip"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Equipment bookings</label><label className="ws-check-chip"><input type="checkbox" checked={holds} onChange={e=>setHolds(e.target.checked)}/>Production soft holds</label></div>
+   </div>
+   <ul className="ws-calendar-legend" aria-label="Legend">{(['reserved','checked-out','overdue'] as Status[]).map(s=><li key={s}><span className={`ws-swatch ws-swatch--${s}`} aria-hidden="true"/>{statusLabel[s]}</li>)}<li><span className="ws-swatch ws-swatch--tentative" aria-hidden="true"/>Production soft hold</li></ul>
   </div>
+  {equipment&&<p className="inventory-result-count" aria-live="polite">{visible.length} {visible.length===1?'booking':'bookings'} in view. <Button variant="link" onClick={()=>{setEquipment('');setSelected('')}}>Clear filter</Button></p>}
   {item&&<p className="administration-hint">Current condition: {sentenceCase(String(item.condition??''))}, {sentenceCase(String(item.status??'').replaceAll('_',' '))}{item.checkedOut?', currently checked out':''}</p>}
   {error&&<Notice kind="error" action={<Button disabled={loading} onClick={retry}>{loading?'Retrying…':'Retry'}</Button>}><strong>Bookings for this period couldn’t load.</strong> {error}</Notice>}
   {briefsFailed&&holds&&<Notice kind="warning" action={<Button disabled={loading} onClick={retry}>Retry</Button>}>Production soft holds couldn’t load. They’re hidden until the next successful refresh.</Notice>}

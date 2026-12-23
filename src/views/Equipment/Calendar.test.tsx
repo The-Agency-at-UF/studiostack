@@ -40,6 +40,7 @@ it('clears stale holds and reports a failed production feed until recovery',asyn
   m.api.production=()=>({list})
   try {
     render(<LiveEquipmentCalendar/>)
+    expect(screen.getByRole('list',{name:'Legend'})).toHaveTextContent('Production soft hold')
     await user.click(screen.getByRole('checkbox',{name:'Production soft holds'}))
     expect(await screen.findByRole('button',{name:'Photo (unconfirmed)'})).toBeInTheDocument()
     await user.click(screen.getByRole('button',{name:'Refresh'}))

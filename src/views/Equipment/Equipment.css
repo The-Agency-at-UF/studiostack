@@ -20,12 +20,6 @@
 .equipment-quick-add-actions { display:flex;gap:8px;flex-wrap:wrap; }
 .equipment-overdue { color:var(--warning)!important; }
 .equipment-editor fieldset fieldset { margin:0;border:0; }
-.equipment-handoff-layout { display:grid;grid-template-columns:1.15fr 1fr;gap:40px;margin-top:24px; }
-.equipment-booking-select { max-width:560px; }
-.equipment-condition-form fieldset { display:grid;gap:20px;margin-top:24px; }
-.equipment-scan-feedback { margin:-12px 0 0; font-size:var(--text-sm); }
-.equipment-scan-feedback:empty { display:none; }
-.equipment-scan-feedback[data-kind=alert] { color:var(--danger); }
 .equipment-condition-row { border-bottom:1px solid var(--line);padding:12px 0 22px;display:grid;gap:14px; }
 .equipment-condition-row small,.equipment-history small { display:block;color:var(--muted);font-size:var(--text-xs);margin-top:5px; }
 .equipment-condition-row textarea { border:1px solid var(--line-control);padding:var(--space-3);min-height:88px;resize:vertical; }
@@ -33,13 +27,7 @@
 .equipment-history li.is-sending { opacity:.6; }
 .equipment-history p { margin-top:12px; }
 .equipment-history p span { display:block;color:var(--muted);white-space:pre-wrap;margin-top:5px; }
-@media(max-width:1023px){.equipment-handoff-layout{grid-template-columns:1fr}}
 .equipment-report-description { white-space:pre-wrap;font-size:var(--text-sm);margin:16px 0;overflow-wrap:anywhere; }
-.equipment-report-inspector h3 { font-weight:600;margin:18px 0 12px;font-size:var(--text-sm); }
-.equipment-report-inspector textarea { border:1px solid var(--line-control);padding:var(--space-3);min-height:100px;resize:vertical; }
-.equipment-report-inspector .equipment-photo { display:block;width:100%;aspect-ratio:4/3;max-height:none;object-fit:cover;margin:var(--space-4) 0;border-radius:var(--radius-panel);background:var(--surface-subtle); }
-.equipment-layout:has(.equipment-report-inspector) { grid-template-columns:minmax(0,1fr) minmax(300px,460px); }
-@media(max-width:1023px){.equipment-layout:has(.equipment-report-inspector){grid-template-columns:1fr}}
 
 
 .equipment-alert-list li { display:flex;justify-content:space-between;gap:24px;align-items:center;padding:24px 0;border-bottom:1px solid var(--line); }
@@ -76,16 +64,6 @@
 .administration.workspace-surface header h1 { font-family:var(--font-ui);font-size:clamp(38px,4vw,58px);font-weight:var(--weight-bold);line-height:.95;letter-spacing:-.055em; }
 @media(max-width:767px){.administration.workspace-surface header h1{font-size:2.25rem}}
 .inventory-workspace .administration-form label:first-child { flex:1;max-width:520px;min-width:200px; }
-.equipment-scan { border:1px solid var(--line);padding:20px;margin:20px 0;display:grid;gap:16px;max-width:640px; }
-.equipment-scan-header { display:flex;justify-content:space-between;gap:16px;align-items:flex-start; }
-.equipment-scan-close { flex:none;min-height:40px;padding:0 4px;border:0;background:none;color:var(--ink);font-size:var(--text-sm);font-weight:var(--weight-bold); }
-.equipment-scan-close:hover { color:var(--accent); }
-.equipment-scan h2 { margin:0 0 6px; }
-.equipment-scan h3 { font-weight:600;font-size:var(--text-base);margin:0; }
-.equipment-scan small { display:block;color:var(--muted);font-size:var(--text-xs);margin:4px 0 12px; }
-.equipment-scan > div > button + button { margin-left:12px; }
-.equipment-scan-manual { display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap; }
-.equipment-scan-manual label { flex:1;min-width:200px; }
 
 /* Equipment inventory: one toolbar, a scannable list and a sticky inspector. */
 .inventory-workspace header h1 { text-wrap:balance; }
@@ -285,3 +263,38 @@
   .inventory-description .inventory-facts { margin-top:var(--space-5); padding-block:var(--space-4); gap:var(--space-3); }
   .inventory-description .ws-button { margin-top:var(--space-5); }
 }
+
+/* A damage report's own page: the equipment profile's overview card, then review and discussion cards. */
+.report-page > section:not(.inventory-overview) { padding:clamp(var(--space-5),3vw,var(--space-10)); }
+.report-page h2 { font-size:var(--text-lg); font-weight:var(--weight-bold); }
+.report-page textarea { border:1px solid var(--line-control); padding:var(--space-3); min-height:100px; resize:vertical; }
+.report-page .inventory-description > .equipment-report-description { color:var(--ink); font-size:var(--text-base); margin-top:var(--space-5); }
+.report-page dd a { color:var(--accent); text-decoration:underline; }
+.administration a.equipment-item-link { display:inline-flex; align-items:center; min-height:var(--control-height); }
+.report-page fieldset > button { justify-self:start; }
+
+/* Pickup & return: the report flow's steps, with a scan field that leads the first two. */
+.app-content#workspace-content .handoff > header { flex-direction:row; flex-wrap:nowrap; align-items:center; justify-content:space-between; }
+.handoff-lookup { display:grid; gap:var(--space-3); }
+.handoff-scan { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--space-3); }
+.handoff-scan label { flex:1 1 14rem; min-width:0; }
+.handoff-flow small { color:var(--muted); font-size:var(--text-sm); }
+.handoff-flow .handoff-reservations { margin-top:var(--space-6); }
+.handoff-reservations [role=group] { display:grid; gap:var(--space-2); }
+.handoff-reservations h3 { margin:var(--space-3) 0 0; font-size:var(--text-sm); font-weight:var(--weight-bold); }
+.handoff-reservations [role=group]:first-child h3 { margin-top:0; }
+.handoff-reservations legend:focus { outline:none; }
+.equipment-flow .handoff-summary { border-top:0; padding-top:0; margin:0 0 var(--space-6); }
+.handoff-items { list-style:none; margin:var(--space-2) 0 var(--space-4); padding:0; }
+.handoff-items li { display:flex; align-items:center; gap:var(--space-3); padding:var(--space-3) 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.handoff-items li:last-child { border-bottom:0; }
+.handoff-items li > span:nth-child(2) { flex:1; min-width:0; }
+.handoff-items small { display:block; }
+.equipment-flow .handoff-count { margin-top:var(--space-5); }
+.handoff-flow .equipment-condition-row { grid-template-columns:minmax(0,1fr); }
+.handoff-flow .equipment-condition-row input[type=file] { max-width:100%; min-width:0; }
+.handoff-flow .equipment-condition-row:last-of-type { border-bottom:0; }
+.app-content#workspace-content .handoff > .handoff-history { display:grid; gap:var(--space-3); justify-items:start; margin-top:var(--space-6); padding:clamp(var(--space-4),4vw,var(--space-8)); background:var(--surface); border-radius:var(--radius-card); box-shadow:var(--shadow-card); }
+.handoff-history h2 { font-size:var(--text-lg); font-weight:var(--weight-bold); }
+.handoff-history h2:focus { outline:none; }
+.handoff-history ol { width:100%; }
