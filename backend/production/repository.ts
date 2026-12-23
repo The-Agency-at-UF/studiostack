@@ -21,7 +21,7 @@ const defaultSettings = (): ProductionSettings => ({ version: 0, reviewerIds: []
 export async function dispatchProduction(client: DatabaseClient, request: ProductionRequest, context: ProductionContext, storage?: BriefStorage, photoStorage?: PhotoStorage): Promise<unknown> {
   const { organizationId, user, membership } = context
   const admin = isAdmin(membership.role)
-  const canCreateBrief = admin || membership.role === 'client_services'
+  const canCreateBrief = admin || ['client_services', 'production'].includes(membership.role)
   const settingsRow = (await client.query('SELECT version, reviewer_ids AS "reviewerIds", executive_ids AS "executiveIds", approval_confirms_dates AS "approvalConfirmsDates" FROM app.production_settings WHERE organization_id = $1', [organizationId])).rows[0]
   const settings = (settingsRow ?? defaultSettings()) as ProductionSettings
   const reviewer = admin || settings.reviewerIds.includes(user.id), executive = settings.executiveIds.includes(user.id)
@@ -115,7 +115,7 @@ export async function dispatchProduction(client: DatabaseClient, request: Produc
     return { items, nextCursor: result.rows.length > page.limit ? items[items.length - 1].id : null }
   }
   if (request.resource === 'briefs' && request.method === 'POST' && !request.briefId) {
-    if (!canCreateBrief) deny('Only Client Services and administrators can create briefs.')
+    if (!canCreateBrief) deny('Only Client Services, Production and administrators can create briefs.')
     const body = object(request.body, ['data', 'requestId']), data = briefData(body.data), requestId = uuid(body.requestId), fingerprint = requestHash(data)
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`brief:${organizationId}:${user.id}:${requestId}`])
     const previous = (await client.query('SELECT id, request_hash FROM app.production_briefs WHERE organization_id = $1 AND owner_id = $2 AND request_id = $3', [organizationId, user.id, requestId])).rows[0]

@@ -459,19 +459,19 @@ it('lets a preview Production Lead save confirmed crew on an approved shoot',asy
  await waitFor(async()=>expect((await api.get(brief.id)).crew).toContainEqual(expect.objectContaining({userId:'preview-author'})));
 })
 
-it('keeps Production reviewers out of both brief creation flows',async()=>{
+it('offers the Production role both brief creation flows',async()=>{
  const lead=createPreviewProductionClient('preview-reviewer')
  const idea=await lead.createIdea({id:crypto.randomUUID(),title:'Selected idea',pitch:'Campus profile',clientAccountId:null})
  await lead.updateIdea(idea.id,{title:idea.title,pitch:idea.pitch,clientAccountId:null,status:'selected',version:idea.version})
- await expect(lead.create(emptyBrief(),crypto.randomUUID())).rejects.toThrow(/Client Services/)
+ await expect(lead.create(emptyBrief(),crypto.randomUUID())).resolves.toMatchObject({status:'draft'})
  const user=userEvent.setup()
  renderPreview()
  await user.selectOptions(screen.getByRole('combobox',{name:'Preview account'}),'preview-reviewer')
  await user.click(await screen.findByRole('tab',{name:'Ideas & pitches'}))
  await screen.findByText(idea.title)
- expect(screen.queryByRole('button',{name:'Create brief from pitch'})).not.toBeInTheDocument()
+ expect(screen.getByRole('button',{name:'Create brief from pitch'})).toBeInTheDocument()
  await user.click(screen.getByRole('tab',{name:'Briefs'}))
- expect(screen.queryByRole('button',{name:'New brief'})).not.toBeInTheDocument()
+ expect(screen.getByRole('button',{name:'New brief'})).toBeInTheDocument()
 })
 
 it('converts a selected pitch into a visible draft with its client account',async()=>{

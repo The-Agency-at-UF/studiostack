@@ -279,8 +279,8 @@ function InviteForm({ busy, onCancel, onInvite }: { busy: boolean; onCancel: () 
 
 type Change = (person: Person, role: Role, status: Status, done: string) => void
 const roleDetails: Record<Role, string> = {
-  production: 'Reserves equipment and joins productions. Cannot create briefs.',
-  client_services: 'Can also create briefs, including from selected pitches.',
+  production: 'Reserves equipment, creates briefs and joins productions.',
+  client_services: 'Reserves equipment and creates briefs for clients.',
   admin: 'Also manages people, equipment and settings.',
   owner: 'Full control, including other owners and the organization’s email domains.',
 }
