@@ -234,11 +234,12 @@ integration('real PostgreSQL: restricted role, tenant isolation and concurrent r
   function production(identity: Identity, input: Omit<ProductionRequest, 'operation' | 'organizationId' | 'page'> & Partial<Pick<ProductionRequest,'organizationId'|'page'>>) {
     return repository.execute(identity,{ operation:'production',organizationId,page:listPage,...input })
   }
-  it('limits new briefs to Client Services and administrators while keeping the list available',async()=>{
+  it('lets Client Services and Production create briefs, each private to its author until submitted',async()=>{
     expect(await production(member,{resource:'access',method:'GET'})).toMatchObject({canCreateBrief:true,canAdminister:false})
-    expect(await production(secondMember,{resource:'access',method:'GET'})).toMatchObject({canCreateBrief:false})
-    await expect(draft(secondMember)).rejects.toMatchObject({status:403})
-    await expect(production(secondMember,{resource:'briefs',method:'GET'})).resolves.toHaveProperty('items')
+    expect(await production(secondMember,{resource:'access',method:'GET'})).toMatchObject({canCreateBrief:true,canAdminister:false})
+    const held=await draft(secondMember)
+    expect(held).toMatchObject({status:'draft'})
+    await expect(production(member,{resource:'briefs',method:'GET',briefId:held.id})).rejects.toMatchObject({status:404})
   })
   async function draft(author: Identity = member) {
     const data = { ...emptyBrief(), projectName:'Example shoot', client:'Example client',managers:'Account manager',deliveryDate:new Date(Date.now()+30*86400_000).toISOString().slice(0,10), productionTypes:['Videography' as const],fields:{ summary:'Film an interview.',objective:'Introduce the program.',audience:'Students',platform:'YouTube',deliverables:'One interview film.',location:'Campus',shootEstimate:'Next week',proposedStart:new Date(Date.now()+7*86400_000).toISOString().slice(0,10),proposedEnd:new Date(Date.now()+7*86400_000).toISOString().slice(0,10) } }
