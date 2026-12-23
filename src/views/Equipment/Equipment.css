@@ -35,11 +35,6 @@
 .equipment-history p span { display:block;color:var(--muted);white-space:pre-wrap;margin-top:5px; }
 @media(max-width:1023px){.equipment-handoff-layout{grid-template-columns:1fr}}
 .equipment-report-description { white-space:pre-wrap;font-size:var(--text-sm);margin:16px 0;overflow-wrap:anywhere; }
-.equipment-report-inspector h3 { font-weight:600;margin:18px 0 12px;font-size:var(--text-sm); }
-.equipment-report-inspector textarea { border:1px solid var(--line-control);padding:var(--space-3);min-height:100px;resize:vertical; }
-.equipment-report-inspector .equipment-photo { display:block;width:100%;aspect-ratio:4/3;max-height:none;object-fit:cover;margin:var(--space-4) 0;border-radius:var(--radius-panel);background:var(--surface-subtle); }
-.equipment-layout:has(.equipment-report-inspector) { grid-template-columns:minmax(0,1fr) minmax(300px,460px); }
-@media(max-width:1023px){.equipment-layout:has(.equipment-report-inspector){grid-template-columns:1fr}}
 
 
 .equipment-alert-list li { display:flex;justify-content:space-between;gap:24px;align-items:center;padding:24px 0;border-bottom:1px solid var(--line); }
@@ -285,3 +280,12 @@
   .inventory-description .inventory-facts { margin-top:var(--space-5); padding-block:var(--space-4); gap:var(--space-3); }
   .inventory-description .ws-button { margin-top:var(--space-5); }
 }
+
+/* A damage report's own page: the equipment profile's overview card, then review and discussion cards. */
+.report-page > section:not(.inventory-overview) { padding:clamp(var(--space-5),3vw,var(--space-10)); }
+.report-page h2 { font-size:var(--text-lg); font-weight:var(--weight-bold); }
+.report-page textarea { border:1px solid var(--line-control); padding:var(--space-3); min-height:100px; resize:vertical; }
+.report-page .inventory-description > .equipment-report-description { color:var(--ink); font-size:var(--text-base); margin-top:var(--space-5); }
+.report-page dd a { color:var(--accent); text-decoration:underline; }
+.administration a.equipment-item-link { display:inline-flex; align-items:center; min-height:var(--control-height); }
+.report-page fieldset > button { justify-self:start; }
