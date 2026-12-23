@@ -1,7 +1,6 @@
 'use client'
 import { WorkflowSteps } from '../../components/workspace/WorkflowSteps'
-import {applyReceipt} from './handoffResult'
-import { Select, Skeleton, StatusLabel, LoadError, Notice, Button, WorkspaceTabs, FieldError } from '../../components/workspace/WorkspaceUI'
+import { Select, Skeleton, StatusLabel, LoadError, Notice, Button, ButtonLink, WorkspaceTabs, FieldError } from '../../components/workspace/WorkspaceUI'
 import { Pagination } from '../../components/workspace/Pagination'
 import { usePagination } from '../../components/workspace/usePagination'
 import {useToast} from '../../components/workspace/Toast'
@@ -10,20 +9,18 @@ import type {EquipmentRecord} from '../../types/equipment'
 import {useCallback,useEffect,useMemo,useState,useRef} from 'react'
 import type {FormEvent} from 'react'
 import {allPages,equipmentError,useLiveOrganization,type DatabaseApi} from './live'
-import type {CheckInArea} from '../../types/campus'
 import {equipmentCategories,equipmentColors,type EquipmentCategory,type EquipmentStatus} from '../../types/database-api'
 import {uploadOrganizationPhoto} from '../../api/privatePhotos'
 import QRCodeGenerator from '../../components/QRCodeGenerator'
 import EquipmentQrScanner from '../../components/EquipmentQrScanner'
-import ScanHandoff from './ScanHandoff'
 import {PhotoThumbnail,PrivatePhoto} from './EquipmentPhoto'
 import {generatedEquipmentCode,sameEquipmentCode} from './equipmentCode'
 import {getCached,setCached,invalidateCache} from '../../api/cache'
 import ConfirmDialog from '../../components/workspace/ConfirmDialog'
 import {useUnsavedGuard} from '../../components/workspace/useUnsavedGuard'
 import { tabPanelProps } from '../../components/workspace/tabs'
-export default function LiveInventory(){const context=useLiveOrganization();return context?<InventoryWorkspace subject={context.subject} operator={context.operator} key={context.organization.id} api={context.api} organizationId={context.organization.id} checkInArea={context.organization.checkInArea??null} admin={context.admin}/>:<main className="administration"><h1>Equipment</h1><p>Select an active organization in your account to view equipment.</p></main>}
-function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,admin }:{subject?:string;operator?:string;api:DatabaseApi;organizationId:string;checkInArea:CheckInArea|null;admin:boolean}) {
+export default function LiveInventory(){const context=useLiveOrganization();return context?<InventoryWorkspace key={context.organization.id} api={context.api} organizationId={context.organization.id} admin={context.admin}/>:<main className="administration"><h1>Equipment</h1><p>Select an active organization in your account to view equipment.</p></main>}
+function InventoryWorkspace({api,organizationId,admin }:{api:DatabaseApi;organizationId:string;admin:boolean}) {
   const toast=useToast()
   const cacheKey = `inventory:${organizationId}`
   const cached = useMemo(() => getCached<EquipmentRecord[]>(cacheKey), [cacheKey])
@@ -34,9 +31,7 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
   const [adding,setAdding]=useState(false)
   const [addCode,setAddCode]=useState('')
   const [added,setAdded]=useState('')
-  const [scanning,setScanning]=useState(false)
   const [loading,setLoading]=useState(!cached)
-  const [error,setError]=useState('')
   // The last load failed. With nothing cached the counts read "–", never "0 items".
   const [loadFailed,setLoadFailed]=useState('')
   const [query,setQuery]=useState('')
@@ -51,14 +46,13 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
   },[api,organizationId])
   const [refreshing,setRefreshing]=useState(false)
   const generation=useRef(0)
-  const [verified,setVerified]=useState(false)
   const load=useCallback(async()=>{
     const request=++generation.current
-    setVerified(false);setRefreshing(true)
+    setRefreshing(true)
     try{
       const rows=await allPages(after=>api.inventory(organizationId,{limit:100,after}))
       if(request!==generation.current)return
-      setItems(rows);setCached(cacheKey,rows);setLoadFailed('');setVerified(true)
+      setItems(rows);setCached(cacheKey,rows);setLoadFailed('')
     }catch(e){
       if(request===generation.current)setLoadFailed(equipmentError(e,'load'))
     }finally{
@@ -103,7 +97,6 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
     returnTo.current=selected
     setEditorDirty(false);setEditing(false);setSelected(null);setAdding(false);setAdded('')
   })
-  const refresh=()=>{setError('');return load()}
   const unknown=Boolean(loadFailed)&&!items.length
   const onDeleted=(item:EquipmentRecord)=>{
     returnTo.current=item.id
@@ -129,7 +122,7 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
   }
   return <main className="administration workspace-surface inventory-workspace">
     {pendingLeave&&<ConfirmDialog title="Discard unsaved equipment changes?" description="Your edits to this equipment haven’t been saved." confirmLabel="Discard changes" cancelLabel="Keep editing" onCancel={()=>setPendingLeave(null)} onConfirm={()=>{const go=pendingLeave;setPendingLeave(null);setEditorDirty(false);go()}}/>}
-    {loadFailed&&items.length>0&&<Notice kind="warning" action={<Button onClick={()=>void refresh()} disabled={refreshing}>{refreshing?'Retrying…':'Retry'}</Button>}>Showing the equipment list saved on this device; it may be out of date. {loadFailed}</Notice>}
+    {loadFailed&&items.length>0&&<Notice kind="warning" action={<Button onClick={()=>void load()} disabled={refreshing}>{refreshing?'Retrying…':'Retry'}</Button>}>Showing the equipment list saved on this device; it may be out of date. {loadFailed}</Notice>}
     {adding&&admin?<div className="equipment-create">
       <header><h1 ref={panelHeading} tabIndex={-1}>Add equipment</h1></header>
       <ItemEditor onDirtyChange={setEditorDirty} api={api} organizationId={organizationId} items={items}
@@ -181,13 +174,11 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
     <header>
       <div><h1 ref={panelHeading} tabIndex={-1}>Equipment</h1></div>
       <div className="administration-actions">
-        <button type="button" onClick={()=>void refresh()} disabled={refreshing} aria-busy={refreshing}>{refreshing?'Refreshing…':'Refresh'}</button>
-        <button type="button" onClick={()=>setScanning(true)}>Scan equipment</button>
+        <button type="button" onClick={()=>void load()} disabled={refreshing} aria-busy={refreshing}>{refreshing?'Refreshing…':'Refresh'}</button>
+        <ButtonLink href="/check-in-out/">Scan equipment</ButtonLink>
         {admin&&<Button variant="primary" onClick={()=>guard(()=>{setEditorDirty(false);setAdding(true);setAddCode('');setAdded('');setSelected(null)})}><HiOutlinePlus aria-hidden="true"/>Add item</Button>}
       </div>
     </header>
-    {error&&<Notice compact kind="error">{error}</Notice>}
-    {scanning&&<ScanHandoff subject={subject} operator={operator} ready={verified} api={api} organizationId={organizationId} checkInArea={checkInArea} items={items} admin={admin} onClose={()=>setScanning(false)} onAdd={code=>guard(()=>{setEditorDirty(false);setScanning(false);setAddCode(code);setAdded('');setAdding(true);setSelected(null)})} onSaved={async (_,receipt)=>{setItems(items=>applyReceipt(items,receipt));for(const key of ['fulfillment','reservations','inventory','dashboard','reports','calendar'])invalidateCache(`${key}:${organizationId}`);await load().catch(e=>setError(equipmentError(e)))}}/>}
     <WorkspaceTabs className="inventory-tabs" label="Equipment views" active={view} onChange={value=>setView(value as InventoryView)} items={inventoryViews.map(([value,label])=>({value,label}))} counts={!loading&&!unknown?counts:undefined}/>
     <div className="inventory-toolbar">
       <label className="inventory-search"><span className="ws-sr-only">Search equipment</span><HiOutlineMagnifyingGlass aria-hidden="true"/><input type="search" placeholder="Search by name or code" value={query} onChange={e=>setQuery(e.target.value)}/></label>
@@ -205,7 +196,7 @@ function InventoryWorkspace({subject,operator,api,organizationId,checkInArea,adm
             <td><span className={`inventory-condition inventory-condition-${i.condition}`}>{capitalize(i.condition)}</span>{reported.has(i.id)&&<a className="inventory-open-report" href="/reports/" onClick={e=>e.stopPropagation()}>Open report</a>}</td>
             <td><StatusLabel tone={status.tone}>{status.label}</StatusLabel></td>
           </tr>})}</tbody>
-        </table>:unknown?<LoadError what="Equipment" message={loadFailed} onRetry={()=>void refresh()} retrying={refreshing}/>:<div className="inventory-empty">
+        </table>:unknown?<LoadError what="Equipment" message={loadFailed} onRetry={()=>void load()} retrying={refreshing}/>:<div className="inventory-empty">
           {items.length?<><p>No equipment matches these filters.</p>{filtering?<button type="button" onClick={()=>{setQuery('');setCategory('')}}>Clear filters</button>:<button type="button" onClick={()=>setView('all')}>Show all equipment</button>}</>
           :<><p>No equipment yet.</p><span>{admin?'Add an item or scan an existing label to start tracking equipment.':'An organization admin can add equipment for this organization.'}</span></>}
         </div>}
