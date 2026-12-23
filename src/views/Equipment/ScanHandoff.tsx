@@ -1,15 +1,10 @@
 'use client'
-import { Notice } from '../../components/workspace/WorkspaceUI'
-import {returnMessage,type Receipt} from './handoffResult'
+import { Button, Notice } from '../../components/workspace/WorkspaceUI'
 import {useLabelInput} from './useLabelInput'
 import {sameEquipmentCode} from './equipmentCode'
 import {useCallback,useEffect,useRef,useState} from 'react'
-import {useToast} from '../../components/workspace/Toast'
 import {allPages,equipmentError,type DatabaseApi} from './live'
 import type {EquipmentRecord,EquipmentReservation} from '../../types/equipment'
-import {ConditionForm} from './Fulfillment'
-import type {CheckInArea} from '../../types/campus'
-import {reservationLabel} from './Reservations'
 import {dateTimeLabel} from '../../format'
 import EquipmentQrScanner from '../../components/EquipmentQrScanner'
 type ScannedHandoff={kind:'checkout'|'return';reservation:EquipmentReservation}|{kind:'none';reason:string}
@@ -25,62 +20,44 @@ export function handoffFor(item:EquipmentRecord,reservations:EquipmentReservatio
   const missed=mine.filter(r=>r.fulfillmentStatus==='reserved'&&Date.parse(r.endsAt)<=now).sort((a,b)=>Date.parse(b.endsAt)-Date.parse(a.endsAt))[0]
   return {kind:'none',reason:upcoming[0]?`Pickup for ${upcoming[0].name} opens 15 minutes before ${dateTimeLabel(upcoming[0].startsAt)}.`:missed?`${missed.name} ended ${dateTimeLabel(missed.endsAt)} without a pickup. Book ${item.name} again to check it out.`:`No reservation includes ${item.name}. Book it before checking it out.`}
 }
-type Scan={label:string;item:EquipmentRecord;handoff:ScannedHandoff}|{unknown:string}
-/** `checkInArea`: the organization's area for handoffs, or null when they can happen anywhere. */
-export default function ScanHandoff({subject,reservations,ready=true,operator,api,organizationId,checkInArea,items,admin,onAdd,onSaved,onClose}:{subject?:string;reservations?:EquipmentReservation[];ready?:boolean;operator?:string;api:DatabaseApi;organizationId:string;checkInArea:CheckInArea|null;items:EquipmentRecord[];admin:boolean;onAdd:(code:string)=>void;onSaved:(row:EquipmentReservation,receipt:Receipt)=>Promise<void>;onClose:()=>void}){
-  const [submitting,setSubmitting]=useState(false),[camera,setCamera]=useState(false),[code,setCode]=useState(''),[scan,setScan]=useState<Scan|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),toast=useToast()
+/** Finds the reservation a scanned or typed label belongs to. */
+export default function ScanHandoff({ready=true,api,organizationId,items,admin,onAdd,onFound}:{ready?:boolean;api:DatabaseApi;organizationId:string;items:EquipmentRecord[];admin:boolean;onAdd:(code:string)=>void;onFound:(reservation:EquipmentReservation,scanned:Record<string,string>)=>void}){
+  const [camera,setCamera]=useState(false),[code,setCode]=useState(''),[unknown,setUnknown]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
   const [pending,setPending]=useState('')
-  const opener=useRef(typeof document==='undefined'?null:document.activeElement)
+  const found=useRef(onFound)
+  found.current=onFound
+  // Choosing a reservation from the list ends a lookup that is still loading.
+  const mounted=useRef(true)
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[])
   const lookUp=useCallback((value:string)=>{
     const trimmed=value.trim();if(!trimmed)return false
     if(!ready){setPending(trimmed);setCamera(false);return true}
-    const item=items.find(i=>sameEquipmentCode(i.equipmentCode,trimmed));setCamera(false);setCode(item?trimmed:'');setScan(null);setError('');
-    if(!item){setScan({unknown:trimmed});return true}
+    const item=items.find(i=>sameEquipmentCode(i.equipmentCode,trimmed));setCamera(false);setCode(item?trimmed:'');setUnknown(item?'':trimmed);setReason('');setError('')
+    if(!item)return true
     setBusy(true)
-    allPages(after=>api.reservations(organizationId,{limit:100,after,open:true})).then(rows=>setScan({label:trimmed.toUpperCase(),item,handoff:handoffFor(item,rows,Date.now())})).catch(e=>setError(equipmentError(e,'load'))).finally(()=>setBusy(false))
+    allPages(after=>api.reservations(organizationId,{limit:100,after,open:true})).then(rows=>{
+      if(!mounted.current)return
+      const handoff=handoffFor(item,rows,Date.now())
+      setCode('')
+      if(handoff.kind==='none')setReason(handoff.reason)
+      else found.current(handoff.reservation,{[item.id]:trimmed.toUpperCase()})
+    }).catch(e=>{if(mounted.current)setError(equipmentError(e,'load'))}).finally(()=>{if(mounted.current)setBusy(false)})
     return true
   },[ready,items,api,organizationId])
-  const input=useLabelInput((!scan||'unknown' in scan)&&!busy&&!pending,lookUp)
+  const input=useLabelInput(!busy&&!pending&&!camera,lookUp)
   useEffect(()=>{
     if(ready&&pending){setPending('');lookUp(pending)}
   },[ready,pending,lookUp])
-  // Refresh the selected reservation only. Never silently switch borrower or intent.
-  const selected=scan&&'item' in scan&&scan.handoff.kind!=='none'?scan.handoff.reservation:null
-  useEffect(()=>{
-    if(!selected||!ready)return
-    let active=true
-    const reconcile=(row?:EquipmentReservation)=>{
-      if(!active||row&&row.version<selected.version)return
-      setScan(previous=>{
-        if(!previous||!('item' in previous)||previous.handoff.kind==='none'||previous.handoff.reservation!==selected)return previous
-        if(!row||row.readOnly||row.status!=='confirmed'||row.fulfillmentStatus!==selected.fulfillmentStatus||!row.equipmentIds.includes(previous.item.id))
-          return {...previous,handoff:{kind:'none',reason:'Reservation changed. Scan again to confirm the current handoff.'}}
-        return row.version===selected.version?previous:{...previous,handoff:{...previous.handoff,reservation:row}}
-      })
-    }
-    if(reservations)reconcile(reservations.find(row=>row.id===selected.id))
-    else if(api.reservation)void api.reservation(organizationId,selected.id).then(reconcile).catch(e=>{if(active)setError(equipmentError(e,'load'))})
-    return ()=>{active=false}
-  },[selected,ready,items,reservations,api,organizationId])
-  function again(){setCode('');setScan(null);setError('');setCamera(false)}
-  // A scan result takes focus so it is read out; closing returns focus to whatever opened the scanner.
-  const result=useRef<HTMLHeadingElement>(null)
-  useEffect(()=>{if(scan&&'item' in scan){if(scan.handoff.kind==='none')result.current?.focus()}else input.ref.current?.focus()},[scan,input.ref,busy,pending])
-  useEffect(()=>{const element=opener.current;return()=>{if(element instanceof HTMLElement&&element.isConnected)element.focus()}},[])
-  async function saved(row:EquipmentReservation,receipt:Receipt){
-    const name=scan&&'item' in scan?scan.item.name:'Equipment'
-    toast.success(receipt.returning?returnMessage(row,receipt,name):`${name} checked out on ${row.name}.`);setScan(null);setCode('');setSubmitting(false)
-    await onSaved(row,receipt)
-  }
-  return <section className="equipment-scan" aria-label="Scan equipment"><div className="equipment-scan-header"><div><h2>Scan equipment</h2></div><button type="button" className="equipment-scan-close" disabled={submitting} onClick={onClose}>Close scanner</button></div>
-    {error&&<Notice compact kind="error">{error}</Notice>}{busy&&<p role="status">Finding the reservation…</p>}
+  return <div className="handoff-lookup">
+    <div className="handoff-scan"><label>Equipment code<input aria-describedby={unknown||reason?'equipment-scan-result':undefined} {...input.props} value={code} readOnly={busy||Boolean(pending)} autoComplete="off" autoCapitalize="characters" spellCheck={false} enterKeyHint="search" maxLength={128} onChange={e=>setCode(e.target.value)}/></label>
+      <Button disabled={busy||Boolean(pending)} onClick={()=>lookUp(code)}>{error?'Retry lookup':'Look up'}</Button>{!camera&&<Button onClick={()=>setCamera(true)}>Use camera</Button>}</div>
+    {/* Always one line: a hint that appeared on blur would move the button being clicked. */}
+    <small>{input.paused?'Scanner paused until you select this field.':'Ready for a USB or Bluetooth scanner.'}</small>
+    {camera&&<EquipmentQrScanner onCancel={()=>setCamera(false)} onCode={lookUp}/>}
+    {busy&&<p role="status">Finding the reservation…</p>}
     {pending&&<p role="status">Waiting for inventory to check {pending}…</p>}
-    {(!scan||"unknown" in scan)&&!busy&&!pending&&<>{camera?<EquipmentQrScanner onCancel={()=>setCamera(false)} onCode={lookUp}/>:<button type="button" onClick={()=>setCamera(true)}>Use camera</button>}
-      <form className="equipment-scan-manual" onSubmit={e=>{e.preventDefault();lookUp(code)}}><label>Or enter equipment code<input aria-describedby={scan?'equipment-scan-unknown':undefined} {...input.props} value={code} autoComplete="off" autoCapitalize="characters" spellCheck={false} enterKeyHint="search" maxLength={128} onChange={e=>setCode(e.target.value)}/></label><button>{error?'Retry lookup':'Look up equipment'}</button>{input.paused&&<small>Scanner paused. Focus the code field to resume.</small>}</form></>}
-    {scan&&'unknown' in scan&&<div><h3>Code not found</h3><Notice compact kind="error" id="equipment-scan-unknown">No equipment uses the code {scan.unknown}. Scan or enter another code.</Notice>{admin&&<button type="button" className="ws-button-primary" onClick={()=>onAdd(scan.unknown)}>Add {scan.unknown} as new equipment</button>}</div>}
-    {scan&&'item' in scan&&<div><h3 aria-live="polite" ref={result} tabIndex={-1}>{scan.handoff.kind==='return'?'Return':scan.handoff.kind==='checkout'?'Check out':''} {scan.item.name}</h3><small>{scan.item.equipmentCode}</small>
-      {scan.handoff.kind==='none'?<Notice compact kind="warning" role="alert">{scan.handoff.reason}</Notice>:<><p>{scan.handoff.reservation.name}, {reservationLabel(scan.handoff.reservation)}</p>{scan.handoff.reservation.equipmentIds.length>1&&<p className="administration-hint">This reservation has {scan.handoff.reservation.equipmentIds.length} items. Record the condition of each one.</p>}
-        <ConditionForm admin={admin} subject={subject} operator={operator} key={scan.handoff.reservation.id+':'+scan.handoff.kind} api={api} organizationId={organizationId} checkInArea={checkInArea} reservation={scan.handoff.reservation} items={items.filter(i=>scan.handoff.kind!=='none'&&scan.handoff.reservation.equipmentIds.includes(i.id))} initialScanned={{[scan.item.id]:scan.label}} onSaved={saved} onBusyChange={setSubmitting}/></>}
-      <button type="button" disabled={submitting} onClick={again}>Scan another item</button></div>}
-  </section>
+    {error&&<Notice compact kind="error">{error}</Notice>}
+    {unknown&&<Notice compact kind="error" id="equipment-scan-result" action={admin&&<Button onClick={()=>onAdd(unknown)}>Add {unknown} as new equipment</Button>}>No equipment uses the code {unknown}. Scan or enter another code.</Notice>}
+    {reason&&<Notice compact kind="warning" role="alert" id="equipment-scan-result">{reason}</Notice>}
+  </div>
 }
