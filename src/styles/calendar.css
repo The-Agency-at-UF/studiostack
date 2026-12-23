@@ -156,3 +156,11 @@
 
 /* FullCalendar positions the list against the viewport, which can put it outside the calendar card. */
 .production-calendar .fc-more-popover { inset-inline:0 !important; margin-inline:auto; width:fit-content; max-width:100%; max-height:50vh; overflow:auto; }
+
+/* A fixed width and a single line keep the toggles still when a longer equipment name is chosen. */
+@media (min-width:768px) {
+  .ws-calendar-page .ws-calendar-filters select { position:relative; width:220px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* Chromium's themed select can't show an ellipsis, so its chevron sits on a solid backing that cuts the name off cleanly. */
+  .ws-calendar-page .ws-calendar-filters select::picker-icon { position:absolute; inset:0 0 0 auto; width:var(--space-10); height:100%; background:var(--ws-chevron) center / 12px no-repeat var(--surface); }
+}
+.ws-calendar-page > .inventory-result-count { margin:0 0 var(--space-2); }
