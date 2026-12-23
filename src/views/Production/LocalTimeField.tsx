@@ -2,8 +2,8 @@ import {useState} from 'react'
 import {reservationInstants} from '../../equipment/wallTime'
 
 /** Keep the wall time visible while the user resolves a DST gap or fold. */
-export function useLocalTime(label:string,disabled:boolean) {
-  const [value,setValue]=useState('')
+export function useLocalTime(label:string,disabled:boolean,initial='') {
+  const [value,setValue]=useState(initial)
   const [choice,setChoice]=useState('')
   const candidates=reservationInstants(value)
   const instant=candidates.length===1?candidates[0]:choice
@@ -20,5 +20,5 @@ export function useLocalTime(label:string,disabled:boolean) {
       </select>
     </label>}
   </div>
-  return {field,instant,clear:()=>change('')}
+  return {field,instant,clear:()=>change(''),set:change}
 }

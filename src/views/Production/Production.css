@@ -584,3 +584,16 @@
 .app-content#workspace-content .shoot-picker .fc button[aria-pressed=true] { background: var(--accent); color: var(--on-frame); }
 
 .production-email-verification { padding:0; border:0; background:transparent; }
+
+/* Quick add on the production calendar: a popover beside the picked day, and the usual bottom sheet on phones. */
+@media (min-width: 768px) {
+  .brief-panel.is-beside { inset: max(16px, min(var(--at-top), calc(100dvh - 520px))) auto auto var(--at-left); width: 360px; height: auto; max-height: calc(100dvh - 32px); border-radius: var(--radius-modal); }
+  .brief-panel.is-beside::backdrop { background: transparent; }
+}
+.quick-hold { display: flex; flex-direction: column; gap: var(--space-4); }
+.quick-hold p { margin: 0; font-size: var(--text-xs); color: var(--muted); }
+.quick-hold-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.quick-hold :is(input:not([type=checkbox]), select) { width: 100%; min-width: 0; }
+.production-page .quick-hold-check { display: flex; flex-direction: row; align-items: center; gap: var(--space-2); min-height: var(--control-height); }
+.app-content#workspace-content .production-page .brief-panel.is-beside > header { align-items: center; padding-block: var(--space-2); }
+.production-calendar .fc { --fc-highlight-color: rgba(var(--accent-rgb), .08); }

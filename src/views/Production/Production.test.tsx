@@ -99,7 +99,7 @@ describe('production workspace',()=>{
     expect(screen.getByRole('heading',{level:1,name:'Production calendar'})).toBeInTheDocument()
     expect(screen.getByText('Calendar surface')).toBeInTheDocument()
     expect(screen.getByRole('link',{name:'View briefs'})).toHaveAttribute('href',expect.stringMatching(/^\/production\/?$/))
-    expect(screen.getByRole('button',{name:'New brief'})).toBeInTheDocument()
+    expect(screen.getByRole('button',{name:'Add shoot'})).toBeInTheDocument()
     expect(screen.queryByRole('tab',{name:'Briefs'})).not.toBeInTheDocument()
   })
   it('stops a repeated brief cursor and lets a member retry without fetching deliveries',async()=>{
