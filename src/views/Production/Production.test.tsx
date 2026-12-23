@@ -526,7 +526,7 @@ it('keeps briefs sectioned with a separated Summary step after submission and ac
  await user.type(screen.getByLabelText('Project name * (required)'),'Sectioned submission');
  await user.type(screen.getByLabelText('Client * (required)'),'Example client');
  await user.type(screen.getByLabelText('Account / project managers * (required)'),'Alex');
- await user.type(screen.getByLabelText('Target delivery date * (required)'),'2026-12-22');
+ await user.type(screen.getByLabelText('Target delivery date * (required)'),'2099-12-20');
  await user.click(screen.getByLabelText(/Video Editing/));
  await user.click(stepsNav().getByRole('button',{name:/Project overview/}));
  for(const [label,value] of [['Project summary * (required)','Summarize the project.'],['Primary objective * (required)','Deliver polished edits.'],['Target audience * (required)','Students'],['Where will the content appear? * (required)','Instagram']]) await user.type(screen.getByLabelText(label),value);
